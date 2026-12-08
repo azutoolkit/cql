@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Query#select(column: :alias)` selects a column under another name (`users.name AS full_name`); the alias is validated as an identifier and aliased columns follow the plain ones in the select list.
 - Open-ended ranges in hash-style `where`: `where(age: 18..)` and `where(age: ..65)` render one bound.
 - `Update#where` and `Delete#where` accept ranges, like `Query#where`.
+- `CQL::Cache::TransactionAwareInvalidation#around(cache) { ... }` runs the invalidations marked inside the block when it returns and forgets them when it raises.
+- `CQL::Cache::KeySignature` builds the text cache keys are hashed from.
 
 ### Changed
 
@@ -25,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ON CONFLICT` on an `INSERT` that names no column raises `ArgumentError` instead of being dropped.
 - `Expression::Visitor` has a new abstract `visit(node : Expression::AliasedColumn)`: a visitor of your own must implement it.
 - `Model.page` and `Repository#page` raise `ArgumentError` for a page or page size below 1 instead of sending a negative `OFFSET`.
+- Cache keys from `Cache.generate_cache_key`, `FragmentCache#generate_query_key`, `#generate_fragment_key` and `CacheKeyBuilder#build` hash each parameter with its type and length. Keys computed by earlier versions no longer match, so entries cached before the upgrade are not read again and expire by their TTL.
+- `FragmentCache` stores each value in a JSON envelope with its strategy's metadata and consults the strategy on every read: a stale entry is deleted and read as a miss. Values stored by earlier versions read as misses. A `TimestampInvalidation` max age (1 hour by default) now caps an entry whatever its TTL.
+- `TransactionAwareInvalidation` keeps pending keys and tags per fiber: `execute_pending_invalidations` and `clear_pending_invalidations` act on the calling fiber's marks only.
+- `RedisCache#clear` and `#size` use `SCAN` instead of `KEYS`. `RedisCache#increment_version` raises when Redis fails instead of returning 1.
+- `RedisCache::Config#command_timeout` is applied to the connection, and `reconnect_attempts: 0` turns reconnecting off (any other value leaves it on).
+- `FragmentCache#fragment_cached?` reads the entry (it counts as a hit or a miss and deletes a stale entry) instead of only asking whether the key exists.
+- `RedisCache#tag_cache` returns `false` for a key that does not exist, like `MemoryCache`, and tags in one atomic script.
 
 ### Fixed
 
@@ -33,6 +42,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Self-joins: a qualified name (`"b.name"`, or the key `"b.name":`) in `select`, `where` and its comparison helpers (`where_gt`, `where_like`, ...), `order`, `group`, the aggregates, `column_expression` and merged queries keeps its alias instead of resolving to the table's first alias, and the same column of two aliases is no longer collapsed into one.
 - `INSERT ... SELECT`, and subqueries in `UPDATE` and `DELETE` conditions, render on a bound schema (`Schema#bind`, `Model.on`) instead of raising "Cannot combine queries from different bindings".
 - `Query#unscope(:select)` also removes aggregates, window functions and aliased columns; `unscope(:distinct)` also removes `DISTINCT ON`.
+- Two queries or fragments whose parameters printed the same (`[1, 2]` and `["1,2"]`, `1` and `"1"`, `nil` and `""`) shared a cache key and so each other's cached rows.
+- `MemoryCache` evicted the wrong entry after a key was deleted, invalidated by tag or expired and then set again; replacing a value left its old tags pointing at the new one; eviction and lookup no longer scan an array.
+- `RedisCache` tag sets and `key:tags` sets never expired; they now live as long as their longest-lived entry had left when it was tagged. Tag an entry again after replacing it with a longer TTL (`FragmentCache` does).
+- `TimestampInvalidation` metadata keeps sub-second precision, so a max age under a second works.
+
+## [1.1.1] - 2026-11-02
+
+### Added
+
+- A model with `db_context ..., primary_key: :label_no` gets accessors named after the key column (`label_no`, `label_no!`, `label_no?`, `label_no=`) beside `id`, and the typed query DSL and partial selects accept that name (`where { label_no == 1 }`, `order_by(label_no: :desc)`, `select(:label_no, :name)`).
 
 ## [1.1.0] - 2026-10-31
 

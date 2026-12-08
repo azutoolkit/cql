@@ -37,7 +37,9 @@ module CQL
         @redis = Redis::PooledClient.new(
           url: config.url,
           pool_size: config.connection_pool_size,
-          pool_timeout: config.connection_timeout.total_seconds
+          pool_timeout: config.connection_timeout.total_seconds,
+          command_timeout: config.command_timeout,
+          reconnect: config.reconnect_attempts > 0
         )
       end
 
@@ -114,12 +116,7 @@ module CQL
       end
 
       def clear : Bool
-        # Get all keys with our prefix and delete them
-        pattern = "#{@key_prefix}:*"
-        keys = @redis.keys(pattern)
-        if keys.any?
-          @redis.del(keys)
-        end
+        each_key_batch { |keys| @redis.del(keys) }
         true
       rescue Redis::Error
         false
@@ -190,21 +187,37 @@ module CQL
         return true if tags.empty?
 
         prefixed_key = prefixed_key(key)
-        begin
-          # Store tag mappings using Redis sets
-          tags.each do |tag|
-            tag_key = "#{@key_prefix}:tag:#{tag}"
-            @redis.sadd(tag_key, prefixed_key)
-          end
-
-          # Also store the tags for this key for reverse lookup
-          key_tags_key = "#{prefixed_key}:tags"
-          @redis.sadd(key_tags_key, tags)
-          true
-        rescue Redis::Error
-          false
-        end
+        keys = [prefixed_key, "#{prefixed_key}:tags"] + tags.map { |tag| "#{@key_prefix}:tag:#{tag}" }
+        @redis.eval(TAG_SCRIPT, keys, tags) == 1
+      rescue Redis::Error
+        false
       end
+
+      # Tags the entry KEYS[1] with ARGV in one step: its tag list KEYS[2] and the tag sets KEYS[3..]
+      # live as long as their longest-lived member, so they expire with the entries and never before
+      # one of them. An entry that does not exist is not tagged.
+      private TAG_SCRIPT = <<-LUA
+        local lifetime = redis.call('PTTL', KEYS[1])
+        if lifetime == -2 then return 0 end
+        local tag_list_ttl = redis.call('PTTL', KEYS[2])
+        for index, tag in ipairs(ARGV) do
+          local set = KEYS[index + 2]
+          local remaining = redis.call('PTTL', set)
+          redis.call('SADD', set, KEYS[1])
+          if lifetime < 0 then
+            if remaining >= 0 then redis.call('PERSIST', set) end
+          elseif remaining == -2 or (remaining >= 0 and remaining < lifetime) then
+            redis.call('PEXPIRE', set, lifetime)
+          end
+          redis.call('SADD', KEYS[2], tag)
+        end
+        if lifetime < 0 then
+          if tag_list_ttl >= 0 then redis.call('PERSIST', KEYS[2]) end
+        else
+          redis.call('PEXPIRE', KEYS[2], lifetime)
+        end
+        return 1
+        LUA
 
       def invalidate_tags(tags : Array(String)) : Int32
         return 0 if tags.empty?
@@ -254,12 +267,7 @@ module CQL
       end
 
       def increment_version(key : String) : Int64
-        version_key = "#{@key_prefix}:version:#{key}"
-        begin
-          @redis.incr(version_key)
-        rescue Redis::Error
-          1_i64
-        end
+        @redis.incr("#{@key_prefix}:version:#{key}")
       end
 
       # Statistics and monitoring
@@ -293,15 +301,9 @@ module CQL
       end
 
       def size : Int32
-        # Count keys with our prefix
-        pattern = "#{@key_prefix}:*"
-        keys = @redis.keys(pattern)
-        # Filter out metadata keys (tags, versions)
-        actual_keys = keys.reject do |key|
-          key_str = key.to_s
-          key_str.includes?(":tag:") || key_str.includes?(":version:") || key_str.ends_with?(":tags")
-        end
-        actual_keys.size
+        count = 0
+        each_key_batch { |keys| count += keys.count { |key| !bookkeeping_key?(key) } }
+        count
       rescue Redis::Error
         0
       end
@@ -316,8 +318,26 @@ module CQL
       # Get Redis connection info
       def connection_info : String
         "Redis connection: #{@key_prefix} prefix"
-      rescue ex : Redis::Error
-        "Connection info unavailable: #{ex.message}"
+      end
+
+      SCAN_BATCH = 500
+
+      # Yields the keys under the prefix in batches, with SCAN: unlike KEYS it never holds the server
+      # for the whole keyspace.
+      private def each_key_batch(& : Array(String) ->) : Nil
+        cursor = "0"
+        loop do
+          reply = @redis.scan(cursor, "#{@key_prefix}:*", SCAN_BATCH)
+          cursor = reply[0].as(String)
+          keys = reply[1].as(Array).map(&.to_s)
+          yield keys unless keys.empty?
+          break if cursor == "0"
+        end
+      end
+
+      # Tag sets, per-key tag lists and version counters live under the prefix beside the entries.
+      private def bookkeeping_key?(key : String) : Bool
+        key.includes?(":tag:") || key.includes?(":version:") || key.ends_with?(":tags")
       end
 
       private def prefixed_key(key : String) : String

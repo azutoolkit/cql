@@ -2,6 +2,7 @@ require "json"
 require "digest/md5"
 require "db"
 require "./cache_stats"
+require "./key_signature"
 require "./cache_entry"
 require "./cache_store"
 require "./request_query_cache"
@@ -55,11 +56,8 @@ module CQL
       # - **@param** cache_name [String?] Optional cache name (uses default if nil)
       # - **@return** [String] Unique cache key for the query
       def self.generate_cache_key(sql : String, params : Array, cache_name : String? = nil) : String
-        # Convert params to strings to avoid serialization issues
-        string_params = params.map(&.to_s)
-        params_hash = string_params.to_json
         name = cache_name || @@default_cache_name
-        "#{name}:#{Digest::MD5.hexdigest(sql + params_hash)}"
+        "#{name}:#{Digest::MD5.hexdigest(KeySignature.of(sql, params))}"
       end
 
       # Helper to run a block with caching if enabled
@@ -175,10 +173,7 @@ module CQL
       # - **@param** params [Hash] Query parameters
       # - **@return** [String] Unique cache key
       private def self.generate_cache_key(name : String, params : Hash) : String
-        # Convert all values to strings to avoid serialization issues
-        string_params = params.transform_values(&.to_s)
-        params_hash = string_params.to_json
-        "#{name}:#{Digest::MD5.hexdigest(params_hash)}"
+        "#{name}:#{Digest::MD5.hexdigest(KeySignature.of(params.flat_map { |key, value| [key.to_s, value] }))}"
       end
 
       # Get a cached result for the given key

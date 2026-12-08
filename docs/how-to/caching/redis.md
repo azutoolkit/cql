@@ -56,7 +56,7 @@ cache = CQL::Cache::RedisCache.new("redis://localhost:6379/0", "myapp")
 config = CQL::Cache::RedisCache::Config.new(
   url: ENV["REDIS_URL"], key_prefix: "myapp", connection_pool_size: 5, connection_timeout: 2.seconds
 )
-cache = CQL::Cache::RedisCache.new(config)  # command_timeout and reconnect_attempts are accepted but not applied
+cache = CQL::Cache::RedisCache.new(config)  # command_timeout (default 5 s) bounds each command; reconnect_attempts: 0 turns reconnecting off, any other value leaves it on
 ```
 
 ## Read and Write
@@ -82,7 +82,7 @@ cache.size   # counts them, leaving out tag and version keys
 ```
 
 {% hint style="warning" %}
-`clear` and `size` run `KEYS myapp:*`, which scans the whole keyspace. Keep them off hot paths on a large Redis.
+`clear` and `size` walk the keyspace with `SCAN` in batches of 500: they do not block Redis, but they still visit every key. Keep them off hot paths on a large Redis.
 {% endhint %}
 
 ## Tag and Version Keys
@@ -109,7 +109,9 @@ cache.stats                      # type, key_prefix, hits, misses, hit_rate_perc
                                  # and redis_memory_usage_bytes, redis_connected_clients, redis_keyspace_hits and redis_keyspace_misses from INFO
 ```
 
-Redis errors are rescued: reads return `nil`, writes `false`, `size` 0. The hit and miss counters live in your process.
+Redis errors are rescued: reads return `nil`, writes `false`, `size` 0. `increment_version` is the exception: it raises, because a made-up version would look like a real one. The hit and miss counters live in your process.
+
+A tag set lives as long as its longest-lived member: tagging an entry that has a TTL gives the set that TTL (never shortening one it already has), and tagging an entry without a TTL keeps the set for good. The TTL is the entry's at the moment it is tagged: after `set` replaces a tagged entry with a longer TTL, call `tag_cache` again (`FragmentCache` does), or the set can expire before the entry and `invalidate_tags` would miss it. `tag_cache` returns `false` for a key that does not exist. `size` can count a key twice while the keyspace is being rehashed, as `SCAN` may return it twice.
 
 ```bash
 redis-cli -u "$REDIS_URL" ping        # PONG

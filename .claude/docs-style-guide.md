@@ -131,7 +131,7 @@ Never nest a block inside one of the same kind, and never put `<details>` inside
 
 ## Verifying examples
 
-CI runs these on every pull request; run them from the repo root before you push (`check_nav.py` and
+CI runs these on every push to `master`, not on pull requests; run them from the repo root before you push (`check_nav.py` and
 `gitbook_lint.py` need PyYAML):
 
 ```bash

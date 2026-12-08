@@ -127,10 +127,12 @@ end
 fragments.invalidate_tags(["posts"])  # => 2, every entry tagged "posts", whichever call stored it
 
 CQL::Cache::CacheKeyBuilder.new("myapp").add_component("posts").add_param("page", 2).build
-# => "myapp:posts:<md5 of page=2>"
+# => "myapp:posts:<md5 of the parameters>"
 ```
 
-Tags work with both stores; deleting or evicting a `MemoryCache` entry also removes it from its tags. `FragmentCache` never consults its strategy: only TTLs and tags remove entries.
+Tags work with both stores; deleting, replacing or evicting a `MemoryCache` entry also removes it from its tags. Keys hash each parameter with its type, so `[1, 2]` and `["1,2"]` never share an entry.
+
+`FragmentCache` stores each value with its strategy's metadata and asks the strategy on every read: an entry the strategy calls stale is deleted and read as a miss, whatever TTL it has left. So a `TimestampInvalidation.new(10.minutes)` caps every entry at 10 minutes, and `VersionInvalidation#increment_version(key)` drops the entry stored under that key, in the process that called it: versions are kept in memory, not in the store.
 
 ## Use an Invalidation Strategy
 
@@ -145,14 +147,16 @@ stale.should_invalidate?("k", stale.generate_metadata("k"))  # => false while yo
 
 # Drop entries only once a transaction commits
 deferred = CQL::Cache::TransactionAwareInvalidation.new(CQL::Cache::TimestampInvalidation.new)
-AppDB.transaction do
-  Post.create!(title: "New", published: true)
-  deferred.mark_for_invalidation("homepage_titles")  # or an Array of keys
-  deferred.mark_tags_for_invalidation(["posts"])
+deferred.around(store) do  # invalidates when the block returns, forgets the marks when it raises
+  AppDB.transaction do
+    Post.create!(title: "New", published: true)
+    deferred.mark_for_invalidation("homepage_titles")  # or an Array of keys
+    deferred.mark_tags_for_invalidation(["posts"])
+  end
 end
-deferred.execute_pending_invalidations(store)  # after commit; CQL does not call it for you
-deferred.clear_pending_invalidations           # after a rollback instead
 ```
+
+Marks belong to the fiber that made them, so concurrent requests do not flush or clear each other's; marks made in a fiber you `spawn` inside the block are that fiber's, not the block's. A block left with `break` or `return` drops its marks, and nested `around` calls on one fiber share theirs. `around` is what ties them to a transaction: CQL does not run them on commit by itself. Without it, call `execute_pending_invalidations(store)` after the commit and `clear_pending_invalidations` after a rollback. A rollback that raises nothing (`tx.rollback` inside the block) still returns normally, so mark after the writes you keep.
 
 `CQL.fragment_cache` builds a `FragmentCache` from `CQL.config.cache`, with the strategy `c.cache.invalidation` names (`"timestamp"`, `"version"` or `"transaction_aware"`).
 

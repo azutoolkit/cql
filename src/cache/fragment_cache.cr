@@ -1,6 +1,7 @@
 require "./cache_interface"
 require "./invalidation_strategies"
 require "./cache"
+require "./key_signature"
 require "digest/md5"
 require "json"
 require "db"
@@ -76,11 +77,7 @@ module CQL
         key_parts = [@config.key_prefix, "fragment", fragment_name]
 
         unless params.empty?
-          # Sort params for consistent key generation
-          sorted_params = params.to_a.sort_by(&.[0])
-          param_string = sorted_params.map { |k, v| "#{k}=#{v}" }.join("&")
-          param_hash = Digest::MD5.hexdigest(param_string)
-          key_parts << param_hash
+          key_parts << Digest::MD5.hexdigest(KeySignature.of(params))
         end
 
         key_parts.join(":")
@@ -115,9 +112,7 @@ module CQL
 
       # Generate cache key for SQL queries
       def generate_query_key(sql : String, params : Array(DB::Any) = [] of DB::Any) : String
-        query_signature = sql + params.map(&.to_s).join(",")
-        query_hash = Digest::MD5.hexdigest(query_signature)
-        "#{@config.key_prefix}:query:#{query_hash}"
+        "#{@config.key_prefix}:query:#{Digest::MD5.hexdigest(KeySignature.of(sql, params))}"
       end
 
       # Statistics about fragment cache usage
@@ -129,38 +124,42 @@ module CQL
         })
       end
 
+      # The stored value, unless the strategy says the entry is out of date; a stale entry is removed.
       private def get_cached(cache_key : String) : String?
-        @cache.get(cache_key)
+        stored = @cache.get(cache_key)
+        return unless stored
+        entry = Entry.parse?(stored)
+        return entry.value if entry && !@strategy.should_invalidate?(cache_key, entry.metadata)
+        @cache.delete(cache_key)
+        nil
       end
 
       private def set_cached(cache_key : String, value : String, tags : Array(String), ttl : Time::Span) : Bool
-        # Store the actual value
-        result = @cache.set(cache_key, value, ttl)
-
-        # Tag the cache entry if tags are provided
+        result = @cache.set(cache_key, Entry.new(value, @strategy.generate_metadata(cache_key)).to_json, ttl)
         @cache.tag_cache(cache_key, tags) unless tags.empty?
-
         result
       end
 
       private def cached?(cache_key : String) : Bool
-        @cache.exists?(cache_key)
+        !get_cached(cache_key).nil?
       end
 
-      private def get_metadata(cache_key : String) : Hash(String, String)?
-        metadata_key = "#{cache_key}:metadata"
-        if metadata_json = @cache.get(metadata_key)
-          begin
-            JSON.parse(metadata_json).as_h.transform_values(&.as_s)
-          rescue JSON::ParseException
-            nil
-          end
+      # A fragment as stored: its value with what the strategy recorded when it was written.
+      private struct Entry
+        include JSON::Serializable
+
+        getter value : String
+        getter metadata : Hash(String, String)
+
+        def initialize(@value : String, @metadata : Hash(String, String))
         end
-      end
 
-      private def set_metadata(cache_key : String, metadata : Hash(String, String)) : Bool
-        metadata_key = "#{cache_key}:metadata"
-        @cache.set(metadata_key, metadata.to_json)
+        # nil for anything that is not an entry, such as a value written by an earlier version.
+        def self.parse?(stored : String) : Entry?
+          from_json(stored)
+        rescue JSON::ParseException
+          nil
+        end
       end
     end
 
@@ -190,10 +189,7 @@ module CQL
         key_parts = [@prefix] + @components
 
         unless @params.empty?
-          sorted_params = @params.to_a.sort_by(&.[0])
-          param_string = sorted_params.map { |k, v| "#{k}=#{v}" }.join("&")
-          param_hash = Digest::MD5.hexdigest(param_string)
-          key_parts << param_hash
+          key_parts << Digest::MD5.hexdigest(KeySignature.of(@params))
         end
 
         key_parts.join(":")

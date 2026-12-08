@@ -1,5 +1,8 @@
 # CQL v1 release review
 
+> Historical record of the review before the 1.0.0 release. It is not kept up to date: for what changed since, read
+> `CHANGELOG.md`; for current behaviour, `docs/`.
+
 This work continues PR #65 at `d393ce94595bedf012a58c363128dd46863a5a62`, on its existing
 `claude/sharp-galileo-ygjvv3` branch. The PR changes 139 files relative to master, adding roughly 5,433 lines and
 removing 577. Its native driver, most advanced SQL constructs, relation macros and telemetry infrastructure

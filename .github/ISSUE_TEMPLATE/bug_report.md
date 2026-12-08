@@ -1,32 +1,30 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Wrong SQL, a wrong result or an error from CQL
 title: ""
 labels: ""
 assignees: ""
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happened**
+What you ran, what you got and what you expected.
 
-**To Reproduce**
-Steps to reproduce the behavior:
+**A program that shows it**
+The smallest schema, model and query that reproduce it. SQLite in memory is best when the bug is not specific to
+another database.
 
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+```crystal
+require "cql"
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+```
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+**The SQL and the error**
+The output of `query.to_sql` (SQL and parameters) and the full error with its backtrace, if there is one. Remove
+passwords and personal data from connection URLs and parameters.
 
-**Database Information:**
+**Versions**
 
-- Engine: [Postges, MySql, SQLite]
-- Version [e.g. 22]
-
-**Additional context**
-Add any other context about the problem here.
+- CQL (`shard.lock`):
+- Crystal (`crystal --version`):
+- Database and version (PostgreSQL, MySQL, SQLite, CockroachDB):
+- Driver: CQL's native PostgreSQL driver, or the crystal-db driver shard and its version:
