@@ -27,18 +27,12 @@ module Expression
       ""
     end
 
-    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String) : String
-      # SQLite AUTOINCREMENT requires the type to be INTEGER.
-      if pk_col = column.as?(CQL::PrimaryKey)
-        if pk_col.auto_increment?
-          "#{column.name} #{@@cached_strings["sqlite_integer_pk_autoincr"]}"
-        else
-          # Not auto-incrementing, use the determined type (e.g., BIGINT)
-          "#{column.name} #{col_type}#{@@cached_strings["sqlite_primary_key"]}"
-        end
+    # SQLite AUTOINCREMENT requires the type to be INTEGER; any other key keeps its own type.
+    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String, quote : Bool = false) : String
+      if column.is_a?(CQL::PrimaryKey) && column.auto_increment?
+        "#{ddl_name(column.name, quote)} #{@@cached_strings["sqlite_integer_pk_autoincr"]}"
       else
-        # Fallback if not a PrimaryKey somehow (shouldn't happen via generator)
-        "#{column.name} #{col_type}#{@@cached_strings["sqlite_primary_key"]}"
+        "#{ddl_name(column.name, quote)} #{col_type}#{@@cached_strings["sqlite_primary_key"]}"
       end
     end
 
@@ -184,17 +178,14 @@ module Expression
       raise CQL::SQLiteUnsupportedFeatureError.new("adding foreign keys to an existing table", workaround)
     end
 
-    def define_foreign_key(fk : CQL::ForeignKey) : String
-      on_delete = fk.on_delete.to_s.upcase.gsub("_", " ")
-      on_update = fk.on_update.to_s.upcase.gsub("_", " ")
-
+    def define_foreign_key(fk : CQL::ForeignKey, quote : Bool = false) : String
       build_sql(256) do |str|
-        str << "CONSTRAINT #{fk.name} " if fk.name
-        str << "FOREIGN KEY (" << fk.columns.join(", ") << ")"
-        str << " REFERENCES " << fk.references_table
-        str << " (" << fk.references_columns.join(", ") << ")"
-        str << " ON DELETE " << on_delete
-        str << " ON UPDATE " << on_update
+        fk.name.try { |name| str << "CONSTRAINT " << ddl_name(name, quote) << " " }
+        str << "FOREIGN KEY (" << ddl_names(fk.columns, quote) << ")"
+        str << " REFERENCES " << ddl_name(fk.references_table, quote)
+        str << " (" << ddl_names(fk.references_columns, quote) << ")"
+        str << " ON DELETE " << referential_action(fk.on_delete)
+        str << " ON UPDATE " << referential_action(fk.on_update)
       end
     end
 

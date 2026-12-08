@@ -104,7 +104,7 @@ module Expression
     abstract def structure_dump(uri : URI) : String
 
     # Generates the SQL fragment for defining an auto-incrementing primary key.
-    abstract def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String) : String
+    abstract def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String, quote : Bool = false) : String
 
     # Returns the SQL function name for the current timestamp used in default values.
     abstract def current_timestamp : String
@@ -172,13 +172,13 @@ module Expression
     ) : String
 
     # Generates the SQL fragment for defining a foreign key constraint within a CREATE TABLE statement.
-    abstract def define_foreign_key(fk : CQL::ForeignKey) : String
+    abstract def define_foreign_key(fk : CQL::ForeignKey, quote : Bool = false) : String
 
     # Defines a unique constraint.
-    abstract def define_unique_constraint(constraint : CQL::UniqueConstraint) : String
+    abstract def define_unique_constraint(constraint : CQL::UniqueConstraint, quote : Bool = false) : String
 
     # Defines a check constraint.
-    abstract def define_check_constraint(constraint : CQL::CheckConstraint) : String
+    abstract def define_check_constraint(constraint : CQL::CheckConstraint, quote : Bool = false) : String
   end
 
   # Handles Data Manipulation Language (DML) formatting specifics.
@@ -501,18 +501,33 @@ module Expression
     end
 
     # Common constraint implementations
-    def define_unique_constraint(constraint : CQL::UniqueConstraint) : String
+    def define_unique_constraint(constraint : CQL::UniqueConstraint, quote : Bool = false) : String
       build_sql(64) do |str|
-        str << "CONSTRAINT #{constraint.name} " if constraint.name
-        str << "UNIQUE (" << constraint.columns.join(", ") << ")"
+        constraint.name.try { |name| str << "CONSTRAINT " << ddl_name(name, quote) << " " }
+        str << "UNIQUE (" << ddl_names(constraint.columns, quote) << ")"
       end
     end
 
-    def define_check_constraint(constraint : CQL::CheckConstraint) : String
+    # *condition* is SQL written by the schema's author and goes into the statement as it is.
+    def define_check_constraint(constraint : CQL::CheckConstraint, quote : Bool = false) : String
       build_sql(128) do |str|
-        str << "CONSTRAINT #{constraint.name} " if constraint.name
+        constraint.name.try { |name| str << "CONSTRAINT " << ddl_name(name, quote) << " " }
         str << "CHECK (" << constraint.condition << ")"
       end
+    end
+
+    # A name in DDL built from a schema object: quoted when the schema quotes its identifiers.
+    protected def ddl_name(identifier, quote : Bool) : String
+      quote ? quote_identifier(identifier.to_s) : identifier.to_s
+    end
+
+    protected def ddl_names(identifiers : Enumerable, quote : Bool) : String
+      identifiers.join(", ") { |identifier| ddl_name(identifier, quote) }
+    end
+
+    # ON DELETE / ON UPDATE rule as SQL: `:set_null` is `SET NULL`.
+    protected def referential_action(rule) : String
+      rule.to_s.upcase.gsub("_", " ")
     end
 
     # Generates the ALTER TABLE action that adds a column, from its `define_column` definition.

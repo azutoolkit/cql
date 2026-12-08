@@ -44,9 +44,9 @@ module Expression
       env
     end
 
-    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String) : String
+    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String, quote : Bool = false) : String
       build_sql(64) do |str|
-        str << column.name << " " << col_type
+        str << ddl_name(column.name, quote) << " " << col_type
         if column.auto_increment?
           str << " GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
         else
@@ -149,18 +149,14 @@ module Expression
       end
     end
 
-    def define_foreign_key(fk : CQL::ForeignKey) : String
-      constraint_name = fk.name
-      on_delete = fk.on_delete.to_s.upcase.gsub("_", " ")
-      on_update = fk.on_update.to_s.upcase.gsub("_", " ")
-
+    def define_foreign_key(fk : CQL::ForeignKey, quote : Bool = false) : String
       build_sql(256) do |str|
-        str << "CONSTRAINT #{constraint_name} " if constraint_name
-        str << "FOREIGN KEY (" << fk.columns.join(", ") << ")"
-        str << " REFERENCES " << fk.references_table
-        str << " (" << fk.references_columns.join(", ") << ")"
-        str << " ON DELETE " << on_delete unless fk.on_delete == :no_action
-        str << " ON UPDATE " << on_update unless fk.on_update == :no_action
+        fk.name.try { |name| str << "CONSTRAINT " << ddl_name(name, quote) << " " }
+        str << "FOREIGN KEY (" << ddl_names(fk.columns, quote) << ")"
+        str << " REFERENCES " << ddl_name(fk.references_table, quote)
+        str << " (" << ddl_names(fk.references_columns, quote) << ")"
+        str << " ON DELETE " << referential_action(fk.on_delete) unless fk.on_delete == :no_action
+        str << " ON UPDATE " << referential_action(fk.on_update) unless fk.on_update == :no_action
       end
     end
 

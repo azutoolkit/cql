@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A name containing a dot is read as `alias.column`, split at the last dot, for a Symbol key (`"b.name":`) as it already was for a String.
 - `Update#with_optimistic_lock` replaces an explicit setter of the version column with its own increment instead of rendering the column twice.
 - `ON CONFLICT` on an `INSERT` that names no column raises `ArgumentError` instead of being dropped.
+- `Dialect#auto_increment_primary_key`, `#define_foreign_key`, `#define_unique_constraint` and `#define_check_constraint` take a trailing `quote : Bool = false`. A dialect of your own that overrides one of them must accept it.
 - `Expression::Visitor` has a new abstract `visit(node : Expression::AliasedColumn)`: a visitor of your own must implement it.
 - `Model.page` and `Repository#page` raise `ArgumentError` for a page or page size below 1 instead of sending a negative `OFFSET`.
 - Cache keys from `Cache.generate_cache_key`, `FragmentCache#generate_query_key`, `#generate_fragment_key` and `CacheKeyBuilder#build` hash each parameter with its type and length. Keys computed by earlier versions no longer match, so entries cached before the upgrade are not read again and expire by their TTL.
@@ -42,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Self-joins: a qualified name (`"b.name"`, or the key `"b.name":`) in `select`, `where` and its comparison helpers (`where_gt`, `where_like`, ...), `order`, `group`, the aggregates, `column_expression` and merged queries keeps its alias instead of resolving to the table's first alias, and the same column of two aliases is no longer collapsed into one.
 - `INSERT ... SELECT`, and subqueries in `UPDATE` and `DELETE` conditions, render on a bound schema (`Schema#bind`, `Model.on`) instead of raising "Cannot combine queries from different bindings".
 - `Query#unscope(:select)` also removes aggregates, window functions and aliased columns; `unscope(:distinct)` also removes `DISTINCT ON`.
+- The `Unsupported database URL` error printed the whole URL, password included; the password is now shown as `***`.
+- `quote_identifiers: true` now applies to DDL: `CREATE TABLE` (columns, primary key, foreign keys, unique and check constraint names), `ALTER TABLE` actions, `DROP TABLE`, `TRUNCATE` and `CREATE`/`DROP INDEX` quote their names, so a table or column named after a reserved word (`order`, `group`), or a column whose name holds a space, can be created and migrated through CQL instead of by hand-written SQL. An index or foreign key on a column whose name is not a plain identifier needs an explicit `name:`, as the derived name is not one either. Without the flag DDL is unchanged.
 - Two queries or fragments whose parameters printed the same (`[1, 2]` and `["1,2"]`, `1` and `"1"`, `nil` and `""`) shared a cache key and so each other's cached rows.
 - `MemoryCache` evicted the wrong entry after a key was deleted, invalidated by tag or expired and then set again; replacing a value left its old tags pointing at the new one; eviction and lookup no longer scan an array.
 - `RedisCache` tag sets and `key:tags` sets never expired; they now live as long as their longest-lived entry had left when it was tagged. Tag an entry again after replacing it with a longer TTL (`FragmentCache` does).

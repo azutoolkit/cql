@@ -541,7 +541,8 @@ module CQL
       end
     end
 
-    # CQL's DDL writes names unquoted, so a schema built from a dump holding any other name would run the SQL in it.
+    # The dumped schema does not set `quote_identifiers`, so its DDL writes names unquoted: a schema built from a
+    # dump holding any other name would run the SQL in it.
     private def check_names(table : TableInfo) : Nil
       check_name(table.name, "name", table.name)
       table.columns.each { |column| check_name(table.name, "column", column.name) }

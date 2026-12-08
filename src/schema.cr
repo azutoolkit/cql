@@ -79,9 +79,8 @@ module CQL
 
     # - **@return** [Bool] whether generated SQL quotes table, column and alias
     #   names (opt-in; needed for reserved words such as `order` or `group`).
-    #   Applies to queries and DML (SELECT/INSERT/UPDATE/DELETE); DDL emitted by
-    #   `build`, migrations and `alter` is not quoted yet, so create such tables
-    #   with raw SQL or a quoted migration.
+    #   Applies to queries, DML and the DDL of `build`, migrations and `alter`.
+    #   Index and constraint names must be plain identifiers either way.
     getter quote_identifiers : Bool = false
 
     # - **@return** [Hash(Symbol, Table)] the tables in the schema

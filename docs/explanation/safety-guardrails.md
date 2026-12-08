@@ -68,7 +68,7 @@ A name with a hyphen, dot, space or non-ASCII character fails early with a messa
 
 ### Quoted, When You Opt In
 
-With `quote_identifiers: true`, table, column and alias names in queries and DML are wrapped by the dialect's `quote_identifier`, which doubles any embedded quote character:
+With `quote_identifiers: true`, table, column and alias names in queries, DML and DDL (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, indexes and constraints) are wrapped by the dialect's `quote_identifier`, which doubles any embedded quote character. A table or column named after a reserved word, or a column whose name holds a space, can then be created, altered and dropped through CQL. Index and constraint names must still be plain identifiers; they are checked first and then quoted, so an index or foreign key on a column like `"line item"` needs an explicit `name:`. The condition of a `check_constraint` is SQL you write and goes into the statement as it is, so never build it from input:
 
 ```crystal
 AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::MySql, uri: ENV["DATABASE_URL"], quote_identifiers: true) do
@@ -87,7 +87,7 @@ AppDB.query.from(:orders).select(:order).where(order: 1).to_sql
 | PostgreSQL, SQLite, CockroachDB | `"order"` |
 | MySQL | `` `order` `` |
 
-Quoting lets reserved words such as `order` work as names. It is off by default so existing SQL does not change, and it covers queries and DML, not DDL, whose names rely on validation.
+Quoting lets reserved words such as `order` work as names. It is off by default so existing SQL does not change. `schema_dump` still refuses a database whose names need quoting: the schema file it writes does not set the flag.
 
 ## Raw SQL Is a Deliberate Exit
 

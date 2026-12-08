@@ -84,8 +84,8 @@ describe "Opt-in identifier quoting" do
         end
       end
 
-      schema.exec(%(DROP TABLE IF EXISTS "order"))
-      schema.exec(%(CREATE TABLE "order" (id INTEGER PRIMARY KEY, "group" TEXT)))
+      schema.tables[:order].drop!
+      schema.tables[:order].create!
       begin
         schema.insert.into(:order).values(group: "admins").commit
         sql, _ = schema.query.from(:order).select(:group).to_sql
@@ -93,7 +93,7 @@ describe "Opt-in identifier quoting" do
 
         schema.query.from(:order).select(:group).all(as: String).should eq(["admins"])
       ensure
-        schema.exec(%(DROP TABLE IF EXISTS "order"))
+        schema.tables[:order].drop!
       end
     end
   end

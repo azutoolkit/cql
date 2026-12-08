@@ -105,9 +105,9 @@ module Expression
       %("#{value.gsub({'\\' => "\\\\", '"' => "\\\"", '\n' => "\\n", '\r' => "\\r", '\t' => "\\t"})}")
     end
 
-    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String) : String
+    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String, quote : Bool = false) : String
       build_sql(64) do |str|
-        str << column.name << " " << col_type << " PRIMARY KEY"
+        str << ddl_name(column.name, quote) << " " << col_type << " PRIMARY KEY"
         str << @@cached_strings["mysql_auto_increment"] if column.auto_increment?
       end
     end
@@ -225,23 +225,21 @@ module Expression
       end
     end
 
-    def define_foreign_key(fk : CQL::ForeignKey) : String
+    def define_foreign_key(fk : CQL::ForeignKey, quote : Bool = false) : String
       constraint_name = fk.name || "fk_#{fk.table.table_name}_#{fk.columns.join("_")}"
-      on_delete = fk.on_delete.to_s.upcase.gsub("_", " ")
-      on_update = fk.on_update.to_s.upcase.gsub("_", " ")
 
       build_sql(256) do |str|
-        str << "CONSTRAINT #{constraint_name}"
-        str << " FOREIGN KEY (" << fk.columns.map(&.to_s).join(", ") << ")"
-        str << " REFERENCES " << fk.references_table.to_s
-        str << " (" << fk.references_columns.map(&.to_s).join(", ") << ")"
-        str << " ON DELETE " << on_delete
-        str << " ON UPDATE " << on_update
+        str << "CONSTRAINT " << ddl_name(constraint_name, quote)
+        str << " FOREIGN KEY (" << ddl_names(fk.columns, quote) << ")"
+        str << " REFERENCES " << ddl_name(fk.references_table, quote)
+        str << " (" << ddl_names(fk.references_columns, quote) << ")"
+        str << " ON DELETE " << referential_action(fk.on_delete)
+        str << " ON UPDATE " << referential_action(fk.on_update)
       end
     end
 
     # MySQL-specific constraint handling
-    def define_check_constraint(constraint : CQL::CheckConstraint) : String
+    def define_check_constraint(constraint : CQL::CheckConstraint, quote : Bool = false) : String
       raise CQL::MySqlUnsupportedFeatureError.new("CHECK constraints (Note: Supported in MySQL >= 8.0.16, but CQL avoids for broader compatibility)")
     end
 
