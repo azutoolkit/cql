@@ -26,7 +26,7 @@ Post.page(3, per_page: 25)  # rows 51-75; SELECT ... FROM posts LIMIT ? OFFSET ?
 Post.per_page(5)            # the first 5 rows; SELECT ... FROM posts LIMIT ?
 ```
 
-They read the whole table with no `WHERE` and no `ORDER BY`. To page a filtered or ordered query, use `limit` and `offset` as above.
+They read the whole table with no `WHERE` and no `ORDER BY`. To page a filtered or ordered query, use `limit` and `offset` as above. A page or a page size below 1 raises `ArgumentError`.
 
 ## Return Page Metadata
 

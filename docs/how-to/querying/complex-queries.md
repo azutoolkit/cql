@@ -82,6 +82,16 @@ Post.where(published: true).distinct_values(:category_id, as: Int64)
 
 To read single columns or partial rows, see [Read Values Without Records](find-records.md#read-values-without-records) and [Select Columns](typed-where-dsl.md#select-columns).
 
+Rename a column in the result with `column: :alias`, and qualify names with the table alias in a self-join:
+
+```crystal
+AppDB.query.from(:users).select(:email, name: :full_name)
+# SELECT users.email, users.name AS full_name FROM users
+
+AppDB.query.from({:users => :a}, {:users => :b}).select("a.name", "b.name").where("b.age": 30)
+# SELECT a.name, b.name FROM users AS a, users AS b WHERE b.age = ?
+```
+
 `distinct_on` keeps the first row of each group, in the query's order:
 
 ```crystal

@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `Query#select(column: :alias)` selects a column under another name (`users.name AS full_name`); the alias is validated as an identifier and aliased columns follow the plain ones in the select list.
+- Open-ended ranges in hash-style `where`: `where(age: 18..)` and `where(age: ..65)` render one bound.
+- `Update#where` and `Delete#where` accept ranges, like `Query#where`.
+
+### Changed
+
+- `Query#unscope` raises `ArgumentError` for a scope it does not know instead of ignoring it, and accepts `:lock`.
+- An `INSERT` that names no column renders `DEFAULT VALUES` (`() VALUES ()` on MySQL) for one row. Without a row or a query, `to_sql` raises `ArgumentError`; it used to render `INSERT INTO t ()`, which no supported database accepts for zero rows.
+- `Update#to_sql` raises `ArgumentError` when no column is set. Setting a column twice keeps the last value in the first position instead of rendering the column twice.
+- `where` with no conditions (`where({} of Symbol => DB::Any)`) raises `ArgumentError` on queries, updates and deletes; it used to raise `NilAssertionError`.
+- `Query#select(column: value)` raises `ArgumentError` unless the value is a Symbol alias or an array of columns; a String alias is not accepted. A column named `count`, `sum`, `avg`, `min` or `max` cannot be aliased this way: those keys are the aggregates.
+- A name containing a dot is read as `alias.column`, split at the last dot, for a Symbol key (`"b.name":`) as it already was for a String.
+- `Update#with_optimistic_lock` replaces an explicit setter of the version column with its own increment instead of rendering the column twice.
+- `ON CONFLICT` on an `INSERT` that names no column raises `ArgumentError` instead of being dropped.
+- `Expression::Visitor` has a new abstract `visit(node : Expression::AliasedColumn)`: a visitor of your own must implement it.
+- `Model.page` and `Repository#page` raise `ArgumentError` for a page or page size below 1 instead of sending a negative `OFFSET`.
+
+### Fixed
+
+- An exclusive range in hash-style `where` (`where(age: 18...65)`) no longer includes its end: it renders `>= ? AND < ?` instead of `BETWEEN`.
+- `Query#select(column: :alias)` used the alias as the table qualifier (`full_name.name`).
+- Self-joins: a qualified name (`"b.name"`, or the key `"b.name":`) in `select`, `where` and its comparison helpers (`where_gt`, `where_like`, ...), `order`, `group`, the aggregates, `column_expression` and merged queries keeps its alias instead of resolving to the table's first alias, and the same column of two aliases is no longer collapsed into one.
+- `INSERT ... SELECT`, and subqueries in `UPDATE` and `DELETE` conditions, render on a bound schema (`Schema#bind`, `Model.on`) instead of raising "Cannot combine queries from different bindings".
+- `Query#unscope(:select)` also removes aggregates, window functions and aliased columns; `unscope(:distinct)` also removes `DISTINCT ON`.
+
 ## [1.1.0] - 2026-10-31
 
 ### Added

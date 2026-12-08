@@ -9,4 +9,17 @@ module Expression
     def initialize(@as_name : Symbol? = nil)
     end
   end
+
+  # A column under another name in the select list: `table.column AS alias`.
+  class AliasedColumn < SelectExpression
+    getter column : BaseColumn
+
+    def initialize(@column : BaseColumn, as_name : Symbol)
+      super(as_name)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
 end

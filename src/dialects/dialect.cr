@@ -213,6 +213,11 @@ module Expression
       "EXCLUDED.#{column}"
     end
 
+    # The row of an INSERT that names no column: every column takes its default.
+    def format_default_values : String
+      " DEFAULT VALUES"
+    end
+
     def format_on_conflict_nothing(target : Array(String)) : String
       " ON CONFLICT (#{target.join(", ")}) DO NOTHING"
     end

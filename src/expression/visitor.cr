@@ -40,6 +40,7 @@ module Expression
     abstract def visit(node : IsNot) : String
     abstract def visit(node : IsNotNull) : String
     abstract def visit(node : EmptyNode) : String
+    abstract def visit(node : AliasedColumn) : String
     abstract def visit(node : Count) : String
     abstract def visit(node : Max) : String
     abstract def visit(node : Min) : String

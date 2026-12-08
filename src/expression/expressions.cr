@@ -4,6 +4,7 @@
 require "./base_expression"
 require "./logical_operators"
 require "./comparison_operators"
+require "./predicate"
 require "./columns"
 require "./aggregate_functions"
 require "./window_function"

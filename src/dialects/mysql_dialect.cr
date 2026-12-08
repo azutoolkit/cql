@@ -39,7 +39,12 @@ module Expression
       "VALUES(#{column})"
     end
 
+    def format_default_values : String
+      " () VALUES ()"
+    end
+
     # MySQL has no DO NOTHING; assigning a key column to itself is the no-op idiom.
+
     def format_on_conflict_nothing(target : Array(String)) : String
       " ON DUPLICATE KEY UPDATE #{target.first} = #{target.first}"
     end

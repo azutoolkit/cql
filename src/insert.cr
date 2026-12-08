@@ -36,6 +36,7 @@ module CQL
   # ```
   class Insert
     include Pinnable
+    include Renderable
 
     @table : Table? = nil
     @columns : Set(Expression::Column) = Set(Expression::Column).new
@@ -287,24 +288,6 @@ module CQL
       )
     end
 
-    # Convert the insert object to a SQL query
-    # - **@param** gen [Generator] The generator to use
-    # - **@return** [{String, Array(DB::Any)}] The query and parameters
-    # - **@raise** [Exception] If the table does not exist
-    #
-    # **Example** Generating a SQL query
-    #
-    # ```
-    # AcmeDB.insert.into(:users).values(name: "John", email: "john@example.com").to_sql
-    # # => {"INSERT INTO users (name, email) VALUES (?, ?)", ["John", "john@example.com"]}
-    # ```
-    def to_sql(gen : Expression::Generator? = nil)
-      generator = gen || @schema.new_generator
-      generator.reset
-      build.accept(generator)
-      {generator.query, generator.params}
-    end
-
     private def conflict_target(columns) : self
       raise ArgumentError.new("on_conflict needs at least one column") if columns.empty?
       @conflict_target = column_expressions(columns)
@@ -357,7 +340,7 @@ module CQL
     end
 
     private def build_values(fields)
-      @column_index.empty? ? add_first_row(fields) : add_row(fields)
+      @values.empty? ? add_first_row(fields) : add_row(fields)
     end
 
     # The first row fixes the columns. Every column is resolved before touching state, so a bad

@@ -61,6 +61,7 @@ module CQL
     private def merge_collections
       # These directly modify collections obtained via getters. This is okay.
       @current_query.columns.concat(@other_query.columns).uniq!(&.object_id)
+      @current_query.column_aliases.merge!(@other_query.column_aliases) if @other_query.column_aliases?
       @current_query.select_expressions.concat(@other_query.select_expressions).uniq!(&.object_id) if @other_query.select_expressions?
       @current_query.joins.concat(@other_query.joins).uniq!(&.object_id) if @other_query.joins?
     end

@@ -22,12 +22,12 @@ describe "Bulk INSERT generation" do
     params.size.should eq(6)
   end
 
-  it "generates positional placeholders for MySQL, and no VALUES for no rows" do
+  it "generates positional placeholders for MySQL, and refuses an insert of no rows" do
     generator = -> { Expression::Generator.new(CQL::Adapter::MySql) }
 
     Northwind.insert.into(:users).values(rows).to_sql(generator.call)[0]
       .should eq("INSERT INTO users (name, email) VALUES (?, ?), (?, ?), (?, ?)")
-    Northwind.insert.into(:users).to_sql(generator.call)[0].should eq("INSERT INTO users ()")
+    expect_raises(ArgumentError, "values or a query") { Northwind.insert.into(:users).to_sql(generator.call) }
   end
 
   it "aligns values by column name when rows list keys in a different order" do

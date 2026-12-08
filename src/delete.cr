@@ -1,5 +1,7 @@
 require "./expression/expressions"
 require "./performance"
+require "./renderable"
+require "./statement_conditions"
 
 module CQL
   # A delete query
@@ -16,6 +18,8 @@ module CQL
   # ```
   class Delete
     include Pinnable
+    include Renderable
+    include StatementConditions
 
     getter schema : Schema
 
@@ -52,23 +56,6 @@ module CQL
     def commit
       query, params = to_sql
       CQL::Execution.run(executor, query, params, :delete) { |connection| connection.exec(query, args: params) }
-    end
-
-    # Generates the SQL query and parameters
-    # - **@param** gen [Expression::Generator] The generator to use
-    # - **@return** [{String, Array(DB::Any)}] The query and parameters
-    #
-    # **Example** Generating a delete query
-    #
-    # ```
-    # AcmeDB.delete.from(:users).where(id: 1).to_sql
-    # # => {"DELETE FROM users WHERE users.id = ?", [1]}
-    # ```
-    def to_sql(gen : Expression::Generator? = nil)
-      generator = gen || @schema.new_generator
-      generator.reset
-      build.accept(generator)
-      {generator.query, generator.params}
     end
 
     # Sets the table to delete from
@@ -145,55 +132,6 @@ module CQL
       self
     end
 
-    # A raw SQL fragment with bound `?` / `:name` values (`sql` must be a literal).
-    def where(__sql sql : String, *positional, **named)
-      merge_where(Expression::Raw.build(sql, positional, named))
-      self
-    end
-
-    # Where clause using keyword conditions, ANDed together
-    # - **@param** fields [NamedTuple] The conditions to match against
-    # - **@return** [self] The current instance
-    #
-    # **Example** Setting the where clause
-    #
-    # ```
-    # AcmeDB.delete.from(:users).where(name: "John", active: false)
-    # ```
-    def where(**fields)
-      condition = nil
-      fields.to_h.each_with_index do |(k, v), index|
-        expr = get_expression(k, v)
-        condition = index == 0 ? expr : Expression::And.new(condition.not_nil!, expr)
-      end
-
-      merge_where(condition.not_nil!)
-
-      self
-    end
-
-    # Where clause using a hash of conditions to match against
-    # - **@param** attr [Hash(Symbol, DB::Any)] The conditions to match against
-    # - **@return** [self] The current instance
-    #
-    # **Example** Setting the where clause
-    #
-    # ```
-    # conditions = {:id => 1} of Symbol => DB::Any
-    # AcmeDB.delete.from(:users).where(conditions)
-    # ```
-    def where(attr : Hash(Symbol, DB::Any))
-      condition = nil
-      attr.each do |k, v|
-        expr = get_expression(k, v)
-        condition = condition ? Expression::And.new(condition.not_nil!, expr) : expr
-      end
-
-      merge_where(condition.not_nil!)
-
-      self
-    end
-
     # Sets the columns to return after the delete (`RETURNING`; not on SQLite)
     # - **@param** columns [Symbol*] The columns to return
     # - **@return** [self] The current instance
@@ -218,45 +156,6 @@ module CQL
     # ```
     def build
       Expression::Delete.new(@table.not_nil!, @where, @back, @using)
-    end
-
-    # Chained `where` calls are ANDed together, matching `Query#where`.
-    private def merge_where(condition : Expression::Condition) : Nil
-      @where = if existing = @where
-                 Expression::Where.new(Expression::And.new(existing.condition, condition))
-               else
-                 Expression::Where.new(condition)
-               end
-    end
-
-    private def where_hash
-      where_hash = Hash(Symbol, Table).new
-      tbl = @table.not_nil!.table
-      where_hash[tbl.table_name] = tbl
-
-      if using = @using
-        using_tbl = using.table
-        where_hash[using_tbl.table_name] = using_tbl
-      end
-
-      where_hash
-    end
-
-    private def get_expression(field, value)
-      column = find_column(field)
-      return Expression::IsNull.new(Expression::Column.new(column)) if value.nil?
-      # Handle array values for IN conditions
-      if value.is_a?(Array)
-        Expression::InCondition.new(Expression::Column.new(column), value)
-      else
-        # Convert UUID to string for DB compatibility
-        val = if value.is_a?(UUID)
-                value.to_s.as(DB::Any)
-              else
-                value
-              end
-        Expression::Compare.new(Expression::Column.new(column), "=", val)
-      end
     end
 
     private def find_table(name : Symbol) : Table

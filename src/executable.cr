@@ -1,4 +1,5 @@
 require "./executor"
+require "./renderable"
 
 module CQL
   # Runs a statement that renders to `{sql, params}`. Result caching,
@@ -7,22 +8,9 @@ module CQL
   module Executable
     include Pinnable
 
+    include Renderable
+
     abstract def build : Expression::Statement
-
-    # The SQL text and its bound parameters, rendered for the schema's dialect
-    # (or by the given generator).
-    def to_sql(gen : Expression::Generator? = nil)
-      render(build, gen)
-    end
-
-    # Renders an already built statement to SQL and bound values.
-    protected def render(statement : Expression::Statement, gen : Expression::Generator? = nil)
-      generator = gen || schema.new_generator
-      generator.reset
-      generator.binding = schema.binding
-      statement.accept(generator)
-      {generator.query, generator.params}
-    end
 
     # Renders for another dialect without needing a connection to it.
     def to_sql(for adapter : Adapter)

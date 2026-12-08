@@ -140,24 +140,39 @@ module Expression
       @query = String.build do |io|
         io << "INSERT INTO "
         write(node.table, io)
-        io << " ("
-        columns.each_with_index do |col, i|
-          io << ident(col.column)
-          io << ", " if i < columns.size - 1
-        end
-        io << ")"
 
         if q = node.query
           raise ArgumentError.new("ON CONFLICT is not supported with INSERT ... SELECT") if node.conflict
+          write_insert_columns(columns, io)
           io << " "
           write(q, io)
+        elsif columns.empty?
+          raise ArgumentError.new("ON CONFLICT needs at least one inserted column") if node.conflict
+          io << default_values(node)
         else
+          write_insert_columns(columns, io)
           write_values(node.values, io)
           node.conflict.try { |conflict| write(conflict, io) }
         end
 
         io << @dialect.format_returning(node.back.map(&.accept(self))) unless node.back.empty?
       end
+    end
+
+    private def write_insert_columns(columns, io : IO) : Nil
+      io << " ("
+      columns.each_with_index do |col, i|
+        io << ", " if i > 0
+        io << ident(col.column)
+      end
+      io << ")"
+    end
+
+    # An INSERT without columns stores one row of defaults; without a row it stores nothing and is refused.
+    private def default_values(node : Insert) : String
+      raise ArgumentError.new("INSERT needs values or a query") if node.values.empty?
+      raise ArgumentError.new("INSERT without columns takes one row") if node.values.size > 1
+      @dialect.format_default_values
     end
 
     def visit(node : Delete) : String
@@ -528,6 +543,10 @@ module Expression
       ""
     end
 
+    def visit(node : AliasedColumn) : String
+      column_sql(node.column)
+    end
+
     def visit(node : Count) : String
       # COUNT(*) for the special '*' placeholder, otherwise the column (alias-aware)
       counted = node.column.column.name == :* ? "*" : node.column.accept(self)
@@ -563,6 +582,7 @@ module Expression
         io << "UPDATE "
         write(node.table, io)
         io << " SET "
+        raise ArgumentError.new("UPDATE needs at least one column to set") if node.setters.empty?
         node.setters.each_with_index do |setter, index|
           io << ", " if index > 0
           write(setter, io)
