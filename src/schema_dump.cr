@@ -211,23 +211,7 @@ module CQL
           table_info.columns << column_info
         end
 
-        # Get foreign keys
-        @db.query_each(%(SELECT "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list(?)), table_name) do |fk_rs|
-          referenced_table = fk_rs.read(String)
-          local_column = fk_rs.read(String)
-          referenced_column = fk_rs.read(String)
-          on_update = fk_rs.read(String)
-          on_delete = fk_rs.read(String)
-
-          fk_info = ForeignKeyInfo.new(
-            columns: [local_column],
-            references_table: referenced_table,
-            references_columns: [referenced_column],
-            on_delete: on_delete.downcase.gsub(" ", "_"),
-            on_update: on_update.downcase.gsub(" ", "_")
-          )
-          table_info.foreign_keys << fk_info
-        end
+        table_info.foreign_keys.concat(sqlite_foreign_keys(table_name))
 
         table_info
       end
@@ -323,6 +307,33 @@ module CQL
 
         table_info
       end
+    end
+
+    # One entry per constraint: `pragma_foreign_key_list` returns a row per column, sharing an id.
+    # The rows are read first, so the primary key lookup never runs inside an open result set.
+    private def sqlite_foreign_keys(table_name : String) : Array(ForeignKeyInfo)
+      sql = %(SELECT id, "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq)
+      rows = @db.query_all(sql, table_name, as: {Int64, String, String, String?, String, String})
+      keys = {} of Int64 => ForeignKeyInfo
+      rows.each do |(id, referenced_table, column, referenced_column, on_update, on_delete)|
+        key = keys[id] ||= ForeignKeyInfo.new([] of String, referenced_table, [] of String,
+          on_delete: rule_name(on_delete), on_update: rule_name(on_update))
+        key.columns << column
+        key.references_columns << (referenced_column || sqlite_primary_key(table_name, referenced_table, key.columns.size))
+      end
+      keys.values
+    end
+
+    # `REFERENCES parents` without a column list points at the parent's primary key.
+    private def sqlite_primary_key(table_name : String, referenced_table : String, position : Int32) : String
+      sql = %(SELECT name FROM pragma_table_info(?) WHERE pk = ?)
+      @db.query_all(sql, referenced_table, position, as: String).first? ||
+        raise Error.new("Cannot dump #{table_name}: its foreign key to #{referenced_table} names no column " \
+                        "and #{referenced_table} has no primary key column #{position}")
+    end
+
+    private def rule_name(rule : String) : String
+      rule.downcase.gsub(" ", "_")
     end
 
     # Columns of *table_name* that a one-column, non-partial unique index (or UNIQUE constraint) covers,

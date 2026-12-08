@@ -101,6 +101,46 @@ describe CQL::SchemaDump do
                              "on_delete: :cascade, on_update: :set_null\n")
       end
     end
+
+    it "writes a composite foreign key as one constraint, not one per column" do
+      with_sqlite_dump("CREATE TABLE parents (tenant_id INTEGER, id INTEGER, PRIMARY KEY (tenant_id, id))",
+        "CREATE TABLE children (id INTEGER PRIMARY KEY, tenant_id INTEGER, parent_id INTEGER, " \
+        "FOREIGN KEY (tenant_id, parent_id) REFERENCES parents (tenant_id, id) ON DELETE CASCADE)") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:CompositeDB, :composite_db), "children")
+
+        table.should contain("    foreign_key [:tenant_id, :parent_id], references: :parents, " \
+                             "references_columns: [:tenant_id, :id], on_delete: :cascade\n")
+        table.scan("foreign_key").size.should eq(1)
+      end
+    end
+
+    it "points a foreign key declared without a column at the parent's primary key" do
+      with_sqlite_dump("CREATE TABLE parents (code INTEGER PRIMARY KEY)",
+        "CREATE TABLE children (id INTEGER PRIMARY KEY, parent_code INTEGER REFERENCES parents)") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:ImplicitDB, :implicit_db), "children")
+
+        table.should contain("    foreign_key [:parent_code], references: :parents, references_columns: [:code]\n")
+      end
+    end
+
+    it "points a composite foreign key declared without columns at the parent's primary key, in key order" do
+      with_sqlite_dump("CREATE TABLE parents (y INTEGER, x INTEGER, PRIMARY KEY (x, y))",
+        "CREATE TABLE children (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER, " \
+        "FOREIGN KEY (a, b) REFERENCES parents)") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:ImplicitDB, :implicit_db), "children")
+
+        table.should contain("    foreign_key [:a, :b], references: :parents, references_columns: [:x, :y]\n")
+      end
+    end
+
+    it "refuses a foreign key without columns to a parent that has no primary key" do
+      with_sqlite_dump("CREATE TABLE parents (code INTEGER)",
+        "CREATE TABLE children (id INTEGER PRIMARY KEY, parent_code INTEGER REFERENCES parents)") do |dumper|
+        expect_raises(CQL::SchemaDump::Error, "parents has no primary key column 1") do
+          dumper.generate_schema_content(:ImplicitDB, :implicit_db)
+        end
+      end
+    end
   end
 
   describe "type mapping" do

@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `SchemaDump` on SQLite writes a composite foreign key as one `foreign_key` with all its columns in order; it used to write one single-column key per column. A key declared without a column list (`REFERENCES parents`) is dumped with the parent's primary key instead of raising.
 - An exclusive range in hash-style `where` (`where(age: 18...65)`) no longer includes its end: it renders `>= ? AND < ?` instead of `BETWEEN`.
 - `Query#select(column: :alias)` used the alias as the table qualifier (`full_name.name`).
 - Self-joins: a qualified name (`"b.name"`, or the key `"b.name":`) in `select`, `where` and its comparison helpers (`where_gt`, `where_like`, ...), `order`, `group`, the aggregates, `column_expression` and merged queries keeps its alias instead of resolving to the table's first alias, and the same column of two aliases is no longer collapsed into one.
