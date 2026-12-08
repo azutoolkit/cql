@@ -35,7 +35,7 @@ user.deleted?      # => true
 user.deleted_at    # => 2026-10-26 10:30:00Z
 user.delete!       # => false: already deleted, no callbacks, deleted_at kept
 
-user.restore!      # => true: the same UPDATE, binding NULL
+user.restore!      # => true: the same UPDATE, binding NULL; false, and still deleted?, when the row is gone
 user.deleted?      # => false
 
 User.delete!(1)                            # => Bool, through the instance delete!

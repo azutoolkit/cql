@@ -205,8 +205,9 @@ module CQL
     # migrator.redo
     # ```
     def redo
+      version = applied_migration_classes.last?.try(&.version) || return up
       rollback
-      up
+      migrate_up { pending_migrations.select { |migration| migration.version == version } }
     end
 
     # Bootstraps the AppSchema.cr file from the current database state.

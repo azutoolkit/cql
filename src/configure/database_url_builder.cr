@@ -4,6 +4,13 @@ module CQL::Configure
     def initialize(@database_url : String)
     end
 
+    # *url* with its password replaced, for error messages and logs: everything between the user
+    # and the last `@`, so a password holding `/` or `@` is covered, and `password=` in the query.
+    def self.redacted(url : String) : String
+      url.sub(/(:\/\/[^\/@:]*):.*@/) { "#{$1}:***@" }
+        .gsub(/([?&](?:password|sslpassword)=)[^&]*/i) { "#{$1}***" }
+    end
+
     def with_connection_pool(pool_config : ConnectionPoolConfig) : self
       @pool_config = pool_config
       self
@@ -60,7 +67,7 @@ module CQL::Configure
       when .starts_with?("sqlite3:")
         Adapter::SQLite
       else
-        raise ArgumentError.new("Unsupported database URL format: #{url}")
+        raise ArgumentError.new("Unsupported database URL format: #{DatabaseURLBuilder.redacted(url)}")
       end
     end
   end

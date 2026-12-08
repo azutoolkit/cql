@@ -82,7 +82,7 @@ Predicates: `auto_load?`, `auto_sync?`, `bootstrap?`, `verify_schema?`, `sql_log
 | Check | `ArgumentError` message |
 | :--- | :--- |
 | `db` empty | `db (database_url) cannot be empty` |
-| `db` scheme unknown | `Unsupported database URL: <url>` |
+| `db` scheme unknown | `Unsupported database URL: <url>` (the URL's password shown as `***`) |
 | `schema_dir` empty | `schema_dir cannot be empty` |
 | `schema_file` empty | `schema_file cannot be empty` |
 | `schema_file` without `.cr` | `schema_file must end with .cr extension` |

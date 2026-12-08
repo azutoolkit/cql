@@ -190,7 +190,7 @@ module CQL
         when .starts_with?("sqlite3:")
           Adapter::SQLite
         else
-          raise ArgumentError.new("Unsupported database URL: #{db}")
+          raise ArgumentError.new("Unsupported database URL: #{Configure::DatabaseURLBuilder.redacted(db)}")
         end
       end
 

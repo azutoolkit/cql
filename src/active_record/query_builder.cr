@@ -538,13 +538,7 @@ module CQL
         # Execute the query and return the first result
         # - **@return** [T?] First model instance or nil
         def first(as as_kind = T)
-          record = bind_record(row_query(as_kind).first(as_kind))
-          if record.is_a?(T) && @preload_specs.any?
-            records = [record]
-            apply_preloads(records)
-            return records.first
-          end
-          record
+          preloaded(bind_record(row_query(as_kind).first(as_kind)))
         end
 
         # Execute the query and return the first result, raises if not found
@@ -556,7 +550,17 @@ module CQL
         # Execute the query and return the last result (using reverse order)
         # - **@return** [T?] Last model instance or nil
         def last(as as_kind = T)
-          last_row(row_query(as_kind), as_kind)
+          record = last_row(row_query(as_kind), as_kind)
+          preloaded(record)
+        end
+
+        private def preloaded(record : T) : T
+          return record unless @preload_specs.any?
+          [record].tap { |records| apply_preloads(records) }.first
+        end
+
+        private def preloaded(record)
+          record
         end
 
         # Execute the query and return the last result, raises if not found
@@ -575,6 +579,8 @@ module CQL
         # Iterate over each result
         # - **@yield** [T] Each model instance
         def each(& : T ->)
+          # Preloading needs the whole set, to load each association with one query
+          return all.each { |record| yield record } if @preload_specs.any?
           row_query(T).each(as: T) { |record| yield record }
         end
 

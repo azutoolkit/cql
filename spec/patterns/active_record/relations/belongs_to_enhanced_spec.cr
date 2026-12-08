@@ -12,6 +12,28 @@ describe "CQL::ActiveRecord::Relations::BelongsTo Enhanced Tests" do
   end
 
   describe "caching behavior" do
+    it "loads the new record after the foreign key changes" do
+      first = TestUser.new(name: "First", email: "first@example.com", age: 30, password: "password123", password_confirmation: "password123")
+      second = TestUser.new(name: "Second", email: "second@example.com", age: 30, password: "password123", password_confirmation: "password123")
+      first.create!
+      second.create!
+      post = Post.new("My Post", "Post content", first.id!)
+      post.create!
+      post.user.not_nil!.name.should eq("First")
+
+      post.user_id = second.id
+      post.user.not_nil!.name.should eq("Second")
+      post.user_id = nil
+      post.user.should be_nil
+    end
+
+    it "asks once for a record that does not exist" do
+      post = Post.new("My Post", "Post content", 4242)
+      post.create!
+
+      count_queries { 3.times { post.user.should be_nil } }.size.should eq(1)
+    end
+
     it "caches the associated record after first access" do
       user = TestUser.new(
         name: "John Doe",

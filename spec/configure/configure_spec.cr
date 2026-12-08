@@ -111,6 +111,17 @@ describe "CQL.configure" do
     it "rejects an unsupported database scheme" do
       expect_raises(ArgumentError, /Unsupported database URL/) { CQL.configure(&.db=("oracle://x")) }
     end
+
+    it "keeps the password out of the unsupported-scheme error" do
+      error = expect_raises(ArgumentError) { CQL.configure(&.db=("oracle://app:s3cret@db.internal/app")) }
+      error.message.to_s.should eq("Unsupported database URL: oracle://app:***@db.internal/app")
+      CQL::Configure::DatabaseURLBuilder.redacted("postgres://app@localhost/app").should eq("postgres://app@localhost/app")
+      CQL::Configure::DatabaseURLBuilder.redacted("mysql://root:p%40ss@localhost:3306/app").should eq("mysql://root:***@localhost:3306/app")
+      CQL::Configure::DatabaseURLBuilder.redacted("oracle://app:pa/ss@h/db").should eq("oracle://app:***@h/db")
+      CQL::Configure::DatabaseURLBuilder.redacted("oracle://app:p@ss@h/db").should eq("oracle://app:***@h/db")
+      CQL::Configure::DatabaseURLBuilder.redacted("oracle://h/db?user=a&password=s3cret&x=1").should eq("oracle://h/db?user=a&password=***&x=1")
+      CQL::Configure::DatabaseURLBuilder.redacted("sqlite3://./db/app.db").should eq("sqlite3://./db/app.db")
+    end
   end
 
   describe "pool_size" do

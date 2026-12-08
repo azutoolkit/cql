@@ -50,6 +50,14 @@ describe CQL::Migration do
     migrator.applied_migrations.map(&.version).should eq([CreateUsersMigration.version, AlterUsersMigration.version])
   end
 
+  it "redoes only the last applied migration, leaving pending ones pending" do
+    migrator.up(1)
+
+    migrator.redo
+
+    migrator.applied_migrations.map(&.version).should eq([CreateUsersMigration.version])
+  end
+
   it "migrates down to a specific version" do
     migrator.up
 

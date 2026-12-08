@@ -255,7 +255,7 @@ migrator.up_to(20250125001401_i64)  # apply the pending ones up to and including
 | **`up(steps = all)`** | Applies the `steps` oldest pending migrations, in version order, in one `ddl_transaction` (one per run of migrations between those with `disable_ddl_transaction!`, which run alone); then rewrites the schema file (`auto_sync`) and prints the applied list. A run that fails after a batch committed leaves the file as it was until the next `up`. Raises `CQL::Migrator::Error` when, while it waited for the migration lock, another migrator rolled back a migration older than the ones it picked. |
 | **`down(steps = all)`** | Reverts the `steps` newest applied migrations, highest version first, in one `ddl_transaction`; then rewrites the schema file and prints what was rolled back. |
 | **`rollback(steps = 1)`** | `down(steps)`. |
-| `redo` | `rollback`, then `up`. |
+| `redo` | Rolls back the newest applied migration and applies that one again; other pending migrations stay pending. |
 | `up_to(version : Int64)` | Applies every pending migration up to and including `version`. `CQL::Migrator::Error` ("No migration with version ...") when no migration has `version`. |
 | `down_to(version : Int64)` | Reverts every applied migration newer than `version`, which stays applied. Raises like `up_to` for an unknown version. |
 | `pending_migrations` | `Array(BaseMigration.class)` in version order. |

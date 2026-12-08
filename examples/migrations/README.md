@@ -37,7 +37,7 @@ migrator.pending_migrations        # the four migrations
 migrator.up                        # apply them
 migrator.verify_schema_consistency # compare the schema file with the database
 migrator.rollback                  # undo the last one (AddPublishedToPosts)
-migrator.redo                      # rollback, then up
+migrator.redo                      # rollback, then that migration up again
 migrator.update_schema_file        # regenerate the file on demand
 ```
 

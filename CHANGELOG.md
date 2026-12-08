@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ON CONFLICT` on an `INSERT` that names no column raises `ArgumentError` instead of being dropped.
 - `Dialect#auto_increment_primary_key`, `#define_foreign_key`, `#define_unique_constraint` and `#define_check_constraint` take a trailing `quote : Bool = false`. A dialect of your own that overrides one of them must accept it.
 - `Expression::Visitor` has a new abstract `visit(node : Expression::AliasedColumn)`: a visitor of your own must implement it.
+- `Migrator#redo` applies again only the migration it rolled back. It used to run `up`, which also applied every other pending migration (it still does when nothing is applied yet).
+- `Model.transaction(tx)` opens its savepoint through the schema, so it publishes transaction telemetry events (`nested: true`), and a closed `tx` raises `CQL::Error` ("Transaction is closed").
 - `Model.page` and `Repository#page` raise `ArgumentError` for a page or page size below 1 instead of sending a negative `OFFSET`.
 - Cache keys from `Cache.generate_cache_key`, `FragmentCache#generate_query_key`, `#generate_fragment_key` and `CacheKeyBuilder#build` hash each parameter with its type and length. Keys computed by earlier versions no longer match, so entries cached before the upgrade are not read again and expire by their TTL.
 - `FragmentCache` stores each value in a JSON envelope with its strategy's metadata and consults the strategy on every read: a stale entry is deleted and read as a miss. Values stored by earlier versions read as misses. A `TimestampInvalidation` max age (1 hour by default) now caps an entry whatever its TTL.
@@ -45,6 +47,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Query#unscope(:select)` also removes aggregates, window functions and aliased columns; `unscope(:distinct)` also removes `DISTINCT ON`.
 - The `Unsupported database URL` error printed the whole URL, password included; the password is now shown as `***`.
 - `quote_identifiers: true` now applies to DDL: `CREATE TABLE` (columns, primary key, foreign keys, unique and check constraint names), `ALTER TABLE` actions, `DROP TABLE`, `TRUNCATE` and `CREATE`/`DROP INDEX` quote their names, so a table or column named after a reserved word (`order`, `group`), or a column whose name holds a space, can be created and migrated through CQL instead of by hand-written SQL. An index or foreign key on a column whose name is not a plain identifier needs an explicit `name:`, as the derived name is not one either. Without the flag DDL is unchanged.
+- `Model.transaction(tx)` (a nested transaction on an existing one): when only the savepoint rolled back, records saved inside kept the id and persisted state of rows that no longer existed; the savepoint now runs its own rollback hooks when its block raises (`DB::Rollback` included); a hand-called `tx.rollback` is, as before, not undone on the records.
+- A cached `belongs_to` kept returning the old record after its foreign key was assigned another value (or `nil`); the cache now remembers the key it was loaded for.
+- `preload` was ignored by `QueryBuilder#each` and `#last`.
+- `restore!` cleared `deleted_at` on the record before the `UPDATE` ran, so a record whose row was gone, or whose update failed, looked restored.
 - Two queries or fragments whose parameters printed the same (`[1, 2]` and `["1,2"]`, `1` and `"1"`, `nil` and `""`) shared a cache key and so each other's cached rows.
 - `MemoryCache` evicted the wrong entry after a key was deleted, invalidated by tag or expired and then set again; replacing a value left its old tags pointing at the new one; eviction and lookup no longer scan an array.
 - `RedisCache` tag sets and `key:tags` sets never expired; they now live as long as their longest-lived entry had left when it was tagged. Tag an entry again after replacing it with a longer TTL (`FragmentCache` does).

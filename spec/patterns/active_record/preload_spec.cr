@@ -138,6 +138,17 @@ describe "Eager Loading / Preload" do
       parents.each { |parent| parent.posts.size.should eq(parent.id == user.id ? 1 : 0) }
     end
 
+    it "preloads for each and last, as for all and first" do
+      user = preload_chunk_user(1)
+      Post.create!(title: "only", body: "b", user_id: user.id)
+
+      seen = [] of Bool
+      TestUser.preload(:posts).each { |record| seen << record.posts_loaded? }
+      seen.should eq([true])
+      TestUser.preload(:posts).last.not_nil!.posts_loaded?.should be_true
+      TestUser.preload(:posts).first.not_nil!.posts_loaded?.should be_true
+    end
+
     it "keeps the preload when a scope follows it" do
       user = preload_chunk_user(1)
       Post.create!(title: "only", body: "b", user_id: user.id)

@@ -32,7 +32,7 @@ migrator.down_to(42_i64)  # raises CQL::Migrator::Error: No migration with versi
 | `migrator.rollback(n)`, `migrator.down(n)` | the `n` newest applied migrations |
 | `migrator.down_to(v)` | every applied migration newer than `v`; raises `CQL::Migrator::Error` if no migration has version `v` |
 | `migrator.down` | every applied migration |
-| `migrator.redo` | `rollback`, then `up` (every pending migration) |
+| `migrator.redo` | `rollback`, then the same migration up again; other pending migrations stay pending |
 
 ## Add a Rollback Command
 

@@ -66,14 +66,10 @@ module CQL
         # end
         # ```
         def self.transaction(existing_tx : DB::Transaction, &block : DB::Transaction -> _)
-          # Call 'transaction' ON THE EXISTING TRANSACTION OBJECT to create a nested transaction/savepoint
-          existing_tx.transaction do |nested_db_tx|
-            # Use the schema's overloaded transaction method to make the savepoint the fiber's
-            # active transaction for the duration of this nested block.
-            self.schema.transaction(nested_db_tx) do |tx_for_block|
-              # tx_for_block will be nested_db_tx, correctly yielded to the user's block.
-              yield tx_for_block
-            end
+          # With *existing_tx* as the fiber's transaction, the schema opens the savepoint itself: the
+          # savepoint then has rollback hooks of its own, which run when only it rolls back.
+          self.schema.transaction(existing_tx) do
+            self.schema.transaction { |savepoint| yield savepoint }
           end
         end
       end

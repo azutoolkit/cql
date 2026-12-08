@@ -428,25 +428,6 @@ module Expression
         str << " (" << columns.join(", ") << ")"
       end
     end
-
-    # Common foreign key definition pattern
-    protected def build_foreign_key_definition(
-      constraint_name : String?,
-      local_columns : Array(String),
-      references_table : String,
-      references_columns : Array(String),
-      on_delete : String,
-      on_update : String,
-    ) : String
-      build_sql(256) do |str|
-        str << "CONSTRAINT #{constraint_name} " if constraint_name
-        str << "FOREIGN KEY (" << local_columns.join(", ") << ")"
-        str << " REFERENCES " << references_table
-        str << " (" << references_columns.join(", ") << ")"
-        str << " ON DELETE " << on_delete
-        str << " ON UPDATE " << on_update
-      end
-    end
   end
 
   # Base abstract class for all dialects, combining role-based modules.

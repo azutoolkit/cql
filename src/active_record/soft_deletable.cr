@@ -160,24 +160,17 @@ module CQL
         def restore! : Bool
           return false unless deleted?
 
-          undo_soft_delete_on_rollback
-          @deleted_at = nil
-
-          # Update the record in the database
           where_attrs = {self.class.primary_key_column => CQL::ActiveRecord::IdChunks.bound(id!)}
-
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = nil.as(DB::Any)
 
-          result = persistence_model.update_by(where_attrs, update_attrs)
+          # The record changes only once the row did: a failed or empty UPDATE leaves it deleted
+          return false unless persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
 
-          success = result.rows_affected > 0
-
-          if success
-            self.destroyed = false
-          end
-
-          success
+          undo_soft_delete_on_rollback
+          @deleted_at = nil
+          self.destroyed = false
+          true
         end
 
         # Class method to restore a record by ID

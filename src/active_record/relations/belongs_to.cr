@@ -57,8 +57,16 @@ module CQL::ActiveRecord::Relations
         {% end %}
       {% end %}
 
+      # The declared type of the foreign key, when its getter states one: the cache remembers the key it was loaded for.
+      {% key_method = @type.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
+      {% key_type = key_method && key_method.return_type %}
+
       # Cache variable for the associated record (if caching enabled)
       {% if cache %}
+        {% if key_type %}
+          @[DB::Field(ignore: true)]
+          @_{{assoc.id}}_key : {{key_type}} | Nil = nil
+        {% end %}
         @[DB::Field(ignore: true)]
         @_cached_{{assoc.id}} : {{klass.id}}? = nil
         @[DB::Field(ignore: true)]
@@ -68,13 +76,23 @@ module CQL::ActiveRecord::Relations
       # Enhanced getter with caching and proper error handling
       def {{assoc.id}} : {% if optional %}{{klass.id}}?{% else %}{{klass.id}}{% end %}
         {% if cache %}
-          # Return cached value if already loaded
-          {% if optional %}
-            return @_cached_{{assoc.id}} if @_{{assoc.id}}_loaded
+          # The cache answers only while the foreign key is the one it was loaded for
+          {% if key_type %}
+            if @_{{assoc.id}}_loaded && @_{{assoc.id}}_key == @{{foreign_key.id}}
+              cached_value = @_cached_{{assoc.id}}
+              {% if optional %}
+                return cached_value
+              {% else %}
+                return cached_value if cached_value
+              {% end %}
+            end
           {% else %}
             if @_{{assoc.id}}_loaded
               cached_value = @_cached_{{assoc.id}}
-              return cached_value.not_nil! if cached_value
+              return cached_value if cached_value && cached_value.id == @{{foreign_key.id}}
+              {% if optional %}
+                return nil if cached_value.nil? && @{{foreign_key.id}}.nil?
+              {% end %}
             end
           {% end %}
         {% end %}
@@ -105,6 +123,7 @@ module CQL::ActiveRecord::Relations
           # Cache the result
           @_cached_{{assoc.id}} = result
           @_{{assoc.id}}_loaded = true
+          {% if key_type %}@_{{assoc.id}}_key = @{{foreign_key.id}}{% end %}
         {% end %}
 
         result
@@ -129,6 +148,7 @@ module CQL::ActiveRecord::Relations
           # Update cache
           @_cached_{{assoc.id}} = record
           @_{{assoc.id}}_loaded = true
+          {% if key_type %}@_{{assoc.id}}_key = @{{foreign_key.id}}{% end %}
         {% end %}
 
         record
@@ -154,6 +174,7 @@ module CQL::ActiveRecord::Relations
         def _set_preloaded_{{assoc.id}}(record : {{klass.id}}?) : Nil
           @_cached_{{assoc.id}} = record
           @_{{assoc.id}}_loaded = true
+          {% if key_type %}@_{{assoc.id}}_key = @{{foreign_key.id}}{% end %}
         end
       {% end %}
 
@@ -213,6 +234,7 @@ module CQL::ActiveRecord::Relations
           {% if cache %}
             @_cached_{{assoc.id}} = nil
             @_{{assoc.id}}_loaded = true
+            {% if key_type %}@_{{assoc.id}}_key = @{{foreign_key.id}}{% end %}
           {% end %}
         end
 
@@ -231,6 +253,7 @@ module CQL::ActiveRecord::Relations
         {% if cache %}
           @_cached_{{assoc.id}} = nil
           @_{{assoc.id}}_loaded = true
+          {% if key_type %}@_{{assoc.id}}_key = @{{foreign_key.id}}{% end %}
         {% end %}
       end
 
