@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `reload!` forgets loaded `has_many` and `many_to_many` collections and a cached `has_one` record, so they are read again; it used to keep serving the records loaded before. `clear_association_caches` does the same without reloading the attributes.
+- `many_to_many` `ids=` removes the old links and writes the new ones in one transaction on the join model's schema, links a repeated id once, and inserts in chunks under the dialect's bind-parameter limit. A failed insert used to leave the record with no links at all.
+- `touch` on a model with `DirtyTracking` leaves the touched columns clean; the record used to report `updated_at` as changed and send it again on the next `save`.
+- `has_many ... scope:` stops with a message saying the option is not supported. It expanded to a call to `instance_eval`, which Crystal does not have, so it never compiled.
 - `SchemaDump` on SQLite writes a composite foreign key as one `foreign_key` with all its columns in order; it used to write one single-column key per column. A key declared without a column list (`REFERENCES parents`) is dumped with the parent's primary key instead of raising.
 - An exclusive range in hash-style `where` (`where(age: 18...65)`) no longer includes its end: it renders `>= ? AND < ?` instead of `BETWEEN`.
 - `Query#select(column: :alias)` used the alias as the table qualifier (`full_name.name`).

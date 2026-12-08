@@ -16,7 +16,23 @@ module CQL
         def reload!
           record = persistence_model.find!(id!)
           self.attributes(record.attributes)
+          clear_association_caches
           self
+        end
+
+        # Forgets every loaded `has_many`, `many_to_many` and cached `has_one` association (through the
+        # `_forget_<name>_association` each one defines), so the next read queries again. `belongs_to`
+        # compares its key on each read.
+        def clear_association_caches : Nil
+          {% verbatim do %}
+            {% for type in [@type] + @type.ancestors %}
+              {% for method in type.methods %}
+                {% if method.name.starts_with?("_forget_") && method.name.ends_with?("_association") %}
+                  {{ method.name }}
+                {% end %}
+              {% end %}
+            {% end %}
+          {% end %}
         end
 
         # Check if the record has been persisted to the database

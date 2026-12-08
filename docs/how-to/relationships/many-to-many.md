@@ -84,7 +84,7 @@ post.tags << crystal                # find-or-creates the join row, so duplicate
 post.add_tag(orm)                   # => Bool
 post.tags.create(name: "Databases") # Tag.new + validated INSERT, then the join row
 PostTag.create!(post_id: post.id!, tag_id: Tag.create!(name: "SQL").id!) # or write the join row
-post.tags_ids = [crystal.id!, orm.id!]   # replaces the whole set; also post.tags.ids = [...]
+post.tags_ids = [crystal.id!, orm.id!]   # replaces the whole set in one transaction; also post.tags.ids = [...]
 ```
 
 Linking needs both records saved, or `UnsavedRecord` is raised. A soft-deleted record counts as saved: it is linked, and stays hidden from the collection.

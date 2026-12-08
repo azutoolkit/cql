@@ -77,6 +77,18 @@ describe "CQL::ActiveRecord::Relations::HasOne Enhanced Tests" do
     UserDB.users.drop!
   end
 
+  describe "reload!" do
+    it "forgets the cached record, so a profile written elsewhere is found" do
+      user = ProfileOwner.new(name: "Jo", email: "jo@example.com", age: 30,
+        password: "password123", password_confirmation: "password123")
+      user.create!
+      user.profile.should be_nil
+      ProfileOwner.find!(user.id!).create_profile(bio: "Elsewhere", avatar_url: "https://example.com/a.jpg")
+
+      user.reload!.profile.try(&.bio).should eq("Elsewhere")
+    end
+  end
+
   describe "dependency strategies" do
     it "destroys associated record when dependent: :destroy" do
       user = ProfileOwner.new(

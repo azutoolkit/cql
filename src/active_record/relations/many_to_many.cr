@@ -150,6 +150,12 @@ module CQL::ActiveRecord::Relations
         !@_{{name.id}}.nil? && @_{{name.id}}.not_nil!.loaded?
       end
 
+      # :nodoc:
+      # What `clear_association_caches` calls; the name cannot collide with a `clear_<association>`.
+      def _forget_{{name.id}}_association : Nil
+        clear_{{name.id}}_cache
+      end
+
       # Clear the memoized association (useful for testing)
       def clear_{{name.id}}_cache
         @_{{name.id}} = nil

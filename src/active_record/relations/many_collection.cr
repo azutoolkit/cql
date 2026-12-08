@@ -361,25 +361,29 @@ module CQL
         end
       end
 
-      # Set the associated record IDs (replaces current associations)
+      # Set the associated record IDs (replaces current associations). The old links are removed and
+      # the new ones written in one transaction, each id once.
       def ids=(ids : Array(Pk))
-        # Clear existing associations
-        clear_join_records
-
-        # Create new associations
-        if ids.any?
-          safe_db_operation do
-            values = ids.map { |id| {@key => bound_id(@id), @target_key => bound_id(id)} }
-            CQL::Insert
-              .new(Through.on(binding).schema)
-              .into(@through_table)
-              .values(values)
-              .commit
-          end
+        join_schema = Through.on(binding).schema
+        join_schema.transaction do
+          join_schema.on_rollback { @loaded = false }
+          clear_join_records
+          link(ids)
         end
 
         # Reload if already loaded
         reload if @loaded
+      end
+
+      # One INSERT per chunk of ids; a row binds two values.
+      private def link(ids : Array(Pk)) : Nil
+        chunk_size = Through.on(binding).adapter.dialect.max_bind_params // 2
+        CQL::ActiveRecord::IdChunks.each(ids, chunk_size) do |chunk|
+          values = chunk.map { |id| {@key => bound_id(@id), @target_key => id} }
+          safe_db_operation do
+            CQL::Insert.new(Through.on(binding).schema).into(@through_table).values(values).commit
+          end
+        end
       end
 
       # Get associated record IDs

@@ -258,6 +258,13 @@ module CQL::ActiveRecord::Relations
 
       # Reload the association from the database
       {% if cache %}
+        # :nodoc:
+        # Forgets the cached record; `clear_association_caches` calls it.
+        def _forget_{{name.id}}_association : Nil
+          @_cached_{{name.id}} = nil
+          @_{{name.id}}_loaded = false
+        end
+
         def reload_{{name.id}} : {{kind.id}}?
           @_{{name.id}}_loaded = false
           @_cached_{{name.id}} = nil

@@ -58,7 +58,7 @@ These fail to compile: a non-literal name or `foreign_key`, another `dependent:`
 ```crystal
 user = User.find!(1)
 user.posts.all              # => Array(Post), loaded once and cached on the collection
-user.reload_posts           # forgets the cache after posts were written elsewhere
+user.reload_posts           # forgets the cache after posts were written elsewhere; user.reload! does too
 user.posts.count            # => Int64: SELECT COUNT(*) unless already loaded
 user.posts_count            # same
 user.posts_any?             # => Bool

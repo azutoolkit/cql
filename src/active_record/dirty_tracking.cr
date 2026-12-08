@@ -69,6 +69,15 @@ module CQL
           previous_def.tap { clear_changes! }
         end
 
+        # The touched columns are already stored, so they are not changes; other pending changes stay.
+        def touch(*fields, time : Time = Time.utc)
+          previous_def.tap do |touched|
+            persisted = @persisted_attributes
+            next unless touched && persisted
+            (fields.empty? ? {:updated_at} : fields).each { |name| persisted[name] = time.as(DB::Any) }
+          end
+        end
+
         # :nodoc:
         # Also puts back the saved values, so a record whose insert rolled back counts its attributes as changed.
         protected def persistence_snapshot : ->

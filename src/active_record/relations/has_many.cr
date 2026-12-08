@@ -18,7 +18,7 @@ module CQL::ActiveRecord::Relations
     # - **param** : dependent (Symbol) - What `delete!` does with the associated records (:destroy, :delete_all,
     #   :nullify, :restrict_with_error); without it, deleting the parent leaves them alone and `clear` nullifies
     # - **param** : inverse_of (Symbol) - The inverse association name (optional)
-    # - **param** : scope (Proc) - Additional scope for the association (optional)
+    # - **param** : scope - Not supported: passing it is a compile error
     #
     # **Example**
     # ```
@@ -98,17 +98,14 @@ module CQL::ActiveRecord::Relations
           build_query({{type.id}})
         end
 
-        # Apply additional scope if provided
         {% if scope %}
-          scoped_query = base_query.instance_eval({{scope}})
-        {% else %}
-          scoped_query = base_query
+          {% raise "has_many #{name}: the scope option is not supported (it never compiled). Filter the collection instead: record.#{name.id}.where(...)" %}
         {% end %}
 
         @{{name.id}} = CQL::ActiveRecord::Relations::Collection({{type.id}}, Pk).new(
           key: :{{fk}},
           id: parent_id,
-          query: scoped_query,
+          query: base_query,
           dependent: {{strategy}},
           auto_load: false,
           binding: binding
@@ -124,6 +121,12 @@ module CQL::ActiveRecord::Relations
       # Check if the association is loaded
       def {{name.id}}_loaded? : Bool
         !@{{name.id}}.nil? && @{{name.id}}.not_nil!.loaded?
+      end
+
+      # :nodoc:
+      # What `clear_association_caches` calls; the name cannot collide with a `clear_<association>`.
+      def _forget_{{name.id}}_association : Nil
+        clear_{{name.id}}_cache
       end
 
       # Clear the memoized association (useful for testing)

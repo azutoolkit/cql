@@ -54,7 +54,7 @@ user.save        # nothing changed: no UPDATE, updated_at kept; callbacks still 
 user.update!(email: "ada@example.com") # UPDATE users SET email = ? WHERE users.id = ?
 ```
 
-A column another writer changed meanwhile is left as they wrote it. After a successful save the record is clean again, except for what an `after_save` or `after_create` callback changed, which the next `save` sends. When a `before_save` callback changes an otherwise clean record, its `UPDATE` is stamped as usual. `reload!` and `clear_changes!` also leave the record clean.
+A column another writer changed meanwhile is left as they wrote it. After a successful save the record is clean again, except for what an `after_save` or `after_create` callback changed, which the next `save` sends. When a `before_save` callback changes an otherwise clean record, its `UPDATE` is stamped as usual. `reload!` and `clear_changes!` also leave the record clean, and `touch` leaves the columns it wrote clean.
 
 {% hint style="warning" %}
 The saved values are what this record last loaded or saved. After a rolled-back transaction, or a write through another record, `User.update!(id, ...)` or raw SQL, call `reload!` before changing and saving it again.

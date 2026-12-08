@@ -98,6 +98,28 @@ describe "CQL::ActiveRecord::Relations::ManyToMany Enhanced Tests" do
     UserDB.movies.drop!
   end
 
+  describe "#ids=" do
+    it "links each id once when the list repeats one" do
+      movie, _other = seed_matrix_and_speed
+      keanu = Actor.find_by!(name: "Keanu Reeves")
+
+      movie.actors.ids = [keanu.id!, keanu.id!]
+
+      MoviesActor.where(movie_id: movie.id!).count.should eq(1)
+    end
+
+    it "keeps the current links when the new ones cannot be written" do
+      movie, _other = seed_matrix_and_speed
+      UserDB.exec("CREATE UNIQUE INDEX movies_actor_once ON movies_actor (movie_id, actor_id)")
+      UserDB.exec("CREATE TRIGGER refuse_actor BEFORE INSERT ON movies_actor WHEN NEW.actor_id = 999 " \
+                  "BEGIN SELECT RAISE(ABORT, 'refused'); END")
+
+      expect_raises(Exception) { movie.actors.ids = [999] }
+
+      MoviesActor.where(movie_id: movie.id!).count.should eq(2)
+    end
+  end
+
   describe "dependency strategies" do
     it "destroys both join records and target records when dependent: :destroy" do
       movie = Movie.new("The Matrix", 1999)
