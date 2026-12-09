@@ -284,5 +284,9 @@ module Expression
     def table_exists_query : String
       "SELECT count(to_regclass($1))"
     end
+
+    def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
+      CQL::SchemaDump::PostgresInspector.new(reader)
+    end
   end
 end

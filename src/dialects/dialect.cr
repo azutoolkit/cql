@@ -107,6 +107,12 @@ module Expression
     # parameter: 0 when there is none.
     abstract def table_exists_query : String
 
+    # The reader of this database's tables that `SchemaDump` writes a schema file from. A dialect
+    # without one cannot be dumped.
+    def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
+      raise CQL::SchemaDump::Error.new("Unsupported adapter: #{display_name}")
+    end
+
     # Generates the SQL fragment for defining an auto-incrementing primary key.
     abstract def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String, quote : Bool = false) : String
 

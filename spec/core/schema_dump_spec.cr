@@ -535,4 +535,33 @@ describe CQL::SchemaDump do
       end
     end
   end
+
+  describe "the inspector each dialect names" do
+    reader = CQL::SchemaDump::BoundReader.new(UserDB)
+
+    it "is the dialect's own, CockroachDB sharing PostgreSQL's" do
+      {CQL::Adapter::SQLite, CQL::Adapter::Postgres, CQL::Adapter::CockroachDB, CQL::Adapter::MySql}
+        .map(&.dialect.schema_inspector(reader).class)
+        .should eq({CQL::SchemaDump::SqliteInspector, CQL::SchemaDump::PostgresInspector,
+                    CQL::SchemaDump::PostgresInspector, CQL::SchemaDump::MysqlInspector})
+    end
+
+    it "reads column types as the database reports them" do
+      types = {CQL::Adapter::SQLite => "BIGINT", CQL::Adapter::Postgres => "double precision",
+               CQL::Adapter::MySql => "tinyint(1)"}
+      types.map { |adapter, type| adapter.dialect.schema_inspector(reader).crystal_type(type) }
+        .should eq ["Int64", "Float64", "Bool"]
+    end
+
+    it "reads a PostgreSQL type name in any case, and a SQLite or MySQL one without its size" do
+      {CQL::Adapter::Postgres => "Double Precision", CQL::Adapter::SQLite => "varchar(255)", CQL::Adapter::MySql => "BIGINT(20)"}
+        .map { |adapter, type| adapter.dialect.schema_inspector(reader).crystal_type(type) }
+        .should eq ["Float64", "String", "Int64"]
+    end
+
+    it "reads a type it does not know as String" do
+      {CQL::Adapter::SQLite, CQL::Adapter::Postgres, CQL::Adapter::MySql}
+        .map(&.dialect.schema_inspector(reader).crystal_type("geometry")).should eq({"String", "String", "String"})
+    end
+  end
 end

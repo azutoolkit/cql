@@ -272,5 +272,9 @@ module Expression
     def table_exists_query : String
       "SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?"
     end
+
+    def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
+      CQL::SchemaDump::MysqlInspector.new(reader, self)
+    end
   end
 end

@@ -50,10 +50,11 @@ module CQL
 
     getter adapter : Adapter
     getter uri : String
-    private getter db : DB::Database | BoundReader
+    private getter db : Reader
 
+    # :nodoc:
     # Introspection follows the schema's resource instead of reopening its URI.
-    private class BoundReader
+    class BoundReader
       def initialize(@schema : Schema)
       end
 
@@ -68,6 +69,10 @@ module CQL
       def close : Nil
       end
     end
+
+    # :nodoc:
+    # What an `Inspector` queries: a database of the dump's own, or the schema's connections.
+    alias Reader = DB::Database | BoundReader
 
     def initialize(schema : Schema)
       @adapter = schema.adapter
@@ -121,7 +126,7 @@ module CQL
     # - **@param** env_var [String] The environment variable the `uri:` line reads
     # - **@return** [String] The generated schema content
     def generate_schema_content(schema_name : Symbol, schema_symbol : Symbol, env_var : String = "DATABASE_URL") : String
-      tables = inspect_tables
+      tables = @adapter.dialect.schema_inspector(@db).tables
       tables.each { |table| check_names(table) }
 
       String.build do |str|
@@ -167,314 +172,6 @@ module CQL
     # ASCII-only folding: `downcase` would fold the Kelvin sign in `health_chec\u212A_after` to an allowlisted key.
     private def fallback_param?(key : String) : Bool
       FALLBACK_URI_PARAMS.includes?(key.downcase(Unicode::CaseOptions::ASCII))
-    end
-
-    # Inspect all tables in the database
-    # - **@return** [Array(TableInfo)] Array of table information
-    private def inspect_tables
-      case @adapter
-      when CQL::Adapter::SQLite
-        inspect_sqlite_tables
-      when CQL::Adapter::Postgres, CQL::Adapter::CockroachDB
-        inspect_postgres_tables
-      when CQL::Adapter::MySql
-        inspect_mysql_tables
-      else
-        raise Error.new("Unsupported adapter: #{@adapter}")
-      end
-    end
-
-    # SQLite table inspection. Each query finishes before the next starts, so one connection is enough.
-    private def inspect_sqlite_tables
-      table_names = @db.query_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", as: String)
-      table_names.map do |table_name|
-        table_info = TableInfo.new(table_name)
-        unique_columns = sqlite_unique_columns(table_name)
-
-        # Get columns
-        @db.query_each(%(SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)), table_name) do |col_rs|
-          column_name = col_rs.read(String)
-          column_type = col_rs.read(String)
-          not_null = col_rs.read(Int32) == 1
-          default_value = col_rs.read(String?)
-          is_primary = col_rs.read(Int32) == 1
-
-          crystal_type = map_sql_type_to_crystal(column_type)
-          column_info = ColumnInfo.new(
-            name: column_name,
-            type: crystal_type,
-            nullable: !not_null,
-            default: default_value,
-            primary_key: is_primary,
-            unique: unique_columns.includes?(column_name)
-          )
-          table_info.columns << column_info
-        end
-
-        table_info.foreign_keys.concat(sqlite_foreign_keys(table_name))
-
-        table_info
-      end
-    end
-
-    # PostgreSQL table inspection. Each query finishes before the next starts, so one connection is enough.
-    private def inspect_postgres_tables
-      table_names = @db.query_all(<<-SQL, as: String)
-        SELECT table_name
-        FROM information_schema.tables
-        WHERE table_schema = current_schema()
-        AND table_type = 'BASE TABLE'
-        ORDER BY table_name
-        SQL
-      table_names.map do |table_name|
-        table_info = TableInfo.new(table_name)
-        primary_keys = @db.query_all(<<-SQL, table_name, as: String)
-          SELECT kcu.column_name FROM information_schema.table_constraints tc
-          JOIN information_schema.key_column_usage kcu
-          ON tc.constraint_name = kcu.constraint_name
-          AND tc.table_schema = kcu.table_schema
-          AND tc.table_name = kcu.table_name
-          WHERE tc.table_schema = current_schema()
-          AND tc.table_name = $1
-          AND tc.constraint_type = 'PRIMARY KEY'
-          SQL
-        unique_columns = postgres_unique_columns(table_name)
-
-        # Get columns
-        @db.query_each(<<-SQL, table_name) do |col_rs|
-          SELECT column_name, data_type, is_nullable, column_default, is_identity
-          FROM information_schema.columns
-          WHERE table_schema = current_schema() AND table_name = $1
-          ORDER BY ordinal_position
-          SQL
-          column_name = col_rs.read(String)
-          column_type = col_rs.read(String)
-          nullable = col_rs.read(String) == "YES"
-          default_value = col_rs.read(String?)
-          identity = col_rs.read(String) == "YES"
-
-          crystal_type = map_sql_type_to_crystal(column_type)
-          column_info = ColumnInfo.new(
-            name: column_name,
-            type: crystal_type,
-            nullable: nullable,
-            default: default_value,
-            primary_key: primary_keys.includes?(column_name),
-            unique: unique_columns.includes?(column_name),
-            sql_type: column_type == "text" ? SQLType::Text : (column_type == "timestamp with time zone" ? SQLType::Timestamptz : nil),
-            auto_increment: identity || !!default_value.try(&.starts_with?("nextval("))
-          )
-          table_info.columns << column_info
-        end
-
-        table_info.foreign_keys.concat(postgres_foreign_keys(table_name))
-
-        table_info
-      end
-    end
-
-    # `pragma_foreign_key_list` returns a row per column, sharing an id. The rows are read first, so
-    # the primary key lookup never runs inside an open result set.
-    private def sqlite_foreign_keys(table_name : String) : Array(ForeignKeyInfo)
-      sql = %(SELECT id, "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq)
-      rows = @db.query_all(sql, table_name, as: {Int64, String, String, String?, String, String})
-      position = Hash(Int64, Int32).new(0)
-      resolved = rows.map do |(id, referenced_table, column, referenced_column, on_update, on_delete)|
-        position[id] += 1
-        referenced_column ||= sqlite_primary_key(table_name, referenced_table, position[id])
-        {id.to_s, column, referenced_table, referenced_column, rule_name(on_update), rule_name(on_delete)}
-      end
-      group_foreign_keys(resolved)
-    end
-
-    # pg_constraint keeps a key's columns and the columns they reference as two parallel arrays.
-    private def postgres_foreign_keys(table_name : String) : Array(ForeignKeyInfo)
-      rows = @db.query_all(<<-SQL, table_name, as: {String, String, String, String, String, String})
-        SELECT con.conname::text, att.attname::text, ref.relname::text, refatt.attname::text,
-               con.confupdtype::text, con.confdeltype::text
-        FROM pg_constraint con
-        JOIN pg_class rel ON rel.oid = con.conrelid
-        JOIN pg_namespace ns ON ns.oid = rel.relnamespace
-        JOIN pg_class ref ON ref.oid = con.confrelid
-        JOIN generate_subscripts(con.conkey, 1) AS pos(i) ON true
-        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[pos.i]
-        JOIN pg_attribute refatt ON refatt.attrelid = con.confrelid AND refatt.attnum = con.confkey[pos.i]
-        WHERE con.contype = 'f' AND ns.nspname = current_schema() AND rel.relname = $1
-        ORDER BY con.conname, pos.i
-        SQL
-      group_foreign_keys(rows.map do |(name, column, referenced_table, referenced_column, on_update, on_delete)|
-        {name, column, referenced_table, referenced_column, postgres_rule(table_name, on_update), postgres_rule(table_name, on_delete)}
-      end)
-    end
-
-    private POSTGRES_RULES = {"a" => "no_action", "r" => "restrict", "c" => "cascade", "n" => "set_null", "d" => "set_default"}
-
-    private def postgres_rule(table_name : String, code : String) : String
-      POSTGRES_RULES.fetch(code) { raise Error.new("Cannot dump #{table_name}: unknown foreign key action #{code.inspect}") }
-    end
-
-    # The rules are in REFERENTIAL_CONSTRAINTS; KEY_COLUMN_USAGE has the columns, in key order.
-    private def mysql_foreign_keys(table_name : String) : Array(ForeignKeyInfo)
-      rows = @db.query_all(<<-SQL, table_name, as: {String, String, String, String, String, String})
-        SELECT kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME,
-               rc.UPDATE_RULE, rc.DELETE_RULE
-        FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu
-        JOIN INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS rc
-          ON rc.CONSTRAINT_SCHEMA = kcu.CONSTRAINT_SCHEMA
-          AND rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
-          AND rc.TABLE_NAME = kcu.TABLE_NAME
-        WHERE kcu.TABLE_SCHEMA = DATABASE()
-        AND rc.CONSTRAINT_SCHEMA = DATABASE()
-        AND kcu.TABLE_NAME = ?
-        AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
-        ORDER BY kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION
-        SQL
-      group_foreign_keys(rows.map do |(name, column, referenced_table, referenced_column, on_update, on_delete)|
-        {name, column, referenced_table, referenced_column, rule_name(on_update), rule_name(on_delete)}
-      end)
-    end
-
-    # One `ForeignKeyInfo` per constraint from *rows* of `{constraint, column, referenced table,
-    # referenced column, on_update, on_delete}`, one per column and in key order.
-    private def group_foreign_keys(rows : Array({String, String, String, String, String, String})) : Array(ForeignKeyInfo)
-      keys = {} of String => ForeignKeyInfo
-      rows.each do |(constraint, column, referenced_table, referenced_column, on_update, on_delete)|
-        key = keys[constraint] ||= ForeignKeyInfo.new([] of String, referenced_table, [] of String,
-          on_delete: on_delete, on_update: on_update)
-        key.columns << column
-        key.references_columns << referenced_column
-      end
-      keys.values
-    end
-
-    # `REFERENCES parents` without a column list points at the parent's primary key.
-    private def sqlite_primary_key(table_name : String, referenced_table : String, position : Int32) : String
-      sql = %(SELECT name FROM pragma_table_info(?) WHERE pk = ?)
-      @db.query_all(sql, referenced_table, position, as: String).first? ||
-        raise Error.new("Cannot dump #{table_name}: its foreign key to #{referenced_table} names no column " \
-                        "and #{referenced_table} has no primary key column #{position}")
-    end
-
-    private def rule_name(rule : String) : String
-      rule.downcase.gsub(" ", "_")
-    end
-
-    # Columns of *table_name* that a one-column, non-partial unique index (or UNIQUE constraint) covers,
-    # the primary key's excluded: the dump writes those `unique: true`.
-    private def sqlite_unique_columns(table_name : String) : Array(String)
-      @db.query_all(<<-SQL, table_name, as: String)
-        SELECT info.name FROM pragma_index_list(?) AS list JOIN pragma_index_info(list.name) AS info
-        WHERE list."unique" AND list.origin <> 'pk' AND NOT list.partial AND info.name IS NOT NULL
-        AND (SELECT COUNT(*) FROM pragma_index_info(list.name)) = 1
-        SQL
-    end
-
-    # :ditto:
-    private def postgres_unique_columns(table_name : String) : Array(String)
-      @db.query_all(<<-SQL, table_name, as: String)
-        SELECT a.attname FROM pg_index i
-        JOIN pg_class c ON c.oid = i.indrelid
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
-        WHERE n.nspname = current_schema() AND c.relname = $1
-        AND i.indisunique AND i.indisvalid AND NOT i.indisprimary AND i.indnatts = 1 AND i.indpred IS NULL
-        SQL
-    end
-
-    # MySQL table inspection. Each query finishes before the next starts, so one connection is enough.
-    private def inspect_mysql_tables
-      table_names = @db.query_all("SHOW TABLES", as: String)
-      table_names.map do |table_name|
-        table_info = TableInfo.new(table_name)
-
-        # Get columns
-        @db.query_each("DESCRIBE #{@adapter.dialect.quote_identifier(table_name)}") do |col_rs|
-          column_name = col_rs.read(String)
-          column_type = col_rs.read(String)
-          nullable = col_rs.read(String) == "YES"
-          key = col_rs.read(String?)
-          default_value = col_rs.read(String?)
-          _extra = col_rs.read(String?)
-
-          is_primary = key == "PRI"
-          crystal_type = map_sql_type_to_crystal(column_type)
-
-          column_info = ColumnInfo.new(
-            name: column_name,
-            type: crystal_type,
-            nullable: nullable,
-            default: default_value,
-            primary_key: is_primary
-          )
-          table_info.columns << column_info
-        end
-
-        table_info.foreign_keys.concat(mysql_foreign_keys(table_name))
-
-        table_info
-      end
-    end
-
-    # Map SQL type to Crystal type name
-    private def map_sql_type_to_crystal(sql_type : String) : String
-      # Normalize the SQL type (remove size specifications, etc.)
-      normalized_type = sql_type.upcase.gsub(/\(\d+\)/, "").strip
-      downcase_type = sql_type.downcase
-
-      case @adapter
-      when CQL::Adapter::SQLite
-        case normalized_type
-        when "INTEGER"          then "Int32"
-        when "BIGINT"           then "Int64"
-        when "INTEGER UNSIGNED" then "UInt32"
-        when "BIGINT UNSIGNED"  then "UInt64"
-        when "FLOAT"            then "Float32"
-        when "DOUBLE"           then "Float64"
-        when "TEXT", "VARCHAR"  then "String"
-        when "BOOLEAN"          then "Bool"
-        when "TIMESTAMP"        then "Time"
-        when "DATE"             then "Date"
-        when "INTERVAL"         then "Time::Span"
-        when "BLOB"             then "Slice(UInt8)"
-        when "JSON"             then "JSON::Any"
-        else                         "String"
-        end
-      when CQL::Adapter::MySql
-        case normalized_type
-        when "INT"             then "Int32"
-        when "BIGINT"          then "Int64"
-        when "INT UNSIGNED"    then "UInt32"
-        when "BIGINT UNSIGNED" then "UInt64"
-        when "FLOAT"           then "Float32"
-        when "DOUBLE"          then "Float64"
-        when "VARCHAR", "TEXT" then "String"
-        when "TINYINT"         then "Bool"
-        when "DATETIME"        then "Time"
-        when "DATE"            then "Date"
-        when "TIME"            then "Time::Span"
-        when "BLOB"            then "Slice(UInt8)"
-        when "JSON"            then "JSON::Any"
-        else                        "String"
-        end
-      when CQL::Adapter::Postgres, CQL::Adapter::CockroachDB
-        case downcase_type
-        when "integer"                                                              then "Int32"
-        when "bigint"                                                               then "Int64"
-        when "real"                                                                 then "Float32"
-        when "double precision"                                                     then "Float64"
-        when "character varying", "varchar", "text"                                 then "String"
-        when "boolean"                                                              then "Bool"
-        when "timestamp without time zone", "timestamp", "timestamp with time zone" then "Time"
-        when "uuid"                                                                 then "UUID"
-        when "date"                                                                 then "Date"
-        when "interval"                                                             then "Time::Span"
-        when "bytea"                                                                then "Slice(UInt8)"
-        when "jsonb", "json"                                                        then "JSON::Any"
-        else                                                                             "String"
-        end
-      else
-        "String"
-      end
     end
 
     # Map Crystal type to the correct CQL column method
@@ -624,8 +321,9 @@ module CQL
       raise Error.new("Failed to connect to database: #{ex.message}")
     end
 
+    # :nodoc:
     # Information about a database table
-    private struct TableInfo
+    struct TableInfo
       property name : String
       property columns : Array(ColumnInfo) = [] of ColumnInfo
       property foreign_keys : Array(ForeignKeyInfo) = [] of ForeignKeyInfo
@@ -634,8 +332,9 @@ module CQL
       end
     end
 
+    # :nodoc:
     # Information about a database column
-    private struct ColumnInfo
+    struct ColumnInfo
       property name : String
       property type : String
       property? nullable : Bool
@@ -650,8 +349,9 @@ module CQL
       end
     end
 
+    # :nodoc:
     # Information about a foreign key
-    private struct ForeignKeyInfo
+    struct ForeignKeyInfo
       property columns : Array(String)
       property references_table : String
       property references_columns : Array(String)
@@ -663,3 +363,5 @@ module CQL
     end
   end
 end
+
+require "./schema_dump/*"

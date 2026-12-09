@@ -294,5 +294,9 @@ module Expression
     def table_exists_query : String
       "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?"
     end
+
+    def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
+      CQL::SchemaDump::SqliteInspector.new(reader)
+    end
   end
 end

@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `create_table_prefix`, `drop_table`, `alter_table` and `format_limit_offset` have default implementations in the dialect modules (the SQL all three built-in dialects shared); a dialect of your own no longer has to define them.
 - `Collection#ids` and `ManyCollection#ids` return an array of the target's key type, `ids=` and `<name>_ids=` take any array of ids, and `delete(id)` takes an `Int`, `String` or `UUID` instead of the owner's key type.
 - Assigning attributes from a hash converts a number of another width instead of dropping it: any integer into an integer attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` attribute.
+- `SchemaDump` reads a database through the inspector its dialect names (`Dialect#schema_inspector`, one class per database under `src/schema_dump/`) instead of branching on the adapter. Dumps are unchanged; a dialect of your own that does not define the hook cannot be dumped, as before.
 - `Dialect` has a new abstract `table_exists_query`, which `Migrator.ready?` uses instead of an adapter `case`: a dialect of your own must implement it.
 - `Query#unscope` raises `ArgumentError` for a scope it does not know instead of ignoring it, and accepts `:lock`.
 - An `INSERT` that names no column renders `DEFAULT VALUES` (`() VALUES ()` on MySQL) for one row. Without a row or a query, `to_sql` raises `ArgumentError`; it used to render `INSERT INTO t ()`, which no supported database accepts for zero rows.
