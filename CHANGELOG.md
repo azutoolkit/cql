@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `SchemaDump` on PostgreSQL and MySQL (and CockroachDB, through the PostgreSQL path; not run against one) writes a composite foreign key as one `foreign_key`, read per constraint (`pg_constraint`; `KEY_COLUMN_USAGE` joined to `REFERENTIAL_CONSTRAINTS`). The MySQL query used to select the rules from `KEY_COLUMN_USAGE`, which does not have them.
+- `structure_dump` for a URL without a user leaves `--username` / `--user` out instead of passing it empty, and a URL without a database name raises `CQL::Error` instead of `IndexError`.
 - `has_many` collections soft delete soft-deletable targets: `delete_all` and `delete(id)` set `deleted_at` (and run destroy callbacks) instead of removing the rows.
 - Associations between models with different primary key types (an `Int32` owner with `Int64` or UUID targets): `ids`, `ids=`, `delete(id)`, `<<`, `<name>_ids` and `<name>_include?` use the target's key type. They used to cast target ids to the owner's type, which did not compile or raised `TypeCastError`.
 - `create_<name>(records)` on a `has_many` saves all the records or none; a record that failed used to leave the earlier ones inserted.

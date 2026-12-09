@@ -74,7 +74,7 @@ module Expression
     # The password goes in an option file that only its owner can read and that exists only while
     # mysqldump runs, never on the command line, which other users of the machine can see.
     def structure_dump(uri : URI) : String
-      database = uri.path[1..-1]
+      database = dump_database(uri)
       raise CQL::Error.new("mysqldump would read the database name #{database.inspect} as an option") if database.starts_with?('-')
 
       if password = uri.password.presence
@@ -83,7 +83,9 @@ module Expression
       end
       args = [] of String
       args << "--defaults-extra-file=#{option_file.path}" if option_file # read only as the first option
-      args.concat(["--no-data", "--skip-comments", "--compact", "--user=#{uri.user}"]).concat(server_options(uri))
+      args.concat(["--no-data", "--skip-comments", "--compact"])
+      uri.user.presence.try { |user| args << "--user=#{user}" }
+      args.concat(server_options(uri))
       args << "--protocol=tcp" if uri.port # over the localhost socket, mysqldump ignores --port
       args << database
       run_dump("mysqldump", args)

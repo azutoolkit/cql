@@ -61,6 +61,16 @@ module Expression
         end
       end
 
+      it "leaves out the user the URI does not name, and refuses a URI without a database" do
+        FakeExecutable.with("pg_dump", %(printf '%s\n' "$@")) do
+          PostgresDialect.new.structure_dump(URI.parse("postgres://localhost/mydb"))
+            .should eq("--no-comments\n--schema-only\n--dbname=mydb\n--host=localhost\n")
+          expect_raises(CQL::Error, "names no database") do
+            PostgresDialect.new.structure_dump(URI.parse("postgres://user@localhost"))
+          end
+        end
+      end
+
       it "raises CQL::Error when pg_dump is not installed" do
         FakeExecutable.with_empty_path do
           expect_raises(CQL::Error, "pg_dump could not be run") do

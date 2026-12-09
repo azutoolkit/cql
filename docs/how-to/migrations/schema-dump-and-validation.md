@@ -63,9 +63,8 @@ end
 - A one-column primary key gets `primary`; a composite key gets none. SQLite reports every `INTEGER PRIMARY KEY` as
   `Int32`, including keys declared `Int64`; edit those lines for `Model(Int64)` models.
 - `created_at` plus `updated_at` become `timestamps`. Defaults are copied as the database reports them, as strings.
-- Foreign keys are written without their `no_action` rules. On SQLite a composite key is one `foreign_key` line and a
-  key declared without a column list points at the parent's primary key; on PostgreSQL and MySQL a composite key is
-  still written one column each, so fix those lines by hand.
+- Foreign keys are written without their `no_action` rules; a composite key is one `foreign_key` line. On SQLite a
+  key declared without a column list points at the parent's primary key.
 - A table, column or foreign-key name that is not a plain identifier (letters of any script, digits and underscores,
   not starting with a digit: no spaces or punctuation) raises `CQL::SchemaDump::Error` before anything is written:
   CQL's DDL does not quote names, so a schema built from it would run SQL in the name. Rename it first. A name

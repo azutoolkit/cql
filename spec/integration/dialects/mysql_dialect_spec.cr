@@ -27,6 +27,16 @@ module Expression
         end
       end
 
+      it "leaves out the user the URI does not name, and refuses a URI without a database" do
+        FakeExecutable.with("mysqldump", %(printf '%s\n' "$@")) do
+          MySqlDialect.new.structure_dump(URI.parse("mysql://localhost/mydb"))
+            .should eq("--no-data\n--skip-comments\n--compact\n--host=localhost\nmydb\n")
+          expect_raises(CQL::Error, "names no database") do
+            MySqlDialect.new.structure_dump(URI.parse("mysql://user@localhost"))
+          end
+        end
+      end
+
       it "passes the password in an option file readable only by its owner, never as an argument" do
         uri = URI.new("mysql", "localhost", path: "/mydb", user: "user", password: %(s3"cr\\et\nline\rx\ty #1))
         script = %(f="${1#--defaults-extra-file=}"; echo "$f"; ls -l "$f" | cut -c1-10; cat "$f"; echo "args: $*")

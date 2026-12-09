@@ -344,6 +344,11 @@ module Expression
       raise CQL::Error.new("#{command} could not be run: #{ex.message}")
     end
 
+    # The database *uri* names, for a dump tool's command line.
+    protected def dump_database(uri : URI) : String
+      uri.path.lchop('/').presence || raise CQL::Error.new("The database URL names no database to dump")
+    end
+
     # `--host` and `--port` options for the server in *uri*, when it names one.
     protected def server_options(uri : URI) : Array(String)
       options = [] of String

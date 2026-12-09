@@ -22,12 +22,10 @@ module Expression
     end
 
     def structure_dump(uri : URI) : String
-      args = [
-        "--no-comments",
-        "--schema-only",
-        "--username=#{uri.user}",
-        "--dbname=#{uri.path[1..-1]}",
-      ] + server_options(uri)
+      args = ["--no-comments", "--schema-only"]
+      uri.user.presence.try { |user| args << "--username=#{user}" }
+      args << "--dbname=#{dump_database(uri)}"
+      args.concat(server_options(uri))
       run_dump("pg_dump", args, env: dump_env(uri))
     end
 

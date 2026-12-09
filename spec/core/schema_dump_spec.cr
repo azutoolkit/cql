@@ -143,6 +143,29 @@ describe CQL::SchemaDump do
     end
   end
 
+  describe "PostgreSQL foreign keys" do
+    it "writes a composite foreign key as one constraint, with its rules" do
+      require_postgres!
+      DB.open(postgres_database_url) do |db|
+        db.exec("DROP TABLE IF EXISTS dump_fk_children, dump_fk_parents")
+        db.exec("CREATE TABLE dump_fk_parents (tenant_id INTEGER, id INTEGER, PRIMARY KEY (tenant_id, id))")
+        db.exec("CREATE TABLE dump_fk_children (id SERIAL PRIMARY KEY, tenant_id INTEGER, parent_id INTEGER, " \
+                "FOREIGN KEY (tenant_id, parent_id) REFERENCES dump_fk_parents (tenant_id, id) ON DELETE CASCADE ON UPDATE RESTRICT)")
+      end
+      dumper = CQL::SchemaDump.new(CQL::Adapter::Postgres, postgres_database_url)
+      begin
+        table = dumped_table(dumper.generate_schema_content(:CompositeDB, :composite_db), "dump_fk_children")
+
+        table.should contain("    foreign_key [:tenant_id, :parent_id], references: :dump_fk_parents, " \
+                             "references_columns: [:tenant_id, :id], on_delete: :cascade, on_update: :restrict\n")
+        table.scan("foreign_key").size.should eq(1)
+      ensure
+        dumper.close
+        DB.open(postgres_database_url, &.exec("DROP TABLE IF EXISTS dump_fk_children, dump_fk_parents"))
+      end
+    end
+  end
+
   describe "type mapping" do
     it "maps SQLite types correctly through schema generation" do
       UserDB.build # Make sure the database exists

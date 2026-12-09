@@ -267,59 +267,82 @@ module CQL
           table_info.columns << column_info
         end
 
-        # Get foreign keys
-        @db.query_each(<<-SQL, table_name) do |fk_rs|
-          SELECT
-            kcu.column_name,
-            ccu.table_name AS foreign_table_name,
-            ccu.column_name AS foreign_column_name,
-            rc.update_rule,
-            rc.delete_rule
-          FROM information_schema.table_constraints AS tc
-          JOIN information_schema.key_column_usage AS kcu
-            ON tc.constraint_name = kcu.constraint_name
-            AND tc.table_schema = kcu.table_schema
-          JOIN information_schema.constraint_column_usage AS ccu
-            ON ccu.constraint_name = tc.constraint_name
-            AND ccu.table_schema = tc.table_schema
-          JOIN information_schema.referential_constraints AS rc
-            ON tc.constraint_name = rc.constraint_name
-            AND tc.table_schema = rc.constraint_schema
-          WHERE tc.constraint_type = 'FOREIGN KEY'
-          AND tc.table_schema = current_schema()
-          AND tc.table_name = $1
-          SQL
-          local_column = fk_rs.read(String)
-          referenced_table = fk_rs.read(String)
-          referenced_column = fk_rs.read(String)
-          on_update = fk_rs.read(String)
-          on_delete = fk_rs.read(String)
-
-          fk_info = ForeignKeyInfo.new(
-            columns: [local_column],
-            references_table: referenced_table,
-            references_columns: [referenced_column],
-            on_delete: on_delete.downcase.gsub(" ", "_"),
-            on_update: on_update.downcase.gsub(" ", "_")
-          )
-          table_info.foreign_keys << fk_info
-        end
+        table_info.foreign_keys.concat(postgres_foreign_keys(table_name))
 
         table_info
       end
     end
 
-    # One entry per constraint: `pragma_foreign_key_list` returns a row per column, sharing an id.
-    # The rows are read first, so the primary key lookup never runs inside an open result set.
+    # `pragma_foreign_key_list` returns a row per column, sharing an id. The rows are read first, so
+    # the primary key lookup never runs inside an open result set.
     private def sqlite_foreign_keys(table_name : String) : Array(ForeignKeyInfo)
       sql = %(SELECT id, "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list(?) ORDER BY id, seq)
       rows = @db.query_all(sql, table_name, as: {Int64, String, String, String?, String, String})
-      keys = {} of Int64 => ForeignKeyInfo
-      rows.each do |(id, referenced_table, column, referenced_column, on_update, on_delete)|
-        key = keys[id] ||= ForeignKeyInfo.new([] of String, referenced_table, [] of String,
-          on_delete: rule_name(on_delete), on_update: rule_name(on_update))
+      position = Hash(Int64, Int32).new(0)
+      resolved = rows.map do |(id, referenced_table, column, referenced_column, on_update, on_delete)|
+        position[id] += 1
+        referenced_column ||= sqlite_primary_key(table_name, referenced_table, position[id])
+        {id.to_s, column, referenced_table, referenced_column, rule_name(on_update), rule_name(on_delete)}
+      end
+      group_foreign_keys(resolved)
+    end
+
+    # pg_constraint keeps a key's columns and the columns they reference as two parallel arrays.
+    private def postgres_foreign_keys(table_name : String) : Array(ForeignKeyInfo)
+      rows = @db.query_all(<<-SQL, table_name, as: {String, String, String, String, String, String})
+        SELECT con.conname::text, att.attname::text, ref.relname::text, refatt.attname::text,
+               con.confupdtype::text, con.confdeltype::text
+        FROM pg_constraint con
+        JOIN pg_class rel ON rel.oid = con.conrelid
+        JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+        JOIN pg_class ref ON ref.oid = con.confrelid
+        JOIN generate_subscripts(con.conkey, 1) AS pos(i) ON true
+        JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[pos.i]
+        JOIN pg_attribute refatt ON refatt.attrelid = con.confrelid AND refatt.attnum = con.confkey[pos.i]
+        WHERE con.contype = 'f' AND ns.nspname = current_schema() AND rel.relname = $1
+        ORDER BY con.conname, pos.i
+        SQL
+      group_foreign_keys(rows.map do |(name, column, referenced_table, referenced_column, on_update, on_delete)|
+        {name, column, referenced_table, referenced_column, postgres_rule(table_name, on_update), postgres_rule(table_name, on_delete)}
+      end)
+    end
+
+    private POSTGRES_RULES = {"a" => "no_action", "r" => "restrict", "c" => "cascade", "n" => "set_null", "d" => "set_default"}
+
+    private def postgres_rule(table_name : String, code : String) : String
+      POSTGRES_RULES.fetch(code) { raise Error.new("Cannot dump #{table_name}: unknown foreign key action #{code.inspect}") }
+    end
+
+    # The rules are in REFERENTIAL_CONSTRAINTS; KEY_COLUMN_USAGE has the columns, in key order.
+    private def mysql_foreign_keys(table_name : String) : Array(ForeignKeyInfo)
+      rows = @db.query_all(<<-SQL, table_name, as: {String, String, String, String, String, String})
+        SELECT kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME,
+               rc.UPDATE_RULE, rc.DELETE_RULE
+        FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu
+        JOIN INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS rc
+          ON rc.CONSTRAINT_SCHEMA = kcu.CONSTRAINT_SCHEMA
+          AND rc.CONSTRAINT_NAME = kcu.CONSTRAINT_NAME
+          AND rc.TABLE_NAME = kcu.TABLE_NAME
+        WHERE kcu.TABLE_SCHEMA = DATABASE()
+        AND rc.CONSTRAINT_SCHEMA = DATABASE()
+        AND kcu.TABLE_NAME = ?
+        AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
+        ORDER BY kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION
+        SQL
+      group_foreign_keys(rows.map do |(name, column, referenced_table, referenced_column, on_update, on_delete)|
+        {name, column, referenced_table, referenced_column, rule_name(on_update), rule_name(on_delete)}
+      end)
+    end
+
+    # One `ForeignKeyInfo` per constraint from *rows* of `{constraint, column, referenced table,
+    # referenced column, on_update, on_delete}`, one per column and in key order.
+    private def group_foreign_keys(rows : Array({String, String, String, String, String, String})) : Array(ForeignKeyInfo)
+      keys = {} of String => ForeignKeyInfo
+      rows.each do |(constraint, column, referenced_table, referenced_column, on_update, on_delete)|
+        key = keys[constraint] ||= ForeignKeyInfo.new([] of String, referenced_table, [] of String,
+          on_delete: on_delete, on_update: on_update)
         key.columns << column
-        key.references_columns << (referenced_column || sqlite_primary_key(table_name, referenced_table, key.columns.size))
+        key.references_columns << referenced_column
       end
       keys.values
     end
@@ -386,34 +409,7 @@ module CQL
           table_info.columns << column_info
         end
 
-        # Get foreign keys (MySQL 5.7+)
-        @db.query_each(<<-SQL, table_name) do |fk_rs|
-          SELECT
-            COLUMN_NAME,
-            REFERENCED_TABLE_NAME,
-            REFERENCED_COLUMN_NAME,
-            UPDATE_RULE,
-            DELETE_RULE
-          FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
-          WHERE TABLE_SCHEMA = DATABASE()
-          AND TABLE_NAME = ?
-          AND REFERENCED_TABLE_NAME IS NOT NULL
-          SQL
-          local_column = fk_rs.read(String)
-          referenced_table = fk_rs.read(String)
-          referenced_column = fk_rs.read(String)
-          on_update = fk_rs.read(String)
-          on_delete = fk_rs.read(String)
-
-          fk_info = ForeignKeyInfo.new(
-            columns: [local_column],
-            references_table: referenced_table,
-            references_columns: [referenced_column],
-            on_delete: on_delete.downcase.gsub(" ", "_"),
-            on_update: on_update.downcase.gsub(" ", "_")
-          )
-          table_info.foreign_keys << fk_info
-        end
+        table_info.foreign_keys.concat(mysql_foreign_keys(table_name))
 
         table_info
       end
