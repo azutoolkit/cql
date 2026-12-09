@@ -26,8 +26,8 @@ CQL::Postgres::SyntaxOrAccessError: ERROR: syntax error or access rule violation
 **Cause:** a raw `CREATE TABLE` ran on a table that exists. `Table#create!` emits `CREATE TABLE IF NOT EXISTS`, so it never raises this. If the table is correct and only the record is missing, record the version by hand (CQL has no helper):
 
 ```crystal
-# CQL.build_migrator records in schema_migrations (test_migrations in test), AppDB.migrator in cql_schema_migrations
-AppDB.exec("INSERT INTO schema_migrations (name, version) VALUES ('CreateUsers', 1)")
+# the table is migrator.config.migration_table_name: cql_schema_migrations unless you set another
+AppDB.exec("INSERT INTO cql_schema_migrations (name, version) VALUES ('CreateUsers', 1)")
 ```
 
 ## Table not found
@@ -147,7 +147,7 @@ Each statement commits, so earlier migrations of the run stay applied. Recover b
 
 ```crystal
 schema.tables.keys                                        # tables the schema declares (not the live database)
-schema.exec("DELETE FROM schema_migrations WHERE version = 5") # table: migrator.config.migration_table_name
+schema.exec("DELETE FROM cql_schema_migrations WHERE version = 5") # table: migrator.config.migration_table_name
 schema.partial_table.drop!                                # DROP TABLE IF EXISTS partial_table
 migrator.up
 ```

@@ -295,6 +295,10 @@ module Expression
       "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?"
     end
 
+    def table_columns_query : String?
+      "SELECT name FROM pragma_table_info(?)"
+    end
+
     def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
       CQL::SchemaDump::SqliteInspector.new(reader)
     end

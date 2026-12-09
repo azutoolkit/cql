@@ -191,7 +191,15 @@ end
 ```
 
 {% hint style="info" %}
-`CQL.build_migrator(schema)` reads its settings from `CQL.configure` and by default records migrations in `schema_migrations`, not `cql_schema_migrations`. See [build_migrator versus schema.migrator](../configuration/configure-cql.md#build_migrator-versus-schemamigrator).
+`CQL.build_migrator(schema)` reads its settings from `CQL.configure`. See [build_migrator versus schema.migrator](../configuration/configure-cql.md#build_migrator-versus-schemamigrator).
+{% endhint %}
+
+{% hint style="warning" %}
+`CQL.configure` used to record migrations in `schema_migrations` (`test_migrations` in test); the default is now
+`cql_schema_migrations` everywhere. A database that already has one of the earlier tables, with CQL's columns, and
+no `cql_schema_migrations` (or an empty one) keeps using it, with one warning in the log. Nothing is renamed or run
+again; if both tables hold rows, `cql_schema_migrations` is used, so merge them by hand first. Settle
+it once: set `c.migrations_table = :schema_migrations`, or rename the table to `cql_schema_migrations`.
 {% endhint %}
 
 ## See Also

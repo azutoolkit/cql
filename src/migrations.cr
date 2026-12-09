@@ -1,6 +1,7 @@
 require "./migration_lock"
 require "./migrator_config"
 require "./migration_table"
+require "./migration_ledger"
 require "./schema_dump"
 
 module CQL
@@ -125,7 +126,8 @@ module CQL
     class_property migrations : Array(BaseMigration.class) = [] of BaseMigration.class
     getter repo : Repository(MigrationRecord, Int32)
 
-    def initialize(@schema : Schema, @config = MigratorConfig.new)
+    def initialize(@schema : Schema, config = MigratorConfig.new)
+      @config = MigrationLedger.resolve(@schema, config)
       @lock = MigrationLock.new(@schema, @config)
       reject_duplicate_versions!
       schema.ddl_transaction { @lock.acquire; ensure_schema_migrations_table }
@@ -379,6 +381,7 @@ module CQL
     # A health read: never creates the ledger or starts a transaction.
     def self.ready?(schema : Schema, config = MigratorConfig.new) : Bool
       config.namespace_prefix
+      config = MigrationLedger.resolve(schema, config)
       selected = migrations.select { |migration| config.includes_migration?(migration.name) }
       selected.group_by(&.version).each do |version, items|
         raise Error.new("Duplicate migration version #{version} in selected namespace") if items.size > 1

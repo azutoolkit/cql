@@ -54,13 +54,13 @@ puts "db=#{config.db.gsub(/:[^:@\/]+@/, ":****@")}" # hides the password: postgr
 
 # CRYSTAL_ENV unset:
 #   env=development pool=5 ssl=prefer sql_logging=false
-#   migrations=schema_migrations schema_file=src/schemas/app_schema.cr auto_sync=true
+#   migrations=cql_schema_migrations schema_file=src/schemas/app_schema.cr auto_sync=true
 # CRYSTAL_ENV=test:
 #   env=test pool=1 ssl=prefer sql_logging=false
-#   migrations=test_migrations schema_file=src/schemas/test_schema.cr auto_sync=true
+#   migrations=cql_schema_migrations schema_file=src/schemas/test_schema.cr auto_sync=true
 # CRYSTAL_ENV=production:
 #   env=production pool=25 ssl=require sql_logging=false
-#   migrations=schema_migrations schema_file=src/schemas/app_schema.cr auto_sync=false
+#   migrations=cql_schema_migrations schema_file=src/schemas/app_schema.cr auto_sync=false
 ```
 
 ## See Also

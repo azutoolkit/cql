@@ -107,6 +107,11 @@ module Expression
     # parameter: 0 when there is none.
     abstract def table_exists_query : String
 
+    # A query for the column names of the table named by its one parameter, in the current database (or
+    # schema). nil, the default, for a dialect that cannot say.
+    def table_columns_query : String?
+    end
+
     # The reader of this database's tables that `SchemaDump` writes a schema file from. A dialect
     # without one cannot be dumped.
     def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector

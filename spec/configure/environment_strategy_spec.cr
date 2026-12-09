@@ -43,13 +43,13 @@ describe CQL::Configure::EnvironmentStrategy do
     config.log_level.should eq(Log::Severity::Info)
   end
 
-  it "test: an in-memory SQLite database on one connection, with its own migrations table" do
+  it "test: an in-memory SQLite database on one connection, recording migrations in the configured table" do
     config = blank_config
     CQL::Configure::TestStrategy.new.apply(config)
 
     config.db.should eq("sqlite3::memory:")
     config.pool.size.should eq(1)
-    config.migrations_table.should eq(:test_migrations)
+    config.migrations_table.should eq(:blank_migrations)
     config.log_level.should eq(Log::Severity::Error)
   end
 

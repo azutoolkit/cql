@@ -40,7 +40,7 @@ CQL.configure do |c|
   c.adapter_options = {"application_name" => "web"}
   c.logger = Log.for("myapp.db")
   c.log_level = Log::Severity::Warn
-  c.migrations_table = :schema_migrations
+  c.migrations_table = :cql_schema_migrations
   c.schema_dir = "src/schemas"
   c.schema_file = "app_schema.cr"
   c.schema_class = :AppSchema
@@ -62,7 +62,7 @@ end
 | `adapter_options` | `Hash(String, String)` | `{}` | Extra URL parameters, appended after the configured ones. A key the config already emits appears twice and crystal-db reads the first; to override a configured parameter put it in `db`. |
 | `logger` | `Log` | `Log.for("CQL::<Env>")`, e.g. `CQL::Development` | `Schema`, `Table`, `AlterTable` and `Migrator` read it each time they log, so a logger assigned at any time receives their lines. |
 | `log_level` | `Log::Severity` | `Debug` (development and unknown), `Error` (test), `Info` (production) | Applied to `logger` by `effective_logger`. |
-| `migrations_table` | `Symbol` | `:schema_migrations` (`:test_migrations` in test) | Table `CQL.build_migrator` records migrations in. |
+| `migrations_table` | `Symbol` | `:cql_schema_migrations` | Table `CQL.build_migrator` records migrations in. A database migrated under an earlier default (`schema_migrations`, `test_migrations`) keeps that table, with a warning, until you set its name here or rename it: see [Run Migrations](../how-to/migrations/run-migrations.md). |
 | `schema_dir` | `String` | `"src/schemas"` | Directory of the generated schema file. |
 | `schema_file` | `String` | `"app_schema.cr"` (`"test_schema.cr"` in test) | Generated schema file name; must end in `.cr`. |
 | `schema_class` | `Symbol` | `:AppSchema` (`:TestSchema` in test) | Constant written into the schema file (`MigratorConfig#schema_name`). |
@@ -253,7 +253,7 @@ These settings are accepted, and `timezone` is validated, but nothing in `src/` 
 | Setting | development | test | production |
 | :--- | :--- | :--- | :--- |
 | `db` | unchanged | `"sqlite3::memory:"` | unchanged |
-| `migrations_table` | `:schema_migrations` | `:test_migrations` | `:schema_migrations` |
+| `migrations_table` | `:cql_schema_migrations` | `:cql_schema_migrations` | `:cql_schema_migrations` |
 | `pool_size` / `pool.size` | 5 | 1 | 25 |
 | `pool.initial_size` | 2 | 1 | 5 |
 | `pool.max_idle_size` | 3 | 1 | 10 |
@@ -311,7 +311,7 @@ The test strategy's `db` is an in-memory SQLite database, one per connection; it
 | `config.schema_path` | `String` | `File.join(schema_dir, schema_file)`. |
 | `config.effective_logger` | `Log` | `logger` with `log_level` applied. |
 | `config.migrator_config(schema_path:, schema_class:, schema_name:, migrations_table:, auto_sync:)` | `CQL::MigratorConfig` | Built from the settings; every keyword is optional and overrides one. |
-| `config.migrator_config_for(env)` | `CQL::MigratorConfig` | `"production"`: `production_schema.cr`, `:ProductionSchema`, `:production_schema`, `:schema_migrations`, `auto_sync: false`. `"test"`: `test_schema.cr`, `:TestSchema`, `:test_schema`, `:test_migrations`, `auto_sync: true`. `"development"`: the configured values with `auto_sync: true`. Anything else: `migrator_config`. |
+| `config.migrator_config_for(env)` | `CQL::MigratorConfig` | `"production"`: `production_schema.cr`, `:ProductionSchema`, `:production_schema`, `auto_sync: false`. `"test"`: `test_schema.cr`, `:TestSchema`, `:test_schema`, `auto_sync: true`. `"development"`: the configured values with `auto_sync: true`. Anything else: `migrator_config`. |
 | `config.build_migrator(schema)` | `CQL::Migrator` | `schema.migrator(migrator_config)`, then `bootstrap` or `verify_schema` as configured. |
 | `config.setup_sql_logging` | `Nil` | `CQL::Performance.enable_sql_logging(colorize: sql_logging_colorize)` when `sql_logging?`. |
 | `config.setup_cache_system` | `Nil` | Applies `on`, `ttl` and `name` to `CQL::Cache::Cache` when `cache.on`. |

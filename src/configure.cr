@@ -79,7 +79,7 @@ module CQL
       property schema_name : Symbol = :app_schema
 
       # Database table for tracking migrations
-      property migrations_table : Symbol = :schema_migrations
+      property migrations_table : Symbol = :cql_schema_migrations
 
       # Auto-load model files on startup
       property auto_load : Bool = true
@@ -267,7 +267,6 @@ module CQL
             schema_path: File.join(schema_dir, "production_schema.cr"),
             schema_class: :ProductionSchema,
             schema_name: :production_schema,
-            migrations_table: :schema_migrations,
             auto_sync: false
           )
         when "test"
@@ -275,7 +274,6 @@ module CQL
             schema_path: File.join(schema_dir, "test_schema.cr"),
             schema_class: :TestSchema,
             schema_name: :test_schema,
-            migrations_table: :test_migrations,
             auto_sync: true
           )
         when "development"

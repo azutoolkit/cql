@@ -285,6 +285,10 @@ module Expression
       "SELECT count(to_regclass($1))"
     end
 
+    def table_columns_query : String?
+      "SELECT attname::text FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped"
+    end
+
     def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
       CQL::SchemaDump::PostgresInspector.new(reader)
     end
