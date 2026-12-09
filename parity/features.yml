@@ -1,0 +1,3774 @@
+# The ActiveRecord features CQL is measured against, and where CQL stands on each.
+# status: done (implemented, with the evidence specs), partial, missing, na. script/parity/report.py checks this file
+# and renders docs/reference/parity.md from it; edit here, never the page.
+- id: adapters.adapter-registration-selection
+  area: Adapters & connections
+  feature: Adapter registration / selection
+  status: partial
+  evidence:
+  - spec/integration/dialects/dialect_spec.cr
+  - spec/postgres/engine_source_spec.cr
+  source:
+  - src/cql.cr
+  - src/schema.cr
+  - src/connection_source.cr
+  gap: CQL::Adapter is a closed enum (SQLite, MySql, Postgres, CockroachDB); only ConnectionSource is pluggable, no registration of third-party adapters/dialects.
+  phase: Later
+- id: adapters.single-codebase-with-sqlite-local-postgresql-server
+  area: Adapters & connections
+  feature: Single codebase with SQLite (local) + PostgreSQL (server)
+  status: done
+  evidence:
+  - spec/integration/dialects/sqlite_dialect_spec.cr
+  - spec/integration/dialects/postgres_dialect_spec.cr
+  - spec/postgres/engine_source_spec.cr
+  source:
+  - src/cql.cr
+  - src/dialects/sqlite_dialect.cr
+  - src/dialects/postgres_dialect.cr
+- id: adapters.connection-pooling
+  area: Adapters & connections
+  feature: Connection pooling
+  status: done
+  evidence:
+  - spec/postgres/pool_spec.cr
+  - spec/postgres/engine_source_spec.cr
+  - spec/configure/configure_spec.cr
+  source:
+  - src/postgres/pool.cr
+  - src/connection_source.cr
+  - src/configure/connection_pooling_config.cr
+- id: adapters.health-monitor-reconnection
+  area: Adapters & connections
+  feature: Health monitor / reconnection
+  status: partial
+  evidence:
+  - spec/postgres/pool_spec.cr
+  - spec/postgres/circuit_breaker_spec.cr
+  - spec/postgres/statement_retry_spec.cr
+  source:
+  - src/postgres/pool.cr
+  - src/postgres/circuit_breaker.cr
+  - src/connection_source.cr
+  gap: Health is checked only at checkout (ping after health_check_after, circuit breaker on connect) and only in the native PostgreSQL pool; no background health
+    monitor.
+  phase: Later
+- id: adapters.replica-load-balancing-read-write-splitting
+  area: Adapters & connections
+  feature: Replica load balancing (read/write splitting)
+  status: missing
+  gap: No replica configuration or read/write splitting; a Schema has one ConnectionSource.
+  phase: Phase 7 (roles and replicas)
+- id: adapters.connected-to-multiple-databases-ar-8-api
+  area: Adapters & connections
+  feature: connected_to / multiple databases (AR 8 API)
+  status: partial
+  evidence:
+  - spec/core/explicit_binding_spec.cr
+  - spec/integration/adapters/native_binding_types_spec.cr
+  source:
+  - src/binding.cr
+  - src/active_record/bound_model.cr
+  - src/schema.cr
+  gap: 'Model.on(binding)/Schema#bind target another database per call, but there is no block-scoped connected_to and no role:/shard: names.'
+  phase: Phase 7 (roles and replicas)
+- id: adapters.transactions-basic-rollback-requires-new
+  area: Adapters & connections
+  feature: Transactions (basic, rollback, requires_new)
+  status: done
+  evidence:
+  - spec/core/nested_transaction_spec.cr
+  - spec/patterns/active_record/transactional_spec.cr
+  source:
+  - src/schema.cr
+  - src/active_record/transactional.cr
+  - src/connection_source.cr
+- id: adapters.savepoints-nested-transactions
+  area: Adapters & connections
+  feature: Savepoints / nested transactions
+  status: done
+  evidence:
+  - spec/core/nested_transaction_spec.cr
+  - spec/postgres/engine_source_spec.cr
+  - spec/postgres/async_engine_spec.cr
+  source:
+  - src/schema.cr
+  - src/postgres/transaction_scope.cr
+- id: adapters.transaction-isolation-levels
+  area: Adapters & connections
+  feature: Transaction isolation levels
+  status: done
+  evidence:
+  - spec/core/transaction_options_spec.cr
+  - spec/patterns/active_record/transactional_spec.cr
+  source:
+  - src/isolation_level.cr
+  - src/schema.cr
+  - src/dialects/dialect.cr
+- id: adapters.pessimistic-locking-for-update-for-share-skip-locked-nowait
+  area: Adapters & connections
+  feature: Pessimistic locking (FOR UPDATE, FOR SHARE, SKIP LOCKED, NOWAIT)
+  status: partial
+  evidence:
+  - spec/expression/locking_and_distinct_spec.cr
+  source:
+  - src/query.cr
+  - src/dialects/dialect.cr
+  gap: Only CQL::Query#lock(:update|:share, skip_locked:, nowait:); no record lock!/with_lock and no lock on the model QueryBuilder.
+  phase: Later
+- id: adapters.optimistic-locking-lock-version
+  area: Adapters & connections
+  feature: Optimistic locking (lock_version)
+  status: done
+  evidence:
+  - spec/patterns/active_record/optimistic_locking_spec.cr
+  - spec/core/explicit_binding_spec.cr
+  source:
+  - src/active_record/optimistic_locking.cr
+- id: adapters.adapter-feature-matrix-pg-vs-mysql-vs-sqlite-differences
+  area: Adapters & connections
+  feature: Adapter feature matrix (PG vs MySQL vs SQLite differences)
+  status: done
+  evidence:
+  - spec/integration/dialects/cockroach_dialect_spec.cr
+  - spec/integration/dialects/mysql_dialect_spec.cr
+  - spec/integration/dialects/sqlite_dialect_spec.cr
+  source:
+  - src/dialects/dialect.cr
+  - src/dialects/mysql_dialect.cr
+  - src/dialects/sqlite_dialect.cr
+  - src/exceptions.cr
+- id: adapters.adapter-specific-sql-placeholder-handling
+  area: Adapters & connections
+  feature: Adapter-specific SQL placeholder handling
+  status: done
+  evidence:
+  - spec/integration/dialects/postgres_dialect_spec.cr
+  - spec/expression/raw_spec.cr
+  source:
+  - src/dialects/dialect.cr
+  - src/dialects/postgres_dialect.cr
+  - src/expression/raw.cr
+- id: adapters.prepared-statements-statement-caching
+  area: Adapters & connections
+  feature: Prepared statements / statement caching
+  status: done
+  evidence:
+  - spec/postgres/statement_cache_spec.cr
+  - spec/postgres/session_spec.cr
+  source:
+  - src/postgres/statement_cache.cr
+  - src/postgres/statement.cr
+  - src/prepared_select.cr
+- id: adapters.reconnection-connection-lost-handling
+  area: Adapters & connections
+  feature: Reconnection / connection lost handling
+  status: done
+  evidence:
+  - spec/postgres/statement_retry_spec.cr
+  - spec/postgres/engine_failover_live_spec.cr
+  - spec/postgres/pool_spec.cr
+  source:
+  - src/postgres/pool.cr
+  - src/connection_source.cr
+  - src/postgres/connection.cr
+- id: adapters.multiple-databases-connected-to-with-shard
+  area: Adapters & connections
+  feature: 'Multiple databases / connected_to with shard:'
+  status: missing
+  gap: No shard names or shard switching; the closest is binding a model to a database handle by hand (Model.on).
+  phase: Phase 7 (roles and replicas)
+- id: adapters.postgres-transaction-atomicity-and-same-connection-writes
+  area: Adapters & connections
+  feature: Postgres transaction atomicity and same-connection writes
+  status: done
+  evidence:
+  - spec/postgres/engine_source_spec.cr
+  - spec/core/nested_transaction_spec.cr
+  - spec/postgres/transaction_scope_fiber_spec.cr
+  source:
+  - src/schema.cr
+  - src/postgres/engine_source.cr
+  - src/postgres/transaction_scope.cr
+- id: adapters.transaction-returns-the-block-value
+  area: Adapters & connections
+  feature: Transaction returns the block value
+  status: done
+  evidence:
+  - spec/core/failed_begin_spec.cr
+  - spec/core/transaction_retry_spec.cr
+  source:
+  - src/schema.cr
+  - src/schema/transaction_retry.cr
+- id: adapters.nested-transaction-joinable-join-parent-semantics
+  area: Adapters & connections
+  feature: Nested transaction joinable / join-parent semantics
+  status: partial
+  evidence:
+  - spec/core/nested_transaction_spec.cr
+  source:
+  - src/schema.cr
+  - src/active_record/transactional.cr
+  gap: 'A nested transaction always opens a SAVEPOINT; no requires_new:/joinable: option to join the parent (only the transaction(tx) overload joins without a savepoint).'
+  phase: Later
+- id: adapters.transactionisolationerror-for-nested-isolation-mismatch
+  area: Adapters & connections
+  feature: TransactionIsolationError for nested isolation mismatch
+  status: done
+  evidence:
+  - spec/core/transaction_options_spec.cr
+  source:
+  - src/schema.cr
+- id: adapters.lazy-transactions-deferred-begin
+  area: Adapters & connections
+  feature: Lazy transactions (deferred BEGIN)
+  status: missing
+  gap: BEGIN is sent as soon as Schema#transaction opens; no deferral until the first statement.
+  phase: Later
+- id: adapters.current-transaction-object-and-per-transaction-callbacks-rai
+  area: Adapters & connections
+  feature: Current transaction object and per-transaction callbacks (Rails 7.2)
+  status: partial
+  evidence:
+  - spec/core/rollback_hooks_spec.cr
+  source:
+  - src/schema.cr
+  - src/rollback_hooks.cr
+  gap: Only Schema#on_rollback hooks; no public current_transaction object and no after_commit hook on a transaction.
+  phase: Later
+- id: adapters.model-independent-connection-level-transaction
+  area: Adapters & connections
+  feature: Model-independent / connection-level transaction
+  status: done
+  evidence:
+  - spec/core/nested_transaction_spec.cr
+  - spec/postgres/async_engine_spec.cr
+  source:
+  - src/schema.cr
+  - src/postgres/async_engine.cr
+  - src/connection_source.cr
+- id: adapters.manual-transaction-control-begin-commit-rollback-savepoint-a
+  area: Adapters & connections
+  feature: Manual transaction control (begin/commit/rollback, savepoint API)
+  status: partial
+  evidence:
+  - spec/core/nested_transaction_spec.cr
+  - spec/postgres/async_engine_spec.cr
+  source:
+  - src/schema.cr
+  - src/postgres/transaction_scope.cr
+  gap: 'Block-scoped only: tx.commit/tx.rollback inside the block and savepoint blocks; no begin_db_transaction, named create_savepoint/rollback_to_savepoint/release_savepoint.'
+  phase: Later
+- id: adapters.transactional-test-wrapper-use-transactional-tests-equivalen
+  area: Adapters & connections
+  feature: Transactional test wrapper (use_transactional_tests equivalent)
+  status: partial
+  evidence:
+  - spec/core/explicit_binding_spec.cr
+  source:
+  - src/binding.cr
+  - src/active_record/bound_model.cr
+  gap: No spec helper; a test must bind models to a transaction it rolls back itself (Model.on(tx)).
+  phase: Later
+- id: adapters.row-lock-unsaved-changes-guard-lock-with-lock-on-a-dirty-rec
+  area: Adapters & connections
+  feature: Row-lock unsaved-changes guard (lock! / with_lock on a dirty record)
+  status: missing
+  gap: No record lock!/with_lock, so no dirty-record guard.
+  phase: Later
+- id: adapters.relation-lock-with-a-custom-sql-clause-or-false
+  area: Adapters & connections
+  feature: Relation#lock with a custom SQL clause or false
+  status: partial
+  evidence:
+  - spec/expression/locking_and_distinct_spec.cr
+  source:
+  - src/query.cr
+  gap: Query#lock takes only :update/:share with skip_locked/nowait; no custom lock clause string and no lock(false) to clear it.
+  phase: Later
+- id: adapters.constraint-violation-exception-mapping-recordnotunique-inval
+  area: Adapters & connections
+  feature: Constraint-violation exception mapping (RecordNotUnique, InvalidForeignKey, NotNullViolation, ValueTooLong)
+  status: partial
+  evidence:
+  - spec/postgres/live_spec.cr
+  - spec/postgres/async_engine_spec.cr
+  - spec/postgres/wire_spec.cr
+  source:
+  - src/postgres/errors.cr
+  gap: Only the native PostgreSQL driver maps SQLSTATEs (UniqueViolation, ForeignKeyViolation, NotNullViolation, CheckViolation); no ValueTooLong and no adapter-neutral
+    classes for MySQL/SQLite.
+  phase: Later
+- id: adapters.statement-failure-wrapper-carrying-sql-and-binds-statementin
+  area: Adapters & connections
+  feature: Statement failure wrapper carrying sql and binds (StatementInvalid)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/error_handling_spec.cr
+  source:
+  - src/exceptions.cr
+  gap: CQL::QueryError(sql, params) is defined but never raised by the executor; driver errors propagate without sql/binds.
+  phase: Later
+- id: adapters.lock-timeout-exception-translation-deadlocked-lockwaittimeou
+  area: Adapters & connections
+  feature: Lock/timeout exception translation (Deadlocked, LockWaitTimeout, StatementTimeout, QueryCanceled, SerializationFailure)
+  status: partial
+  evidence:
+  - spec/postgres/query_timeout_spec.cr
+  - spec/postgres/live_spec.cr
+  - spec/core/transaction_retry_spec.cr
+  source:
+  - src/postgres/errors.cr
+  - src/dialects/dialect.cr
+  - src/schema/transaction_retry.cr
+  gap: PostgreSQL-only classes (DeadlockDetected, SerializationFailure, QueryCanceled, QueryTimeout); no LockWaitTimeout/StatementTimeout and no adapter-neutral hierarchy
+    (other dialects only answer retryable_transaction_error?).
+  phase: Later
+- id: adapters.connection-pool-error-types-connectiontimeouterror-connectio
+  area: Adapters & connections
+  feature: Connection/pool error types (ConnectionTimeoutError, ConnectionNotEstablished, ConnectionFailed, NoDatabaseError)
+  status: partial
+  evidence:
+  - spec/postgres/pool_spec.cr
+  - spec/postgres/engine_source_spec.cr
+  - spec/postgres/circuit_breaker_spec.cr
+  source:
+  - src/postgres/errors.cr
+  - src/exceptions.cr
+  - src/postgres/engine_source.cr
+  gap: PoolTimeout, PoolClosed, CircuitOpen, ConnectionLost exist for the native PostgreSQL pool; no NoDatabaseError and no adapter-neutral hierarchy.
+  phase: Later
+- id: adapters.pool-statistics-connection-pool-stat
+  area: Adapters & connections
+  feature: Pool statistics (connection_pool.stat)
+  status: done
+  evidence:
+  - spec/postgres/engine_source_spec.cr
+  - spec/postgres/pool_spec.cr
+  source:
+  - src/pool_stats.cr
+  - src/schema.cr
+  - src/postgres/pool.cr
+- id: adapters.pool-disconnect-and-teardown-disconnect-clear-all-connection
+  area: Adapters & connections
+  feature: Pool disconnect and teardown (disconnect!, clear_all_connections!, remove_connection)
+  status: partial
+  evidence:
+  - spec/postgres/engine_source_spec.cr
+  - spec/postgres/pool_shutdown_spec.cr
+  source:
+  - src/schema.cr
+  - src/postgres/pool.cr
+  gap: Only Schema#close / Pool#close (final); no disconnect! that reopens, no clear_all_connections! across schemas.
+  phase: Later
+- id: adapters.checked-out-connection-block-with-connection-lease-connectio
+  area: Adapters & connections
+  feature: Checked-out connection block (with_connection / lease_connection / permanent lease)
+  status: done
+  evidence:
+  - spec/postgres/engine_source_spec.cr
+  - spec/core/executor_spec.cr
+  - spec/postgres/pool_spec.cr
+  source:
+  - src/schema.cr
+  - src/connection_source.cr
+  - src/postgres/pool.cr
+- id: adapters.pool-idle-reaper-settings-idle-timeout-reaping-frequency-min
+  area: Adapters & connections
+  feature: Pool idle/reaper settings (idle_timeout, reaping_frequency, min_connections, keepalive)
+  status: partial
+  evidence:
+  - spec/postgres/pool_spec.cr
+  source:
+  - src/postgres/pool.cr
+  - src/configure/connection_pooling_config.cr
+  gap: pool_min_size, max_idle_lifetime, max_queries and health_check_after are applied at checkout in the native PostgreSQL pool; no background reaper (reaping_frequency)
+    and no keepalive setting.
+  phase: Later
+- id: adapters.connection-liveness-api-active-verify-reconnect-connected
+  area: Adapters & connections
+  feature: Connection liveness API (active?, verify!, reconnect!, connected?)
+  status: partial
+  evidence:
+  - spec/postgres/pool_spec.cr
+  - spec/postgres/connection_spec.cr
+  source:
+  - src/postgres/connection.cr
+  - src/postgres/session.cr
+  gap: Connection#ping and closed? only (native PostgreSQL); no verify!/reconnect! on a connection or schema.
+  phase: Later
+- id: adapters.database-url-database-url-configuration-and-adapter-inferenc
+  area: Adapters & connections
+  feature: Database URL / DATABASE_URL configuration and adapter inference from URL scheme
+  status: partial
+  evidence:
+  - spec/configure/configure_spec.cr
+  source:
+  - src/configure.cr
+  - src/configure/database_url_builder.cr
+  - src/migrator_config.cr
+  gap: 'Config#adapter infers the adapter from the URL scheme, but DATABASE_URL is not read automatically (config.db must be assigned) and Schema.define still needs
+    adapter: given.'
+  phase: Later
+- id: adapters.database-configurations-api-db-config-configs-for-per-enviro
+  area: Adapters & connections
+  feature: Database configurations API (db_config, configs_for, per-environment named configs)
+  status: partial
+  evidence:
+  - spec/configure/configure_spec.cr
+  - spec/configure/environment_strategy_spec.cr
+  source:
+  - src/configure.cr
+  - src/configure/environment_strategy.cr
+  gap: CQL.configure holds one database with per-environment strategies; no named configurations per environment (configs_for) and no database.yml.
+  phase: Later
+- id: adapters.model-establish-connection-remove-connection-connected-conne
+  area: Adapters & connections
+  feature: Model.establish_connection / remove_connection / connected? / connection_pool
+  status: partial
+  evidence:
+  - spec/core/explicit_binding_spec.cr
+  source:
+  - src/active_record/definition.cr
+  - src/active_record/bound_model.cr
+  - src/schema.cr
+  gap: A model is tied to a Schema by db_context at compile time (Model.schema.pool_stats, Model.on for another handle); no establish_connection/remove_connection/connected?.
+  phase: Later
+- id: adapters.connected-to-predicate
+  area: Adapters & connections
+  feature: connected_to? predicate
+  status: missing
+  gap: No roles, replicas or shards exist in CQL; no connected_to? predicate.
+  phase: Phase 7 (roles and replicas)
+- id: adapters.connected-to-many-connecting-to
+  area: Adapters & connections
+  feature: connected_to_many / connecting_to
+  status: missing
+  gap: No roles, replicas or shards exist in CQL; no connected_to_many/connecting_to.
+  phase: Phase 7 (roles and replicas)
+- id: adapters.prohibit-shard-swapping
+  area: Adapters & connections
+  feature: prohibit_shard_swapping
+  status: missing
+  gap: No roles, replicas or shards exist in CQL; no prohibit_shard_swapping.
+  phase: Phase 7 (roles and replicas)
+- id: adapters.connected-to-role-reading-implies-prevent-writes
+  area: Adapters & connections
+  feature: 'connected_to(role: :reading) implies prevent_writes'
+  status: missing
+  gap: 'No reading role; writes are refused only by transaction(read_only: true) or an executor-only Binding.'
+  phase: Phase 7 (roles and replicas)
+- id: adapters.adapter-capability-predicates-supports-partial-index-support
+  area: Adapters & connections
+  feature: Adapter capability predicates (supports_partial_index?, supports_json?, supports_insert_returning?, supports_ddl_transactions?, ...)
+  status: partial
+  evidence:
+  - spec/integration/dialects/cockroach_dialect_spec.cr
+  source:
+  - src/dialects/dialect.cr
+  gap: Only supports_returning?, supports_transactional_ddl?, supports_row_locks? and max_bind_params; other features raise DialectError instead of exposing predicates
+    (no supports_partial_index?/supports_json?).
+  phase: Later
+- id: adapters.adapter-identity-and-server-info-adapter-name-database-versi
+  area: Adapters & connections
+  feature: Adapter identity and server info (adapter_name, database_version, current_database, raw_connection)
+  status: partial
+  evidence:
+  - spec/postgres/handshake_spec.cr
+  source:
+  - src/schema.cr
+  - src/postgres/session.cr
+  - src/postgres/handshake.cr
+  gap: Schema#adapter and dialect.display_name, plus server parameters kept by the PostgreSQL session; no database_version/current_database API.
+  phase: Later
+- id: adapters.sqlite-adapter-defaults-and-pragma-configuration-foreign-key
+  area: Adapters & connections
+  feature: SQLite adapter defaults and PRAGMA configuration (foreign_keys, journal_mode, busy_timeout, synchronous)
+  status: done
+  evidence:
+  - spec/configure/configure_spec.cr
+  - spec/configure/environment_strategy_spec.cr
+  source:
+  - src/configure/database_config.cr
+  - src/configure/database_url_builder.cr
+- id: adapters.adapter-session-variables-postgresql-statement-timeout-lock-
+  area: Adapters & connections
+  feature: Adapter session variables (PostgreSQL statement_timeout/lock_timeout/search_path/application_name, MySQL variables/sql_mode)
+  status: partial
+  evidence:
+  - spec/postgres/handshake_spec.cr
+  - spec/postgres/pool_spec.cr
+  source:
+  - src/postgres/config.cr
+  - src/postgres/pool.cr
+  - src/configure/database_config.cr
+  gap: 'PostgreSQL URL query parameters become startup parameters and the pool has a setup hook; no variables: option in CQL.configure and nothing for MySQL variables/sql_mode
+    beyond encoding.'
+  phase: Later
+- id: adapters.test-support-helpers-disable-referential-integrity-truncate-
+  area: Adapters & connections
+  feature: Test-support helpers (disable_referential_integrity, truncate_tables, reset_pk_sequence!)
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  source:
+  - src/table.cr
+  - src/dialects/dialect.cr
+  gap: Only Table#truncate!; no disable_referential_integrity, truncate_tables (many) or reset_pk_sequence!.
+  phase: Later
+- id: adapters.literal-question-mark-escaping-in-raw-sql-fragments
+  area: Adapters & connections
+  feature: Literal question-mark escaping in raw SQL fragments
+  status: done
+  evidence:
+  - spec/expression/raw_spec.cr
+  source:
+  - src/expression/raw.cr
+- id: adapters.transaction-instrumentation-events-transaction-active-record
+  area: Adapters & connections
+  feature: Transaction instrumentation events (transaction.active_record, start_transaction.active_record)
+  status: done
+  evidence:
+  - spec/performance/telemetry_transactions_spec.cr
+  - spec/postgres/engine_source_spec.cr
+  source:
+  - src/telemetry.cr
+  - src/schema.cr
+- id: associations.belongs-to
+  area: Associations
+  feature: belongs_to
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/belongs_to_spec.cr
+  - spec/patterns/active_record/relations/belongs_to_enhanced_spec.cr
+  source:
+  - src/active_record/relations/belongs_to.cr
+- id: associations.has-one
+  area: Associations
+  feature: has_one
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/has_one_spec.cr
+  - spec/patterns/active_record/relations/has_one_enhanced_spec.cr
+  source:
+  - src/active_record/relations/has_one.cr
+- id: associations.has-many
+  area: Associations
+  feature: has_many
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/has_many_spec.cr
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  - spec/patterns/active_record/collection_spec.cr
+  source:
+  - src/active_record/relations/has_many.cr
+  - src/active_record/relations/collection.cr
+- id: associations.has-many-through
+  area: Associations
+  feature: has_many :through
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/many_to_many_spec.cr
+  - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
+  source:
+  - src/active_record/relations/many_to_many.cr
+  - src/active_record/relations/many_collection.cr
+  gap: 'Only many_to_many ... join_through: (two belongs_to-style keys on a join model); no has_many through: an arbitrary association (e.g. through a has_many).'
+  phase: Phase 6 (persistence and associations)
+- id: associations.has-one-through
+  area: Associations
+  feature: has_one :through
+  status: missing
+  gap: 'No has_one through: option.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.habtm-has-and-belongs-to-many-equivalent
+  area: Associations
+  feature: HABTM (has_and_belongs_to_many) equivalent
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/many_to_many_spec.cr
+  - spec/patterns/active_record/many_collection_spec.cr
+  source:
+  - src/active_record/relations/many_to_many.cr
+  - src/active_record/relations/many_collection.cr
+- id: associations.polymorphic-associations-belongs-to-has-many-as-has-one-as
+  area: Associations
+  feature: polymorphic associations (belongs_to, has_many :as, has_one :as)
+  status: missing
+  gap: 'No polymorphic:/as: option or *_type column handling.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.inverse-of
+  area: Associations
+  feature: inverse_of
+  status: missing
+  source:
+  - src/active_record/relations/has_many.cr
+  gap: 'has_many accepts inverse_of: but never uses it; loaded children do not get the owner set.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.dependent-destroy
+  area: Associations
+  feature: 'dependent: :destroy'
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  - spec/patterns/active_record/relations/has_one_enhanced_spec.cr
+  - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
+  source:
+  - src/active_record/dependents.cr
+  - src/active_record/relations/has_many.cr
+  - src/active_record/relations/has_one.cr
+  - src/active_record/relations/many_to_many.cr
+- id: associations.dependent-delete-delete-all
+  area: Associations
+  feature: 'dependent: :delete / :delete_all'
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  - spec/patterns/active_record/relations/has_one_enhanced_spec.cr
+  source:
+  - src/active_record/dependents.cr
+  - src/active_record/relations/has_many.cr
+  - src/active_record/relations/has_one.cr
+  - src/active_record/relations/many_to_many.cr
+- id: associations.dependent-nullify
+  area: Associations
+  feature: 'dependent: :nullify'
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  - spec/patterns/active_record/relations/has_one_enhanced_spec.cr
+  source:
+  - src/active_record/dependents.cr
+  - src/active_record/relations/has_many.cr
+  - src/active_record/relations/has_one.cr
+- id: associations.dependent-restrict-restrict-with-exception-restrict-with-err
+  area: Associations
+  feature: 'dependent: :restrict / :restrict_with_exception / :restrict_with_error'
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  source:
+  - src/active_record/dependents.cr
+  - src/active_record/relations/has_many.cr
+  gap: 'Only has_many dependent: :restrict_with_error, and it raises RelationError; no has_one restrict, no variant that adds to errors and returns false.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.autosave
+  area: Associations
+  feature: autosave
+  status: missing
+  source:
+  - src/active_record/relations/many_to_many.cr
+  - src/active_record/relations/many_collection.cr
+  gap: 'many_to_many accepts autosave: but the flag is stored and never read; no autosave on belongs_to/has_one/has_many.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.counter-cache
+  area: Associations
+  feature: counter_cache
+  status: missing
+  gap: No counter_cache option; <assoc>_count runs a COUNT query.
+  phase: Phase 6 (persistence and associations)
+- id: associations.touch-option-on-belongs-to
+  area: Associations
+  feature: touch option on belongs_to
+  status: missing
+  source:
+  - src/active_record/persistence.cr
+  gap: 'Record#touch exists but belongs_to has no touch: option.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.optional-true-on-belongs-to
+  area: Associations
+  feature: 'optional: true on belongs_to'
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/belongs_to_spec.cr
+  - spec/patterns/active_record/relations/belongs_to_enhanced_spec.cr
+  source:
+  - src/active_record/relations/belongs_to.cr
+- id: associations.eager-loading-includes-preload-eager-load-api
+  area: Associations
+  feature: eager loading — includes/preload/eager_load API
+  status: partial
+  evidence:
+  - spec/patterns/active_record/preload_spec.cr
+  - spec/patterns/active_record/relations/has_many_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+  gap: 'Only preload(*Symbol) with separate queries; no includes/eager_load (JOIN loading) and no nested preload (posts: :comments).'
+  phase: Phase 6 (persistence and associations)
+- id: associations.n-1-prevention-strict-loading
+  area: Associations
+  feature: N+1 prevention / strict_loading
+  status: missing
+  gap: No strict_loading (record, relation or association level).
+  phase: Phase 6 (persistence and associations)
+- id: associations.nested-attributes-accepts-nested-attributes-for
+  area: Associations
+  feature: nested attributes (accepts_nested_attributes_for)
+  status: missing
+  gap: No accepts_nested_attributes_for.
+  phase: Phase 6 (persistence and associations)
+- id: associations.delegated-types
+  area: Associations
+  feature: delegated types
+  status: missing
+  gap: No delegated_type.
+  phase: Phase 6 (persistence and associations)
+- id: associations.association-extensions-association-level-scopes
+  area: Associations
+  feature: association extensions / association-level scopes
+  status: missing
+  source:
+  - src/active_record/relations/has_many.cr
+  gap: 'has_many scope: is a compile error; no association scopes or extension blocks.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.collection-singular-ids-accessor-post-ids-user-ids
+  area: Associations
+  feature: collection singular IDs accessor (post_ids / user_ids=)
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/has_many_spec.cr
+  - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
+  source:
+  - src/active_record/relations/collection.cr
+  - src/active_record/relations/many_collection.cr
+  - src/active_record/relations/many_to_many.cr
+- id: associations.association-source-option-for-has-many-through
+  area: Associations
+  feature: association :source option for has_many :through
+  status: missing
+  gap: 'No source: option (only foreign_key:/association_foreign_key: on many_to_many).'
+  phase: Phase 6 (persistence and associations)
+- id: associations.associationcollection-build-create-create
+  area: Associations
+  feature: AssociationCollection build / create / create!
+  status: partial
+  evidence:
+  - spec/patterns/active_record/collection_spec.cr
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  source:
+  - src/active_record/relations/collection.cr
+  - src/active_record/relations/many_collection.cr
+  gap: build and create exist; create always raises, there is no non-raising create vs create! pair.
+  phase: Phase 6 (persistence and associations)
+- id: associations.associationcollection-destroy-all-delete-all
+  area: Associations
+  feature: AssociationCollection destroy_all / delete_all
+  status: partial
+  evidence:
+  - spec/patterns/active_record/collection_spec.cr
+  - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
+  source:
+  - src/active_record/relations/collection.cr
+  - src/active_record/relations/many_collection.cr
+  gap: delete_all and clear (per dependent:) exist; no destroy_all on the has_many collection (only ManyCollection#clear_with_destroy).
+  phase: Phase 6 (persistence and associations)
+- id: associations.association-caching-loaded-reset
+  area: Associations
+  feature: association caching / loaded? / reset
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/belongs_to_enhanced_spec.cr
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  - spec/patterns/active_record/relations/has_one_enhanced_spec.cr
+  source:
+  - src/active_record/relations/belongs_to.cr
+  - src/active_record/relations/has_many.cr
+  - src/active_record/relations/has_one.cr
+  - src/active_record/relations/many_to_many.cr
+- id: associations.relationship-annotation-association-reflection
+  area: Associations
+  feature: Relationship annotation / association reflection
+  status: partial
+  evidence:
+  - spec/patterns/active_record/preload_spec.cr
+  source:
+  - src/active_record/association_registry.cr
+  - src/active_record/typed_columns.cr
+  - src/active_record/model.cr
+  gap: 'Compile-time AssociationRegistry plus Model.cql_association_names only; no runtime reflection objects (reflect_on_association: class, foreign key, macro,
+    options).'
+  phase: Phase 6 (persistence and associations)
+- id: associations.belongs-to-validates-the-referenced-record-not-only-foreign-
+  area: Associations
+  feature: belongs_to validates the referenced record, not only foreign-key presence
+  status: missing
+  source:
+  - src/active_record/relations/belongs_to.cr
+  gap: 'optional: false only raises when the reader is called; save does not validate that the referenced record exists.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.singular-association-builders-build-assoc-create-assoc-creat
+  area: Associations
+  feature: singular association builders build_<assoc> / create_<assoc> / create_<assoc>!
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/belongs_to_spec.cr
+  - spec/patterns/active_record/relations/has_one_spec.cr
+  source:
+  - src/active_record/relations/belongs_to.cr
+  - src/active_record/relations/has_one.cr
+- id: associations.stale-target-detection-when-a-belongs-to-has-one-foreign-key
+  area: Associations
+  feature: stale-target detection when a belongs_to/has_one foreign key changes
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/belongs_to_enhanced_spec.cr
+  source:
+  - src/active_record/relations/belongs_to.cr
+  gap: belongs_to reloads when the foreign key changes; has_one cache has no stale check.
+  phase: Phase 6 (persistence and associations)
+- id: associations.has-one-has-many-writer-persists-and-replaces-on-assignment
+  area: Associations
+  feature: has_one / has_many writer persists and replaces on assignment
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/has_one_enhanced_spec.cr
+  - spec/patterns/active_record/relations/has_many_spec.cr
+  source:
+  - src/active_record/relations/has_one.cr
+  - src/active_record/relations/collection.cr
+  gap: has_one= persists and detaches the old record; has_many has no <assoc>= writer taking records (only collection.ids=).
+  phase: Phase 6 (persistence and associations)
+- id: associations.association-collection-as-a-chainable-relation-order-limit-p
+  area: Associations
+  feature: association collection as a chainable relation (order/limit/pluck/sum/distinct/select/find_each)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/collection_spec.cr
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  source:
+  - src/active_record/relations/collection.cr
+  gap: where/limit/offset/order return a raw CQL::Query, not QueryBuilder(T); no pluck/sum/distinct/select/find_each/scopes on the collection.
+  phase: Phase 6 (persistence and associations)
+- id: associations.collection-ordinal-finders-and-multi-id-find-first-n-last-n-
+  area: Associations
+  feature: collection ordinal finders and multi-id find (first(n), last(n), take, second..fifth, find(*ids))
+  status: partial
+  evidence:
+  - spec/patterns/active_record/collection_spec.cr
+  source:
+  - src/active_record/relations/collection.cr
+  gap: Only first/first?/last/last?/[]; no first(n)/last(n)/take/second..fifth and no find(*ids) (find takes attributes).
+  phase: Phase 6 (persistence and associations)
+- id: associations.collection-find-or-create-by-find-or-initialize-by-create-or
+  area: Associations
+  feature: collection find_or_create_by / find_or_initialize_by / create_or_find_by
+  status: missing
+  source:
+  - src/active_record/insertable.cr
+  gap: find_or_create_by exists only on the model class, not scoped to an association collection.
+  phase: Phase 6 (persistence and associations)
+- id: associations.has-many-through-collection-writers-build-create-delete-clea
+  area: Associations
+  feature: has_many :through collection writers (<<, build, create, delete, clear, <assoc>_ids=)
+  status: done
+  evidence:
+  - spec/patterns/active_record/many_collection_spec.cr
+  - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
+  source:
+  - src/active_record/relations/many_collection.cr
+  - src/active_record/relations/many_to_many.cr
+- id: associations.nested-has-many-through-through-another-through-association
+  area: Associations
+  feature: nested has_many :through (through another through association)
+  status: missing
+  gap: many_to_many cannot go through another through association.
+  phase: Phase 6 (persistence and associations)
+- id: associations.has-many-through-source-type-polymorphic-source
+  area: Associations
+  feature: has_many :through source_type (polymorphic source)
+  status: missing
+  gap: No source_type (no polymorphic support).
+  phase: Phase 6 (persistence and associations)
+- id: associations.has-many-through-disable-joins
+  area: Associations
+  feature: has_many :through disable_joins
+  status: missing
+  gap: No disable_joins option.
+  phase: Phase 6 (persistence and associations)
+- id: associations.association-callbacks-before-add-after-add-before-remove-aft
+  area: Associations
+  feature: association callbacks (before_add / after_add / before_remove / after_remove)
+  status: missing
+  gap: No before_add/after_add/before_remove/after_remove.
+  phase: Phase 6 (persistence and associations)
+- id: associations.validate-option-and-validation-of-new-associated-records-on-
+  area: Associations
+  feature: 'validate: option and validation of new associated records on owner save'
+  status: missing
+  source:
+  - src/active_record/relations/many_to_many.cr
+  - src/active_record/relations/many_collection.cr
+  gap: 'many_to_many accepts validate: but never reads it; saving an owner does not validate or save new associated records.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.mark-for-destruction-marked-for-destruction
+  area: Associations
+  feature: mark_for_destruction / marked_for_destruction?
+  status: missing
+  gap: No mark_for_destruction / marked_for_destruction?.
+  phase: Phase 6 (persistence and associations)
+- id: associations.destroyed-by-association
+  area: Associations
+  feature: destroyed_by_association
+  status: missing
+  gap: No destroyed_by_association.
+  phase: Phase 6 (persistence and associations)
+- id: associations.index-errors-option-for-association-errors
+  area: Associations
+  feature: index_errors option for association errors
+  status: missing
+  gap: No index_errors (no association errors on the owner).
+  phase: Phase 6 (persistence and associations)
+- id: associations.belongs-to-dependent-destroy-delete-destroy-async
+  area: Associations
+  feature: belongs_to dependent (:destroy / :delete / :destroy_async)
+  status: missing
+  source:
+  - src/active_record/relations/belongs_to.cr
+  gap: 'belongs_to has no dependent: option (only manual delete_<assoc>).'
+  phase: Phase 6 (persistence and associations)
+- id: associations.dependent-honors-the-association-scope-and-has-many-through-
+  area: Associations
+  feature: dependent honors the association scope and has_many :through join rows
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
+  - spec/patterns/active_record/relations/destroy_transaction_spec.cr
+  source:
+  - src/active_record/relations/many_to_many.cr
+  - src/active_record/relations/many_collection.cr
+  - src/active_record/dependents.cr
+  gap: many_to_many join rows are removed on owner delete; association scopes do not exist, so nothing to honor.
+  phase: Phase 6 (persistence and associations)
+- id: associations.association-option-validation-unknown-keys-and-dependent-val
+  area: Associations
+  feature: 'association option validation (unknown keys and dependent: values raise)'
+  status: done
+  evidence:
+  - spec/patterns/active_record/compile_time_safety_spec.cr
+  source:
+  - src/active_record/relations/has_many.cr
+  - src/active_record/relations/has_one.cr
+  - src/active_record/relations/many_to_many.cr
+  - src/active_record/relations/belongs_to.cr
+- id: associations.automatic-inverse-detection-without-inverse-of
+  area: Associations
+  feature: automatic inverse detection (without inverse_of)
+  status: missing
+  gap: No inverse detection; children loaded through an association do not share the owner instance.
+  phase: Phase 6 (persistence and associations)
+- id: associations.composite-foreign-keys-on-associations-query-constraints
+  area: Associations
+  feature: composite foreign keys on associations (query_constraints)
+  status: missing
+  gap: Associations take one foreign key column; no query_constraints/composite keys.
+  phase: Phase 6 (persistence and associations)
+- id: associations.belongs-to-default-option
+  area: Associations
+  feature: 'belongs_to default: option'
+  status: missing
+  gap: 'No default: option on belongs_to.'
+  phase: Phase 6 (persistence and associations)
+- id: associations.belongs-to-association-changed-association-previously-change
+  area: Associations
+  feature: belongs_to association_changed? / association_previously_changed?
+  status: missing
+  gap: No <assoc>_changed? / <assoc>_previously_changed? (only attribute dirty tracking of the key).
+  phase: Phase 6 (persistence and associations)
+- id: associations.association-name-proxy-object-and-association-cached
+  area: Associations
+  feature: association(:name) proxy object and association_cached?
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/belongs_to_enhanced_spec.cr
+  - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  source:
+  - src/active_record/relations/belongs_to.cr
+  - src/active_record/relations/has_many.cr
+  - src/active_record/relations/has_one.cr
+  gap: Per-association <assoc>_loaded? exists; no association(:name) proxy object or association_cached?(name).
+  phase: Phase 6 (persistence and associations)
+- id: associations.manual-preloader-on-already-loaded-records
+  area: Associations
+  feature: manual Preloader on already-loaded records
+  status: partial
+  evidence:
+  - spec/patterns/active_record/preload_spec.cr
+  source:
+  - src/active_record/relations/has_many.cr
+  - src/active_record/relations/belongs_to.cr
+  - src/active_record/relations/has_one.cr
+  - src/active_record/relations/many_to_many.cr
+  gap: Only the internal generated Model._preload_<assoc>(records); no public Preloader API taking association names.
+  phase: Phase 6 (persistence and associations)
+- id: associations.where-association-record-association-aware-predicates
+  area: Associations
+  feature: 'where(association: record) association-aware predicates'
+  status: missing
+  source:
+  - src/active_record/query_builder.cr
+  gap: 'where takes columns only; no where(author: record) (joins(:assoc) with a typed block is the closest).'
+  phase: Phase 6 (persistence and associations)
+- id: associations.dynamic-association-resolution-by-string-class-name-constant
+  area: Associations
+  feature: dynamic association resolution by string (class_name constantize, AssociationTypeMismatch runtime checks)
+  status: na
+  gap: Association targets are compile-time types; a wrong class is a compile error, so no class_name strings or AssociationTypeMismatch.
+- id: core.save-save-create-update-path
+  area: Core persistence & attributes
+  feature: save / save! (create + update path)
+  status: done
+  evidence:
+  - spec/patterns/active_record/persistence_spec.cr
+  - spec/patterns/active_record/save_validation_spec.cr
+  - spec/patterns/active_record/save_transaction_spec.cr
+  source:
+  - src/active_record/persistence.cr
+- id: core.create-create-class-level-convenience
+  area: Core persistence & attributes
+  feature: create / create! (class-level convenience)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/create_bang_spec.cr
+  - spec/operations/active_record/insertable_spec.cr
+  source:
+  - src/active_record/insertable.cr
+  gap: Class-level create!(**fields) is a raw INSERT (no validations, callbacks or timestamps); no non-raising create; no block form.
+  phase: Phase 6 (persistence and associations)
+- id: core.update-update-instance-level-sets-attributes-then-saves
+  area: Core persistence & attributes
+  feature: update / update! (instance-level, sets attributes then saves)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/dirty_tracking_spec.cr
+  - spec/patterns/active_record/update_missing_row_spec.cr
+  source:
+  - src/active_record/updateable.cr
+  gap: Instance update!(**attrs) assigns and writes directly without validations or callbacks; no non-raising update.
+  phase: Phase 6 (persistence and associations)
+- id: core.destroy-destroy-with-callbacks
+  area: Core persistence & attributes
+  feature: destroy / destroy! (with callbacks)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/deleteable_spec.cr
+  - spec/patterns/active_record/callbacks_spec.cr
+  source:
+  - src/active_record/deleteable.cr
+  - src/active_record/callbacks.cr
+  - src/active_record/dependents.cr
+  gap: delete! runs before/after_destroy callbacks and dependents but only returns Bool; no raising destroy! (RecordNotDestroyed) variant.
+  phase: Phase 6 (persistence and associations)
+- id: core.new-record-persisted-destroyed
+  area: Core persistence & attributes
+  feature: new_record? / persisted? / destroyed?
+  status: done
+  evidence:
+  - spec/patterns/active_record/persistence_spec.cr
+  - spec/patterns/active_record/deleteable_spec.cr
+  source:
+  - src/active_record/persistence.cr
+  - src/active_record/deleteable.cr
+- id: core.find-or-create-by-find-or-initialize-by
+  area: Core persistence & attributes
+  feature: find_or_create_by / find_or_initialize_by
+  status: partial
+  evidence:
+  - spec/patterns/active_record/insertable_spec.cr
+  - spec/operations/active_record/insertable_spec.cr
+  source:
+  - src/active_record/insertable.cr
+  gap: find_or_create_by exists (creates with raw create!, no block); find_or_initialize_by is missing.
+  phase: Phase 6 (persistence and associations)
+- id: core.touch-instance-level-updates-updated-at-optional-fields
+  area: Core persistence & attributes
+  feature: touch (instance-level, updates updated_at + optional fields)
+  status: done
+  evidence:
+  - spec/patterns/active_record/persistence_spec.cr
+  - spec/patterns/active_record/touch_spec.cr
+  - spec/patterns/active_record/timestamp_manager_spec.cr
+  source:
+  - src/active_record/persistence.cr
+- id: core.touch-all-class-level-bulk-timestamp-update
+  area: Core persistence & attributes
+  feature: touch_all (class-level bulk timestamp update)
+  status: done
+  evidence:
+  - spec/patterns/active_record/persistence_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/active_record/persistence.cr
+- id: core.import-bulk-insert-with-batch-size-update-on-duplicate-ignor
+  area: Core persistence & attributes
+  feature: import (bulk INSERT with batch_size, update_on_duplicate, ignore_on_duplicate)
+  status: done
+  evidence:
+  - spec/patterns/active_record/insert_all_spec.cr
+  - spec/patterns/active_record/upsert_all_spec.cr
+  source:
+  - src/active_record/insertable.cr
+  - src/active_record/bulk_insert.cr
+- id: core.insert-all-insert-all-ar8-bulk-insert-without-callbacks
+  area: Core persistence & attributes
+  feature: insert_all / insert_all! (AR8 bulk insert without callbacks)
+  status: done
+  evidence:
+  - spec/patterns/active_record/insert_all_spec.cr
+  source:
+  - src/active_record/insertable.cr
+  - src/active_record/bulk_insert.cr
+- id: core.upsert-all-upsert-all-ar8-bulk-upsert
+  area: Core persistence & attributes
+  feature: upsert_all / upsert_all! (AR8 bulk upsert)
+  status: done
+  evidence:
+  - spec/patterns/active_record/upsert_all_spec.cr
+  source:
+  - src/active_record/insertable.cr
+  - src/active_record/bulk_insert.cr
+- id: core.update-all-bulk-update-via-query-builder
+  area: Core persistence & attributes
+  feature: update_all (bulk UPDATE via query builder)
+  status: partial
+  evidence:
+  - spec/operations/active_record/updateable_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/active_record/updateable.cr
+  gap: Only class-level update_all(attrs) (whole table) and update_by(where_hash, attrs); QueryBuilder has no update_all, so where(...).update_all is not possible.
+  phase: Phase 6 (persistence and associations)
+- id: core.delete-all-bulk-delete-skips-callbacks
+  area: Core persistence & attributes
+  feature: delete_all (bulk DELETE, skips callbacks)
+  status: done
+  evidence:
+  - spec/patterns/active_record/deleteable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/deleteable.cr
+  - src/active_record/queryable.cr
+  - src/active_record/query_builder.cr
+- id: core.destroy-by-delete-by-conditional-bulk-destroy-delete
+  area: Core persistence & attributes
+  feature: destroy_by / delete_by (conditional bulk destroy/delete)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/deleteable_spec.cr
+  - spec/operations/active_record/deleteable_spec.cr
+  source:
+  - src/active_record/deleteable.cr
+  gap: 'delete_by! exists; destroy_by (load and run callbacks per record) is missing (closest: where(...).delete_all).'
+  phase: Phase 6 (persistence and associations)
+- id: core.dirty-tracking-changed-changes-attribute-was-per-attribute-h
+  area: Core persistence & attributes
+  feature: Dirty tracking (changed?, changes, attribute_was, per-attribute helpers)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/dirty_tracking_spec.cr
+  source:
+  - src/active_record/dirty_tracking.cr
+  gap: Opt-in DirtyTracking gives changed?, changes, attribute_changed?(name), changed_columns; no attribute_was / <attr>_was / <attr>_changed? / <attr>_change helpers.
+  phase: Phase 6 (persistence and associations)
+- id: core.attribute-api-virtual-attributes-default-values-converters
+  area: Core persistence & attributes
+  feature: Attribute API (virtual attributes, default values, converters)
+  status: partial
+  evidence:
+  - spec/operations/active_record/insertable_spec.cr
+  - spec/patterns/active_record/uuid_primary_key_spec.cr
+  source:
+  - src/active_record/attributes.cr
+  - src/converters/uuid_converter.cr
+  - src/converters/jsonb_converter.cr
+  gap: 'No `attribute` macro: defaults are Crystal property defaults, virtual attributes are @[DB::Field(ignore: true)], converters are DB::Field converters; no custom
+    attribute type registry.'
+  phase: Phase 6 (persistence and associations)
+- id: core.enum-attributes-enum-attribute-macro
+  area: Core persistence & attributes
+  feature: Enum attributes (enum_attribute macro)
+  status: missing
+  gap: No enum attribute macro; attributes must be DB::Any values, so Crystal enum properties are not mapped (no scopes/predicates either).
+  phase: Phase 6 (persistence and associations)
+- id: core.normalization-normalizes-macro-before-validation-hook
+  area: Core persistence & attributes
+  feature: Normalization (normalizes macro, before_validation hook)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/callbacks_spec.cr
+  source:
+  - src/active_record/callbacks.cr
+  gap: before_validation callbacks exist; no `normalizes` macro (and no normalization applied to finder arguments).
+  phase: Phase 6 (persistence and associations)
+- id: core.serialization-serialized-column-json-yaml-serialized-columns
+  area: Core persistence & attributes
+  feature: Serialization / serialized_column (JSON/YAML serialized columns)
+  status: partial
+  source:
+  - src/converters/jsonb_converter.cr
+  - src/active_record/typed_columns.cr
+  gap: Only JSON::Any columns through CQL::JSONBConverter; no serialized-column macro with a typed coder or YAML; no model-level spec found.
+  phase: Phase 6 (persistence and associations)
+- id: core.store-accessors-store-accessor-for-json-column-sub-keys
+  area: Core persistence & attributes
+  feature: Store accessors (store_accessor for JSON column sub-keys)
+  status: missing
+  gap: No store_accessor for JSON sub-keys.
+  phase: Phase 6 (persistence and associations)
+- id: core.secure-tokens-has-secure-token
+  area: Core persistence & attributes
+  feature: Secure tokens (has_secure_token)
+  status: missing
+  gap: No has_secure_token.
+  phase: Phase 6 (persistence and associations)
+- id: core.token-for-generates-token-for-find-by-token-for-ar8-data-inv
+  area: Core persistence & attributes
+  feature: Token for (generates_token_for / find_by_token_for — AR8 data-invalidating tokens)
+  status: missing
+  gap: No generates_token_for / find_by_token_for.
+  phase: Phase 6 (persistence and associations)
+- id: core.signed-ids-signed-id-find-signed
+  area: Core persistence & attributes
+  feature: Signed IDs (signed_id / find_signed)
+  status: missing
+  gap: No signed_id / find_signed.
+  phase: Phase 6 (persistence and associations)
+- id: core.readonly-attributes-readonly-records-attr-readonly-readonly
+  area: Core persistence & attributes
+  feature: Readonly attributes / readonly records (attr_readonly, readonly?)
+  status: missing
+  gap: No attr_readonly, readonly!/readonly? or relation readonly.
+  phase: Phase 6 (persistence and associations)
+- id: core.counter-caches-counter-cache-on-belongs-to
+  area: Core persistence & attributes
+  feature: 'Counter caches (counter_cache: on belongs_to)'
+  status: missing
+  gap: belongs_to has no counter_cache option.
+  phase: Phase 6 (persistence and associations)
+- id: core.update-counters-class-level-atomic-counter-increment-decreme
+  area: Core persistence & attributes
+  feature: update_counters (class-level atomic counter increment/decrement)
+  status: missing
+  gap: No update_counters / increment_counter / decrement_counter (atomic col = col + n needs a hand-written CQL::Update).
+  phase: Phase 6 (persistence and associations)
+- id: core.update-attribute-update-columns-skip-validation-targeted-upd
+  area: Core persistence & attributes
+  feature: update_attribute / update_columns (skip-validation targeted update)
+  status: partial
+  evidence:
+  - spec/operations/active_record/updateable_spec.cr
+  source:
+  - src/active_record/updateable.cr
+  gap: Model.update!(id, **attrs) and instance update!(**attrs) write without validations/callbacks (update_columns-like, but instance form rewrites all columns unless
+    DirtyTracking); no update_attribute that runs callbacks.
+  phase: Phase 6 (persistence and associations)
+- id: core.increment-decrement-toggle-in-place-mutators-that-persist
+  area: Core persistence & attributes
+  feature: increment! / decrement! / toggle! (in-place mutators that persist)
+  status: missing
+  gap: No increment!/decrement!/toggle!.
+  phase: Phase 6 (persistence and associations)
+- id: core.class-level-find-find-by-primary-key
+  area: Core persistence & attributes
+  feature: Class-level find / find! by primary key
+  status: done
+  evidence:
+  - spec/patterns/active_record/find_statement_spec.cr
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/persistence_spec.cr
+  source:
+  - src/active_record/queryable.cr
+  - src/active_record/query_builder.cr
+- id: core.reload-persisted-record-from-the-database
+  area: Core persistence & attributes
+  feature: reload persisted record from the database
+  status: done
+  evidence:
+  - spec/patterns/active_record/persistence_spec.cr
+  - spec/patterns/active_record/dirty_tracking_spec.cr
+  source:
+  - src/active_record/persistence.cr
+- id: core.create-or-find-by-unique-constraint-race-safe-create
+  area: Core persistence & attributes
+  feature: create_or_find_by (unique-constraint race-safe create)
+  status: missing
+  gap: No create_or_find_by; no RecordNotUnique to rescue.
+  phase: Phase 6 (persistence and associations)
+- id: core.create-with-relation-defaults
+  area: Core persistence & attributes
+  feature: create_with relation defaults
+  status: missing
+  gap: No create_with on QueryBuilder.
+  phase: Phase 6 (persistence and associations)
+- id: core.non-bang-increment-decrement-toggle-in-memory-only
+  area: Core persistence & attributes
+  feature: Non-bang increment / decrement / toggle (in-memory only)
+  status: missing
+  gap: No increment/decrement/toggle helpers.
+  phase: Phase 6 (persistence and associations)
+- id: core.dirty-tracking-before-save-changes-to-save-will-save-change-
+  area: Core persistence & attributes
+  feature: Dirty tracking before save (changes_to_save / will_save_change_to_attribute?)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/dirty_tracking_spec.cr
+  source:
+  - src/active_record/dirty_tracking.cr
+  gap: changes / changed_columns / attribute_changed? cover pending changes; no changes_to_save, attribute_in_database or will_save_change_to_attribute? API.
+  phase: Phase 6 (persistence and associations)
+- id: core.single-table-inheritance-sti
+  area: Core persistence & attributes
+  feature: Single-table inheritance (STI)
+  status: missing
+  gap: No STI (no inheritance column / type-based instantiation).
+  phase: Phase 6 (persistence and associations)
+- id: core.attribute-before-type-cast
+  area: Core persistence & attributes
+  feature: attribute_before_type_cast
+  status: na
+  gap: Attributes are statically typed Crystal ivars; there is no raw pre-cast value to expose.
+- id: core.partial-updates-update-only-changed-columns-no-op-save-when-
+  area: Core persistence & attributes
+  feature: Partial updates (UPDATE only changed columns; no-op save when clean)
+  status: done
+  evidence:
+  - spec/patterns/active_record/dirty_tracking_spec.cr
+  source:
+  - src/active_record/dirty_tracking.cr
+- id: core.destroyed-record-guard-frozen-after-destroy-save-update-touc
+  area: Core persistence & attributes
+  feature: Destroyed-record guard (frozen after destroy; save/update/touch raise)
+  status: missing
+  source:
+  - src/active_record/deleteable.cr
+  gap: delete! sets destroyed? and clears the id, but save/update!/touch do not check destroyed (no frozen-record error).
+  phase: Phase 6 (persistence and associations)
+- id: core.record-equality-and-hashing-eql-hash-by-class-and-primary-ke
+  area: Core persistence & attributes
+  feature: Record equality and hashing (==, eql?, hash by class and primary key)
+  status: missing
+  gap: No ==/hash by class and primary key; Crystal defaults apply (reference identity for classes, all fields for structs).
+  phase: Phase 6 (persistence and associations)
+- id: core.dup-clone-semantics-for-records
+  area: Core persistence & attributes
+  feature: dup / clone semantics for records
+  status: missing
+  gap: No dup that yields a new unsaved record without id; Crystal's shallow dup keeps the id.
+  phase: Phase 6 (persistence and associations)
+- id: core.attribute-introspection-attributes-attribute-names-has-attri
+  area: Core persistence & attributes
+  feature: Attribute introspection (attributes, attribute_names, has_attribute?, attribute_present?, slice, values_at, [] / []=, column_names)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/attributes_spec.cr
+  - spec/patterns/active_record/definition_spec.cr
+  source:
+  - src/active_record/attributes.cr
+  - src/active_record/definition.cr
+  - src/active_record/typed_columns.cr
+  gap: attributes hash, table_columns and cql_column_names exist; no attribute_names, has_attribute?, attribute_present?, slice, values_at or [] / []=.
+  phase: Phase 6 (persistence and associations)
+- id: core.assign-attributes-attributes-mass-assignment-by-name
+  area: Core persistence & attributes
+  feature: assign_attributes / attributes= (mass assignment by name)
+  status: done
+  evidence:
+  - spec/patterns/active_record/attributes_spec.cr
+  - spec/patterns/active_record/definition_spec.cr
+  source:
+  - src/active_record/attributes.cr
+  - src/active_record/definition.cr
+- id: core.to-param-to-key-cache-key-cache-version-cache-key-with-versi
+  area: Core persistence & attributes
+  feature: to_param / to_key / cache_key / cache_version / cache_key_with_version
+  status: missing
+  gap: No to_param / to_key / cache_key / cache_version on models.
+  phase: Phase 6 (persistence and associations)
+- id: core.inspect-with-filter-attributes-redacted-readable-inspect
+  area: Core persistence & attributes
+  feature: inspect with filter_attributes (redacted, readable inspect)
+  status: missing
+  gap: No filter_attributes or custom inspect; default Crystal inspect prints every ivar.
+  phase: Phase 6 (persistence and associations)
+- id: core.update-column-singular
+  area: Core persistence & attributes
+  feature: update_column (singular)
+  status: partial
+  evidence:
+  - spec/operations/active_record/updateable_spec.cr
+  source:
+  - src/active_record/updateable.cr
+  gap: 'No update_column; equivalent is Model.update!(id, col: value), which skips validations/callbacks but does not update the in-memory record.'
+  phase: Phase 6 (persistence and associations)
+- id: core.touch-and-time-options-on-touch-increment-decrement-toggle-u
+  area: Core persistence & attributes
+  feature: 'touch: and time: options on touch, increment!, decrement!, toggle!, update_counters'
+  status: partial
+  evidence:
+  - spec/patterns/active_record/persistence_spec.cr
+  - spec/patterns/active_record/timestamp_manager_spec.cr
+  source:
+  - src/active_record/persistence.cr
+  gap: 'touch/touch_all take time:; increment!/decrement!/toggle!/update_counters do not exist, so no touch: option anywhere.'
+  phase: Phase 6 (persistence and associations)
+- id: core.saved-change-per-attribute-api-saved-change-to-attr-saved-ch
+  area: Core persistence & attributes
+  feature: Saved-change per-attribute API (saved_change_to_<attr>?, saved_change_to_attribute, attribute_previously_was, <attr>_previously_changed?)
+  status: missing
+  source:
+  - src/active_record/dirty_tracking.cr
+  gap: Changes are discarded on save (clear_changes!); no saved_changes, saved_change_to_<attr>?, attribute_previously_was.
+  phase: Phase 6 (persistence and associations)
+- id: core.dirty-control-restore-attr-clear-changes-information-changes
+  area: Core persistence & attributes
+  feature: Dirty control (restore_<attr>!, clear_changes_information, changes_applied, attribute_will_change!, in-place mutation detection)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/dirty_tracking_spec.cr
+  source:
+  - src/active_record/dirty_tracking.cr
+  gap: clear_changes! (= changes_applied) and value-comparison in-place detection (Bytes copied) exist; no restore_<attr>!, clear_changes_information semantics, or
+    attribute_will_change!.
+  phase: Phase 6 (persistence and associations)
+- id: core.insert-insert-single-row-ar8
+  area: Core persistence & attributes
+  feature: insert / insert! (single-row AR8)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/create_bang_spec.cr
+  source:
+  - src/active_record/insertable.cr
+  gap: 'Model.create!(**fields) is a single raw INSERT without callbacks returning the row; no conflict-skipping insert, unique_by or returning: options.'
+  phase: Phase 6 (persistence and associations)
+- id: core.class-level-destroy-id-ids-delete-id-ids-update-id-ids-attrs
+  area: Core persistence & attributes
+  feature: Class-level destroy(id/ids), delete(id/ids), update(id/ids, attrs)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/deleteable_spec.cr
+  - spec/operations/active_record/updateable_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/active_record/deleteable.cr
+  - src/active_record/updateable.cr
+  gap: delete!(id), delete_ids(ids), update!(id, attrs) exist but all skip callbacks/validations; no destroy(id/ids) with callbacks and no update for an array of
+    ids.
+  phase: Phase 6 (persistence and associations)
+- id: core.relation-new-build-create-create-inheriting-where-hash-attri
+  area: Core persistence & attributes
+  feature: Relation new / build / create / create! inheriting where-hash attributes
+  status: partial
+  evidence:
+  - spec/patterns/active_record/collection_spec.cr
+  source:
+  - src/active_record/relations/collection.cr
+  - src/active_record/relations/many_collection.cr
+  gap: Only association collections (has_many / many_to_many build/create) set the foreign key; QueryBuilder has no new/build/create inheriting where-hash values.
+  phase: Phase 6 (persistence and associations)
+- id: core.first-or-create-first-or-create-first-or-initialize
+  area: Core persistence & attributes
+  feature: first_or_create / first_or_create! / first_or_initialize
+  status: missing
+  gap: No first_or_create / first_or_create! / first_or_initialize on QueryBuilder.
+  phase: Phase 6 (persistence and associations)
+- id: core.new-build-with-initializer-block
+  area: Core persistence & attributes
+  feature: new / build with initializer block
+  status: missing
+  source:
+  - src/active_record/definition.cr
+  gap: build(**fields) and from_hash take no block (use Object#tap).
+  phase: Phase 6 (persistence and associations)
+- id: core.automatic-timestamps-created-at-updated-at-created-on-update
+  area: Core persistence & attributes
+  feature: Automatic timestamps (created_at/updated_at, created_on/updated_on, record_timestamps)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/timestamp_manager_spec.cr
+  - spec/patterns/active_record/persistence_spec.cr
+  source:
+  - src/active_record/timestamp_manager.cr
+  - src/active_record/persistence.cr
+  gap: created_at/updated_at are set on save and bulk inserts; no created_on/updated_on and no record_timestamps switch.
+  phase: Phase 6 (persistence and associations)
+- id: core.no-touching-suppress-blocks
+  area: Core persistence & attributes
+  feature: no_touching / suppress blocks
+  status: missing
+  gap: No no_touching or suppress blocks.
+  phase: Phase 6 (persistence and associations)
+- id: core.has-secure-password-activemodel-securepassword
+  area: Core persistence & attributes
+  feature: has_secure_password (ActiveModel::SecurePassword)
+  status: missing
+  gap: No has_secure_password (password digest / authenticate).
+  phase: Phase 6 (persistence and associations)
+- id: core.exception-taxonomy-recordinvalid-recordnotunique-recordnotfo
+  area: Core persistence & attributes
+  feature: Exception taxonomy (RecordInvalid, RecordNotUnique, RecordNotFound, StatementInvalid hierarchy)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/error_handling_spec.cr
+  - spec/core/error_hierarchy_spec.cr
+  source:
+  - src/exceptions.cr
+  gap: RecordInvalid, RecordNotSaved, RecordNotFound, OptimisticLockError under CQL::Error; no RecordNotUnique / StatementInvalid family (driver errors pass through),
+    no RecordNotDestroyed.
+  phase: Phase 6 (persistence and associations)
+- id: core.alias-attribute
+  area: Core persistence & attributes
+  feature: alias_attribute
+  status: missing
+  gap: No alias_attribute.
+  phase: Phase 6 (persistence and associations)
+- id: core.model-reflection-columns-hash-type-for-attribute-attribute-t
+  area: Core persistence & attributes
+  feature: Model reflection (columns_hash, type_for_attribute, attribute_types, primary_key, reset_column_information)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/definition_spec.cr
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/active_record/definition.cr
+  - src/active_record/typed_columns.cr
+  gap: 'table_columns, table_column, primary_key_column, cql_columns/cql_column_names exist; no columns_hash / type_for_attribute / attribute_types (reset_column_information
+    n/a: schema is compiled).'
+  phase: Phase 6 (persistence and associations)
+- id: core.serialization-options-serializable-hash-as-json-only-except-
+  area: Core persistence & attributes
+  feature: Serialization options (serializable_hash / as_json only:, except:, methods:)
+  status: missing
+  gap: Models have no serializable_hash/as_json with only:/except:/methods:; only the attributes hash (users add JSON::Serializable themselves).
+  phase: Phase 6 (persistence and associations)
+- id: core.delete-instance-level-skips-callbacks
+  area: Core persistence & attributes
+  feature: delete (instance-level, skips callbacks)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/deleteable_spec.cr
+  source:
+  - src/active_record/deleteable.cr
+  gap: Only class-level Model.delete!(id) skips callbacks; instance delete! always runs destroy callbacks and dependents.
+  phase: Phase 6 (persistence and associations)
+- id: core.human-readable-names-and-i18n-human-attribute-name-model-nam
+  area: Core persistence & attributes
+  feature: Human-readable names and i18n (human_attribute_name, model_name)
+  status: missing
+  gap: No human_attribute_name / model_name / i18n lookup.
+  phase: Phase 6 (persistence and associations)
+- id: core.dynamic-finders-find-by-attribute
+  area: Core persistence & attributes
+  feature: Dynamic finders (find_by_<attribute>)
+  status: na
+  gap: 'find_by_<attr> relies on Ruby method_missing; CQL uses compile-time-checked find_by(attr: value).'
+- id: core.define-attribute-methods-attribute-method-prefix-suffix-affi
+  area: Core persistence & attributes
+  feature: define_attribute_methods / attribute_method_prefix / suffix / affix, ignored_columns
+  status: na
+  gap: Ruby runtime metaprogramming; Crystal properties are declared statically and unmapped columns are already ignored (DB::Serializable::NonStrict).
+- id: infrastructure.encrypted-attributes-encrypts-macro
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Encrypted attributes (encrypts macro)
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Later
+- id: infrastructure.instrumentation-logging-crystal-log-module
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Instrumentation / logging (Crystal Log module)
+  status: done
+  evidence:
+  - spec/performance/telemetry_spec.cr
+  - spec/configure/logger_spec.cr
+  - spec/postgres/statement_log_spec.cr
+  source:
+  - src/telemetry.cr
+  - src/configured_log.cr
+  - src/performance.cr
+- id: infrastructure.n-1-detection-and-querystats-development-testing-aid
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: N+1 detection and QueryStats (development/testing aid)
+  status: done
+  evidence:
+  - spec/performance/n_plus_one_detector_spec.cr
+  - spec/performance/performance_metrics_spec.cr
+  - spec/performance/monitor_spec.cr
+  source:
+  - src/performance/n_plus_one_detector.cr
+  - src/performance/performance_metrics.cr
+  - src/performance/monitor.cr
+- id: infrastructure.composite-primary-keys
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Composite primary keys
+  status: missing
+  gap: Table#primary and models take one key column; only composite foreign keys/unique constraints exist
+  phase: Later
+- id: infrastructure.database-specific-types-postgresql-arrays-array-t
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Database-specific types: PostgreSQL arrays (Array(T))'
+  status: partial
+  evidence:
+  - spec/postgres/binary_spec.cr
+  - spec/postgres/wire_spec.cr
+  source:
+  - src/postgres/types/binary.cr
+  - src/postgres/types/param.cr
+  gap: native driver binds/reads arrays, but Table DSL and CQL::Any have no Array(T) column type
+  phase: Later
+- id: infrastructure.database-specific-types-json-jsonb
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Database-specific types: JSON/JSONB'
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  - spec/expression/json_and_geo_spec.cr
+  source:
+  - src/table.cr
+  - src/converters/jsonb_converter.cr
+  - src/expression/json_operators.cr
+  gap: json columns are declared and queried; the listed specs do not cover a jsonb column end to end
+  phase: Later
+- id: infrastructure.database-specific-types-uuid
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Database-specific types: UUID'
+  status: done
+  evidence:
+  - spec/integration/adapters/postgres_uuid_spec.cr
+  - spec/patterns/active_record/uuid_primary_key_spec.cr
+  source:
+  - src/primary_key.cr
+  - src/converters/uuid_converter.cr
+  - src/cql.cr
+- id: infrastructure.connection-level-retries-retry-attempts-retry-delay
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Connection-level retries (retry_attempts, retry_delay)
+  status: partial
+  evidence:
+  - spec/postgres/statement_retry_spec.cr
+  source:
+  - src/configure/connection_pooling_config.cr
+  - src/postgres/config.cr
+  gap: retry_attempts/retry_delay only reach crystal-db drivers; native PostgreSQL engine ignores them (COMPAT_IGNORED_KEYS) and retries once on a dead idle connection
+  phase: Later
+- id: infrastructure.fixtures-test-helpers-activerecord-fixtureset-equivalent
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Fixtures / test helpers (ActiveRecord::FixtureSet equivalent)
+  status: missing
+  gap: no fixture/factory loader in src/ (only a test-database how-to)
+  phase: Later
+- id: infrastructure.advisory-locks-postgresql-pg-advisory-lock-mysql-get-lock
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Advisory locks (PostgreSQL pg_advisory_lock / MySQL GET_LOCK)
+  status: partial
+  evidence:
+  - spec/integration/dialects/cockroach_dialect_spec.cr
+  - spec/postgres/migrator_lock_live_spec.cr
+  source:
+  - src/migration_lock.cr
+  - src/dialects/postgres_dialect.cr
+  gap: advisory lock is private to the Migrator (PostgreSQL only); no public with_advisory_lock API, no MySQL GET_LOCK
+  phase: Later
+- id: infrastructure.querylogs-with-context-tags-sql-comment-injection
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: QueryLogs with context tags (SQL comment injection)
+  status: partial
+  evidence:
+  - spec/performance/telemetry_spec.cr
+  source:
+  - src/telemetry.cr
+  gap: Telemetry.with_context tags events only; no SQL comment injection into statements
+  phase: Later
+- id: infrastructure.configurable-optimistic-locking-column-locking-column
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Configurable optimistic-locking column (locking_column)
+  status: done
+  evidence:
+  - spec/patterns/active_record/optimistic_locking_spec.cr
+  source:
+  - src/active_record/optimistic_locking.cr
+  - src/table.cr
+- id: infrastructure.query-constraints-composite-model-keys
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: query_constraints composite model keys
+  status: missing
+  gap: no query_constraints / composite model key
+  phase: Later
+- id: infrastructure.schema-cache-schema-introspection-api
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Schema cache / schema introspection API
+  status: partial
+  evidence:
+  - spec/core/schema_dump_spec.cr
+  source:
+  - src/schema_dump.cr
+  - src/schema_dump/inspector.cr
+  - src/schema_dump/postgres_inspector.cr
+  gap: SchemaDump inspectors read tables/columns/foreign keys; no schema cache, no index introspection, no public columns/table_exists? API
+  phase: Later
+- id: infrastructure.encryption-previous-schemes-for-key-scheme-migration
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Encryption: previous: schemes for key/scheme migration'
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Later
+- id: infrastructure.encryption-ignore-case-and-downcase-options
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Encryption: ignore_case: and downcase: options'
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Later
+- id: infrastructure.encryption-compress-option
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Encryption: compress: option'
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Later
+- id: infrastructure.encryption-support-unencrypted-data-and-per-attribute-plaint
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Encryption: support_unencrypted_data and per-attribute plaintext fallback'
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Later
+- id: infrastructure.encryption-transparent-same-name-column-and-non-string-attri
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Encryption: transparent same-name column and non-String attribute types'
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Later
+- id: infrastructure.encryption-context-and-record-helpers-encrypted-attribute-ci
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Encryption context and record helpers (encrypted_attribute?, ciphertext_for, encrypt, decrypt, without_encryption, protecting_encrypted_data)
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Later
+- id: infrastructure.encryption-pluggable-key-provider-encryptor-message-serializ
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Encryption: pluggable key_provider, encryptor, message_serializer, AES-GCM cipher'
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Later
+- id: infrastructure.encryption-filter-parameters-and-inspect-masking-of-encrypte
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Encryption: filter_parameters and inspect masking of encrypted attributes'
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module); telemetry only hides bound params unless capture_params
+  phase: Later
+- id: infrastructure.instrumentation-notifications-sql-transaction-instantiation-
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Instrumentation notifications (sql / transaction / instantiation / strict_loading_violation events with payload)
+  status: partial
+  evidence:
+  - spec/performance/telemetry_spec.cr
+  - spec/performance/telemetry_transactions_spec.cr
+  source:
+  - src/telemetry.cr
+  - src/telemetry/event_queue.cr
+  gap: QueryEvent and TransactionEvent subscriptions exist; no instantiation or strict_loading_violation events
+  phase: Later
+- id: infrastructure.verbose-query-logs-source-location-of-sql-and-log-tags-with-
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Verbose query logs (source location of SQL) and log tags with binds
+  status: partial
+  evidence:
+  - spec/performance/n_plus_one_backtrace_spec.cr
+  - spec/performance/telemetry_spec.cr
+  source:
+  - src/telemetry.cr
+  - src/performance/n_plus_one_detector.cr
+  gap: binds via capture_params and backtrace only for N+1 patterns; log_queries has no caller source location
+  phase: Later
+- id: infrastructure.optimistic-locking-on-destroy-touch-locking-enabled-and-stal
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Optimistic locking on destroy/touch, locking_enabled?, and stale-record refresh
+  status: partial
+  evidence:
+  - spec/patterns/active_record/optimistic_locking_spec.cr
+  source:
+  - src/active_record/optimistic_locking.cr
+  - src/active_record/persistence.cr
+  gap: stale delete raises OptimisticLockError; touch bypasses the version check, no locking_enabled?
+  phase: Later
+- id: infrastructure.pessimistic-lock-raises-on-unsaved-changes
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Pessimistic lock! raises on unsaved changes
+  status: missing
+  evidence:
+  - spec/expression/locking_and_distinct_spec.cr
+  source:
+  - src/query.cr
+  - src/expression/row_lock.cr
+  gap: only Query#lock (FOR UPDATE/SHARE) exists; no record lock!/with_lock, so no unsaved-changes guard
+  phase: Later
+- id: infrastructure.migrator-advisory-lock-concurrent-migrate-protection
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Migrator advisory lock (concurrent migrate protection)
+  status: partial
+  evidence:
+  - spec/postgres/migrator_lock_live_spec.cr
+  - spec/integration/dialects/cockroach_dialect_spec.cr
+  source:
+  - src/migration_lock.cr
+  - src/migrations.cr
+  - src/dialects/postgres_dialect.cr
+  gap: PostgreSQL only (pg_advisory_xact_lock + lock_timeout); MySQL, SQLite and CockroachDB migrators take no lock
+  phase: Later
+- id: infrastructure.database-specific-types-postgresql-hstore
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Database-specific types: PostgreSQL hstore'
+  status: missing
+  gap: no hstore column type or codec
+  phase: Later
+- id: infrastructure.database-specific-types-postgresql-ranges-network-inet-cidr-
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: 'Database-specific types: PostgreSQL ranges, network (inet/cidr/macaddr), interval, native enum, citext'
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  source:
+  - src/table.cr
+  - src/cql.cr
+  gap: only interval (Time::Span) is a column type; no range, inet/cidr/macaddr, native enum or citext types
+  phase: Later
+- id: infrastructure.test-assertions-for-queries-assert-queries-count-assert-no-q
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Test assertions for queries (assert_queries_count, assert_no_queries, assert_queries_match)
+  status: partial
+  evidence:
+  - spec/performance/telemetry_spec.cr
+  source:
+  - src/telemetry.cr
+  gap: queries can be counted with Telemetry.subscribe; no assert_queries_count/assert_no_queries spec helpers shipped
+  phase: Later
+- id: infrastructure.database-tasks-create-drop-purge-migrate-schema-load-databas
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Database tasks (create/drop/purge/migrate/schema load, DatabaseTasks)
+  status: partial
+  evidence:
+  - spec/core/schema_spec.cr
+  - spec/core/migration_spec.cr
+  source:
+  - src/schema.cr
+  - src/table.cr
+  - src/migrations.cr
+  gap: Schema#build, Table#create!/drop!/truncate! and Migrator only; no create/drop database, purge or task layer
+  phase: Later
+- id: infrastructure.integration-cache-keys-and-to-param-cache-key-cache-version-
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Integration cache keys and to_param (cache_key, cache_version, collection_cache_key)
+  status: missing
+  gap: no record cache_key/cache_version/to_param (cache keys exist only for query/fragment cache)
+  phase: Later
+- id: infrastructure.marshal-yaml-coders-and-ruby-only-serialization-internals-ma
+  area: Infrastructure (locking, encryption, instrumentation, …)
+  feature: Marshal/YAML coders and Ruby-only serialization internals (Marshal.dump of records, YAMLColumn, encode_with)
+  status: na
+  gap: Ruby Marshal/YAML coder internals have no Crystal counterpart
+- id: migrations.grant-migrator-compile-time-create-table-dsl
+  area: Migrations & schema
+  feature: Grant::Migrator — compile-time CREATE TABLE DSL
+  status: done
+  evidence:
+  - spec/core/table_spec.cr
+  - spec/core/schema_spec.cr
+  source:
+  - src/schema.cr
+  - src/table.cr
+  - src/expression/schema_operations.cr
+- id: migrations.micrate-integration-versioned-sql-migration-files-up-down
+  area: Migrations & schema
+  feature: Micrate integration — versioned SQL migration files (Up/Down)
+  status: partial
+  evidence:
+  - spec/core/migration_spec.cr
+  - spec/core/migrator_steps_spec.cr
+  source:
+  - src/migrations.cr
+  gap: versioned up/down migrations are Crystal classes (CQL::Migration(V)); no .sql Up/Down migration files
+  phase: Schema S1-S13
+- id: migrations.reversible-migrations
+  area: Migrations & schema
+  feature: Reversible migrations
+  status: partial
+  evidence:
+  - spec/core/migration_spec.cr
+  - spec/core/migrator_steps_spec.cr
+  source:
+  - src/migrations.cr
+  gap: explicit up/down only; no auto-reversing change, reversible or revert
+  phase: Schema S1-S13
+- id: migrations.migration-cli-amber-database-migrate-rollback-status-seed-cr
+  area: Migrations & schema
+  feature: Migration CLI (amber database migrate/rollback/status/seed/create/drop)
+  status: missing
+  source:
+  - src/migrations.cr
+  gap: CQL ships no CLI; only the Migrator API (the CLI lives in azu_cli)
+  phase: Schema S1-S13
+- id: migrations.schema-type-mapping-per-adapter
+  area: Migrations & schema
+  feature: Schema type mapping per adapter
+  status: done
+  evidence:
+  - spec/core/column_types_spec.cr
+  - spec/core/native_sql_types_spec.cr
+  - spec/integration/dialects/dialect_spec.cr
+  source:
+  - src/cql.cr
+  - src/dialects/dialect.cr
+- id: migrations.schema-dump-schema-rb-equivalent
+  area: Migrations & schema
+  feature: Schema dump / schema.rb equivalent
+  status: partial
+  evidence:
+  - spec/core/schema_dump_spec.cr
+  - spec/core/migrator_schema_file_spec.cr
+  source:
+  - src/schema_dump.cr
+  - src/schema_dump/inspector.cr
+  - src/migrations.cr
+  gap: dump writes tables, columns, single-column unique and foreign keys; non-unique/multi-column indexes and check constraints are not dumped
+  phase: Schema S1-S13
+- id: migrations.indexes-creation-in-migrations
+  area: Migrations & schema
+  feature: Indexes — creation in migrations
+  status: done
+  evidence:
+  - spec/core/table_spec.cr
+  - spec/core/alter_table_spec.cr
+  source:
+  - src/index.cr
+  - src/table.cr
+  - src/alter_table.cr
+- id: migrations.foreign-keys-ddl-support
+  area: Migrations & schema
+  feature: Foreign keys — DDL support
+  status: done
+  evidence:
+  - spec/core/table_spec.cr
+  - spec/core/alter_table_spec.cr
+  source:
+  - src/foreign_key.cr
+  - src/table.cr
+  - src/alter_table.cr
+- id: migrations.check-constraints
+  area: Migrations & schema
+  feature: Check constraints
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  source:
+  - src/constraint.cr
+  - src/table.cr
+  gap: check_constraint in CREATE TABLE only; no add/remove check constraint in Schema#alter
+  phase: Schema S1-S13
+- id: migrations.column-defaults-in-create-table
+  area: Migrations & schema
+  feature: Column defaults in CREATE TABLE
+  status: done
+  evidence:
+  - spec/core/column_types_spec.cr
+  - spec/integration/dialects/dialect_spec.cr
+  - spec/core/alter_table_spec.cr
+  source:
+  - src/table.cr
+  - src/column.cr
+  - src/dialects/dialect.cr
+- id: migrations.seeds
+  area: Migrations & schema
+  feature: Seeds
+  status: missing
+  gap: no seed loader or seed task in src/
+  phase: Schema S1-S13
+- id: migrations.migration-versioning-schema-migrations-table-tracking
+  area: Migrations & schema
+  feature: Migration versioning / schema_migrations table tracking
+  status: done
+  evidence:
+  - spec/core/migration_spec.cr
+  - spec/core/migration_duplicate_version_spec.cr
+  - spec/core/migration_namespace_spec.cr
+  source:
+  - src/migrations.cr
+  - src/migrator_config.cr
+- id: migrations.encryption-migration-helpers-data-migration-for-encrypted-co
+  area: Migrations & schema
+  feature: Encryption migration helpers (data migration for encrypted columns)
+  status: missing
+  gap: no encryption support in src/ (no encrypts macro or encryption module)
+  phase: Schema S1-S13
+- id: migrations.amber-cli-generate-migration-scaffold
+  area: Migrations & schema
+  feature: Amber CLI generate migration scaffold
+  status: missing
+  gap: no generator in CQL (azu_cli generates migrations)
+  phase: Schema S1-S13
+- id: migrations.alter-table-change-column-add-column-at-runtime-via-grant-ds
+  area: Migrations & schema
+  feature: alter_table / change_column / add_column at runtime via Grant DSL
+  status: done
+  evidence:
+  - spec/core/alter_table_spec.cr
+  - spec/core/schema_spec.cr
+  source:
+  - src/alter_table.cr
+  - src/schema.cr
+- id: migrations.rename-table-dsl
+  area: Migrations & schema
+  feature: rename_table DSL
+  status: done
+  evidence:
+  - spec/core/alter_table_spec.cr
+  source:
+  - src/alter_table.cr
+  - src/dialects/dialect.cr
+- id: migrations.rename-column-rename-index-dsl
+  area: Migrations & schema
+  feature: rename_column / rename_index DSL
+  status: partial
+  evidence:
+  - spec/core/alter_table_spec.cr
+  source:
+  - src/alter_table.cr
+  gap: rename_column exists; no rename_index
+  phase: Schema S1-S13
+- id: migrations.create-join-table-drop-join-table
+  area: Migrations & schema
+  feature: create_join_table / drop_join_table
+  status: missing
+  gap: no create_join_table/drop_join_table helper
+  phase: Schema S1-S13
+- id: migrations.references-belongs-to-columns-in-migrations-add-reference-re
+  area: Migrations & schema
+  feature: references / belongs_to columns in migrations (add_reference, remove_reference, polymorphic)
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  - spec/core/alter_table_spec.cr
+  source:
+  - src/table.cr
+  - src/alter_table.cr
+  gap: foreign_key only; no references/add_reference/remove_reference helper creating column+index, no polymorphic
+  phase: Schema S1-S13
+- id: migrations.add-timestamps-remove-timestamps-t-timestamps
+  area: Migrations & schema
+  feature: add_timestamps / remove_timestamps / t.timestamps
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  source:
+  - src/table.cr
+  gap: Table#timestamps only; no add_timestamps/remove_timestamps in Schema#alter
+  phase: Schema S1-S13
+- id: migrations.column-options-null-limit-precision-scale-comment-collation-
+  area: Migrations & schema
+  feature: 'Column options: null, limit, precision, scale, comment, collation, array'
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  - spec/core/alter_table_spec.cr
+  source:
+  - src/table.cr
+  - src/column.cr
+  gap: null, size, default, unique, index only; no precision, scale, comment, collation or array
+  phase: Schema S1-S13
+- id: migrations.table-and-column-comments
+  area: Migrations & schema
+  feature: Table and column comments
+  status: missing
+  gap: no comment option or COMMENT DDL
+  phase: Schema S1-S13
+- id: migrations.introspection-table-exists-column-exists-columns-tables-prim
+  area: Migrations & schema
+  feature: 'Introspection: table_exists?, column_exists?, columns, tables, primary_key, indexes, foreign_keys'
+  status: partial
+  evidence:
+  - spec/core/schema_dump_spec.cr
+  source:
+  - src/schema_dump/inspector.cr
+  - src/schema_dump/sqlite_inspector.cr
+  - src/dialects/dialect.cr
+  gap: only SchemaDump inspectors (tables, columns, primary key, foreign keys); no table_exists?/column_exists?/indexes public API
+  phase: Schema S1-S13
+- id: migrations.model-reset-column-information-schema-cache
+  area: Migrations & schema
+  feature: Model.reset_column_information / schema cache
+  status: na
+  gap: model columns are compile-time properties; there is no runtime column cache to reset
+- id: migrations.migration-class-up-down-change-with-versioned-class-8-0-comp
+  area: Migrations & schema
+  feature: 'Migration class: up/down/change with versioned class ([8.0] compat)'
+  status: partial
+  evidence:
+  - spec/core/migration_spec.cr
+  source:
+  - src/migrations.cr
+  gap: CQL::Migration(version) with up/down; no change method (Rails-version compat shim not applicable)
+  phase: Schema S1-S13
+- id: migrations.migrationcontext-operations-migrate-to-version-rollback-step
+  area: Migrations & schema
+  feature: 'MigrationContext operations: migrate to version, rollback(step), redo, up/down(version), forward, status'
+  status: partial
+  evidence:
+  - spec/core/migrator_steps_spec.cr
+  - spec/core/migration_spec.cr
+  source:
+  - src/migrations.cr
+  - src/migration_table.cr
+  gap: up/down(steps), up_to, down_to, rollback(steps), redo and printed status exist; no single-version up/down(version) or redo(steps)
+  phase: Schema S1-S13
+- id: migrations.ddl-transactions-and-disable-ddl-transaction
+  area: Migrations & schema
+  feature: DDL transactions and disable_ddl_transaction!
+  status: done
+  evidence:
+  - spec/core/migration_transaction_spec.cr
+  - spec/core/migrator_steps_spec.cr
+  - spec/postgres/migrator_lock_live_spec.cr
+  source:
+  - src/migrations.cr
+  - src/schema.cr
+- id: migrations.migration-output-and-helpers-say-say-with-time-announce-supp
+  area: Migrations & schema
+  feature: 'Migration output and helpers: say, say_with_time, announce, suppress_messages'
+  status: partial
+  evidence:
+  - spec/core/migration_spec.cr
+  source:
+  - src/migrations.cr
+  - src/migration_table.cr
+  gap: only print_applied/pending/rolled_back tables and Log lines; no say, say_with_time or suppress_messages
+  phase: Schema S1-S13
+- id: migrations.pending-migration-check-and-maintain-test-schema
+  area: Migrations & schema
+  feature: Pending-migration check and maintain_test_schema
+  status: partial
+  evidence:
+  - spec/core/migration_spec.cr
+  - spec/core/migration_namespace_spec.cr
+  source:
+  - src/migrations.cr
+  gap: pending_migrations and Migrator.ready? exist; nothing raises on pending migrations, no maintain_test_schema
+  phase: Schema S1-S13
+- id: migrations.ar-internal-metadata-environment-protection
+  area: Migrations & schema
+  feature: ar_internal_metadata environment protection
+  status: missing
+  gap: no stored environment and no protected-environment check before destructive operations
+  phase: Schema S1-S13
+- id: migrations.unique-constraints-and-exclusion-constraints
+  area: Migrations & schema
+  feature: Unique constraints and exclusion constraints
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  source:
+  - src/constraint.cr
+  - src/table.cr
+  gap: unique_constraint in CREATE TABLE only; no exclusion constraints, no add/remove in Schema#alter
+  phase: Schema S1-S13
+- id: migrations.composite-primary-keys-and-primary-key-options-in-table-crea
+  area: Migrations & schema
+  feature: Composite primary keys and primary key options in table creation
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/primary_key.cr
+  - src/table.cr
+  gap: 'primary takes name, type, auto_increment, sql_type; no composite primary key, no id: false'
+  phase: Schema S1-S13
+- id: migrations.views-create-view-drop-view-and-materialized-views
+  area: Migrations & schema
+  feature: Views (create_view/drop_view) and materialized views
+  status: missing
+  gap: no view or materialized view DDL
+  phase: Schema S1-S13
+- id: migrations.postgresql-enum-types-extensions-and-custom-column-types-cre
+  area: Migrations & schema
+  feature: PostgreSQL enum types, extensions, and custom column types (create_enum, enable_extension, hstore, citext, jsonb, inet, ltree, money)
+  status: partial
+  evidence:
+  - spec/core/table_spec.cr
+  - spec/core/native_sql_types_spec.cr
+  source:
+  - src/table.cr
+  - src/cql.cr
+  gap: jsonb/interval/uuid columns only; no create_enum, enable_extension, citext/hstore/inet/ltree/money (SQLType has only Text, Timestamptz)
+  phase: Schema S1-S13
+- id: migrations.generated-virtual-stored-columns
+  area: Migrations & schema
+  feature: Generated (virtual/stored) columns
+  status: missing
+  gap: no generated/virtual column option
+  phase: Schema S1-S13
+- id: migrations.execute-raw-ddl-inside-a-migration-and-schema-qualified-tabl
+  area: Migrations & schema
+  feature: execute (raw DDL inside a migration) and schema-qualified table names
+  status: partial
+  evidence:
+  - spec/core/schema_spec.cr
+  - spec/security/ddl_identifier_spec.cr
+  source:
+  - src/schema.cr
+  - src/identifier.cr
+  gap: schema.exec runs raw DDL; schema-qualified names accepted only for DROP INDEX, not for tables
+  phase: Schema S1-S13
+- id: migrations.multi-database-migrations-per-connection-migrations-paths-db
+  area: Migrations & schema
+  feature: Multi-database migrations (per-connection migrations_paths, db:migrate:primary, connection-specific tasks)
+  status: partial
+  evidence:
+  - spec/core/migration_namespace_spec.cr
+  source:
+  - src/migrator_config.cr
+  - src/migrations.cr
+  gap: per-Schema migrator with migration_namespace/migration_table_name ledgers; no per-database task layer or migrations_paths
+  phase: Schema S1-S13
+- id: migrations.database-tasks-create-drop-database-purge-structure-dump-str
+  area: Migrations & schema
+  feature: 'Database tasks: create/drop database, purge, structure dump (structure.sql), setup/reset/prepare, truncate_all'
+  status: partial
+  evidence:
+  - spec/integration/dialects/postgres_dialect_spec.cr
+  - spec/integration/dialects/sqlite_dialect_spec.cr
+  source:
+  - src/dialects/dialect.cr
+  - src/dialects/postgres_dialect.cr
+  - src/table.cr
+  gap: Dialect#structure_dump and Table#truncate! only (structure_dump has no caller in src/); no create/drop database, purge, setup/reset/prepare, truncate_all
+  phase: Schema S1-S13
+- id: migrations.schema-format-configuration-ruby-vs-sql-and-db-schema-load-f
+  area: Migrations & schema
+  feature: Schema format configuration (:ruby vs :sql) and db:schema:load for fresh environments
+  status: partial
+  evidence:
+  - spec/core/migrator_schema_file_spec.cr
+  - spec/core/schema_spec.cr
+  source:
+  - src/migrator_config.cr
+  - src/schema.cr
+  - src/schema_dump.cr
+  gap: Crystal schema file plus Schema#build only; no :sql format option or structure load
+  phase: Schema S1-S13
+- id: migrations.concurrency-safety-migration-advisory-locks
+  area: Migrations & schema
+  feature: 'Concurrency safety: migration advisory locks'
+  status: partial
+  evidence:
+  - spec/postgres/migrator_lock_live_spec.cr
+  - spec/integration/dialects/cockroach_dialect_spec.cr
+  source:
+  - src/migration_lock.cr
+  - src/migrations.cr
+  gap: PostgreSQL only; MySQL GET_LOCK not used, other dialects run unlocked
+  phase: Schema S1-S13
+- id: migrations.migration-file-generator-naming-conventions-addxtoy-createxs
+  area: Migrations & schema
+  feature: Migration file generator naming conventions (AddXToY, CreateXs parse, timestamped versions)
+  status: missing
+  gap: no migration generator in CQL (azu_cli owns it)
+  phase: Schema S1-S13
+- id: migrations.metaprogrammed-migration-lookup-migration-method-missing-for
+  area: Migrations & schema
+  feature: 'Metaprogrammed migration lookup: Migration.method_missing forwarding to connection, and ActiveRecord::Migration.[] compatibility shims'
+  status: na
+  gap: Ruby method_missing forwarding/Migration[] shims; CQL migrations call schema explicitly
+- id: multiple.connects-to-database-shards-dsl-on-models
+  area: Multiple databases & sharding
+  feature: 'connects_to (database: / shards: DSL on models)'
+  status: missing
+  gap: No connects_to; db_context ties a model to exactly one Schema.
+  phase: Phase 9 (sharding)
+- id: multiple.connected-to-role-shard-database-block-switching
+  area: Multiple databases & sharding
+  feature: connected_to (role/shard/database block switching)
+  status: partial
+  evidence:
+  - spec/core/explicit_binding_spec.cr
+  source:
+  - src/binding.cr
+  - src/active_record/bound_model.cr
+  gap: Per-call switching by explicit handle (Model.on(binding), Schema#bind) only; no block-scoped switch and no role/shard names.
+  phase: Phase 9 (sharding)
+- id: multiple.reading-writing-roles-role-reading-role-writing
+  area: Multiple databases & sharding
+  feature: 'Reading/writing roles (role: :reading, role: :writing)'
+  status: missing
+  gap: No reading/writing roles.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.while-preventing-writes-prevent-writes-flag
+  area: Multiple databases & sharding
+  feature: while_preventing_writes / prevent_writes flag
+  status: partial
+  evidence:
+  - spec/core/transaction_options_spec.cr
+  - spec/core/explicit_binding_spec.cr
+  source:
+  - src/schema.cr
+  - src/binding.cr
+  gap: 'Only transaction(read_only: true) (database-enforced, not SQLite) and executor-only bindings that reject writes; no while_preventing_writes block or ReadOnlyError.'
+  phase: Phase 7 (roles and replicas)
+- id: multiple.per-model-connections-connection-macro-database-name
+  area: Multiple databases & sharding
+  feature: per-model connections (connection macro / database_name)
+  status: done
+  evidence:
+  - spec/core/explicit_binding_spec.cr
+  - spec/patterns/active_record/transactional_spec.cr
+  - spec/patterns/active_record/scopes_spec.cr
+  source:
+  - src/active_record/definition.cr
+  - src/schema.cr
+- id: multiple.connectionregistry-central-registry
+  area: Multiple databases & sharding
+  feature: ConnectionRegistry (central registry)
+  status: missing
+  gap: No central registry; each Schema constant owns its ConnectionSource.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.connection-pooling-pool-size-checkout-timeout-etc
+  area: Multiple databases & sharding
+  feature: Connection pooling (pool_size, checkout_timeout, etc.)
+  status: done
+  evidence:
+  - spec/postgres/pool_spec.cr
+  - spec/configure/configure_spec.cr
+  - spec/postgres/checkout_budget_spec.cr
+  source:
+  - src/postgres/pool.cr
+  - src/configure/connection_pooling_config.cr
+  - src/checkout_budget.cr
+- id: multiple.connection-health-monitoring
+  area: Multiple databases & sharding
+  feature: Connection health monitoring
+  status: partial
+  evidence:
+  - spec/postgres/pool_spec.cr
+  - spec/postgres/circuit_breaker_spec.cr
+  source:
+  - src/postgres/pool.cr
+  - src/postgres/circuit_breaker.cr
+  gap: Checkout-time ping and connect circuit breaker in the native PostgreSQL pool only; no background monitor or health status API.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.read-replica-load-balancing-multiple-replicas-strategies
+  area: Multiple databases & sharding
+  feature: Read replica load balancing (multiple replicas, strategies)
+  status: missing
+  gap: No replicas or balancing strategies.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.replica-lag-tracking-stick-to-primary-wait-period
+  area: Multiple databases & sharding
+  feature: Replica lag tracking (stick_to_primary, wait period)
+  status: missing
+  gap: No replicas, so no lag tracking or stick-to-primary.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.connection-failover-unhealthy-primary-replica-fallback
+  area: Multiple databases & sharding
+  feature: Connection failover (unhealthy primary/replica fallback)
+  status: missing
+  gap: Single host per source (target_session_attrs is refused); the pool only reconnects to the same address.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.horizontal-sharding-hash-based-shards-by-col-strategy-hash
+  area: Multiple databases & sharding
+  feature: 'Horizontal sharding — hash-based (shards_by :col, strategy: :hash)'
+  status: missing
+  gap: No shards_by or hash strategy.
+  phase: Phase 9 (sharding)
+- id: multiple.horizontal-sharding-range-based-strategy-range-time-range
+  area: Multiple databases & sharding
+  feature: 'Horizontal sharding — range-based (strategy: :range / :time_range)'
+  status: missing
+  gap: No range/time-range sharding.
+  phase: Phase 9 (sharding)
+- id: multiple.horizontal-sharding-geo-region-based-strategy-geo
+  area: Multiple databases & sharding
+  feature: 'Horizontal sharding — geo/region-based (strategy: :geo)'
+  status: missing
+  gap: No geo/region sharding.
+  phase: Phase 9 (sharding)
+- id: multiple.shardmanager-fiber-local-shard-context
+  area: Multiple databases & sharding
+  feature: ShardManager (fiber-local shard context)
+  status: missing
+  gap: No ShardManager or shard context.
+  phase: Phase 9 (sharding)
+- id: multiple.shardedquerybuilder-query-routing-single-scatter-gather-mult
+  area: Multiple databases & sharding
+  feature: ShardedQueryBuilder + Query routing (single/scatter-gather/multi-shard)
+  status: missing
+  gap: No sharded query builder or routing.
+  phase: Phase 9 (sharding)
+- id: multiple.sharding-integration-specs-cross-strategy-error-handling-tra
+  area: Multiple databases & sharding
+  feature: Sharding integration specs (cross-strategy, error handling, transactions, concurrent)
+  status: missing
+  gap: No sharding feature, hence no specs.
+  phase: Phase 9 (sharding)
+- id: multiple.distributed-transactions-across-shards
+  area: Multiple databases & sharding
+  feature: Distributed transactions across shards
+  status: missing
+  gap: No cross-database/two-phase transactions; a transaction is one connection.
+  phase: Phase 9 (sharding)
+- id: multiple.shard-key-immutability-enforcement
+  area: Multiple databases & sharding
+  feature: Shard key immutability enforcement
+  status: missing
+  gap: No shard key concept.
+  phase: Phase 9 (sharding)
+- id: multiple.cross-shard-join-detection
+  area: Multiple databases & sharding
+  feature: Cross-shard join detection
+  status: missing
+  gap: No shards; only different Bindings in one statement are rejected.
+  phase: Phase 9 (sharding)
+- id: multiple.automatic-role-switching-middleware-databaseselector-equival
+  area: Multiple databases & sharding
+  feature: Automatic role-switching middleware (DatabaseSelector equivalent)
+  status: missing
+  gap: No roles and no DatabaseSelector middleware.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.lookupresolver-for-custom-shard-mappings
+  area: Multiple databases & sharding
+  feature: LookupResolver for custom shard mappings
+  status: missing
+  gap: No shard resolver.
+  phase: Phase 9 (sharding)
+- id: multiple.fiber-local-connection-context-isolation-concurrency-safety
+  area: Multiple databases & sharding
+  feature: Fiber-local connection context isolation (concurrency safety)
+  status: done
+  evidence:
+  - spec/core/nested_transaction_spec.cr
+  - spec/core/explicit_binding_spec.cr
+  - spec/postgres/transaction_scope_fiber_spec.cr
+  source:
+  - src/schema.cr
+  - src/binding.cr
+  - src/checkout_budget.cr
+- id: multiple.elastic-sharding-resharding-consistent-hashing
+  area: Multiple databases & sharding
+  feature: Elastic sharding / resharding / consistent hashing
+  status: missing
+  gap: No sharding.
+  phase: Phase 9 (sharding)
+- id: multiple.shard-aware-migrations
+  area: Multiple databases & sharding
+  feature: Shard-aware migrations
+  status: missing
+  gap: Migrator runs against one Schema; no per-shard iteration.
+  phase: Phase 9 (sharding)
+- id: multiple.per-shard-connection-with-read-replica-shards-shard-one-writ
+  area: Multiple databases & sharding
+  feature: 'Per-shard connection with read replica (shards: {shard_one: {writing:, reading:}})'
+  status: missing
+  gap: No shards or replicas.
+  phase: Phase 9 (sharding)
+- id: multiple.find-each-across-all-shards
+  area: Multiple databases & sharding
+  feature: find_each across all shards
+  status: missing
+  gap: No shards.
+  phase: Phase 9 (sharding)
+- id: multiple.async-parallel-shard-execution-shardedexecutor
+  area: Multiple databases & sharding
+  feature: Async / parallel shard execution (ShardedExecutor)
+  status: missing
+  gap: No sharded executor (AsyncEngine#pipeline is one connection).
+  phase: Phase 9 (sharding)
+- id: multiple.row-level-multi-tenancy-current-tenant-scoping
+  area: Multiple databases & sharding
+  feature: Row-level multi-tenancy / current tenant scoping
+  status: partial
+  evidence:
+  - spec/patterns/active_record/find_statement_spec.cr
+  source:
+  - src/active_record/queryable.cr
+  - src/active_record/scopes.cr
+  gap: 'No tenant API; only a hand-written default-scope override (where(tenant_id: ...)), with no automatic tenant assignment on create or fiber-local current tenant.'
+  phase: Phase 7 (roles and replicas)
+- id: multiple.postgres-schema-per-tenant-switching
+  area: Multiple databases & sharding
+  feature: Postgres schema-per-tenant switching
+  status: missing
+  gap: No search_path/schema switching API (only a pool setup hook that could SET search_path for every connection).
+  phase: Phase 7 (roles and replicas)
+- id: multiple.connected-to-many-connecting-to-connected-to
+  area: Multiple databases & sharding
+  feature: connected_to_many / connecting_to / connected_to?
+  status: missing
+  gap: No roles, replicas or shards exist in CQL; none of connected_to_many/connecting_to/connected_to?.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.prohibit-shard-swapping
+  area: Multiple databases & sharding
+  feature: prohibit_shard_swapping
+  status: missing
+  gap: No roles, replicas or shards exist in CQL; no prohibit_shard_swapping.
+  phase: Phase 9 (sharding)
+- id: multiple.shardselector-middleware-shard-resolver-lock
+  area: Multiple databases & sharding
+  feature: ShardSelector middleware (shard_resolver, lock)
+  status: missing
+  gap: No ShardSelector middleware.
+  phase: Phase 9 (sharding)
+- id: multiple.multi-database-configuration-database-yml-configurations-rep
+  area: Multiple databases & sharding
+  feature: 'Multi-database configuration (database.yml configurations, replica: true, DATABASE_URL)'
+  status: partial
+  evidence:
+  - spec/core/explicit_binding_spec.cr
+  - spec/configure/configure_spec.cr
+  source:
+  - src/schema.cr
+  - src/configure.cr
+  gap: 'Several databases are declared as separate Schema.define(uri) constants; CQL.configure holds a single db and there is no replica: flag or named configuration
+    set.'
+  phase: Phase 7 (roles and replicas)
+- id: multiple.abstract-base-class-connection-inheritance-primary-abstract-
+  area: Multiple databases & sharding
+  feature: Abstract base class connection inheritance (primary_abstract_class / abstract connects_to)
+  status: missing
+  gap: Models include a module and each declares db_context; no abstract base class carrying the connection found.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.explicit-connection-api-establish-connection-remove-connecti
+  area: Multiple databases & sharding
+  feature: Explicit connection API (establish_connection / remove_connection / connected? / connection_pool / retrieve_connection_pool)
+  status: partial
+  evidence:
+  - spec/core/explicit_binding_spec.cr
+  - spec/postgres/engine_source_spec.cr
+  source:
+  - src/schema.cr
+  - src/connection_source.cr
+  - src/binding.cr
+  gap: 'Schema.new(source:), Schema#bind, #close and #pool_stats exist; no establish_connection/remove_connection/connected?/retrieve_connection_pool on models.'
+  phase: Phase 7 (roles and replicas)
+- id: multiple.with-connection-lease-connection-release-connection
+  area: Multiple databases & sharding
+  feature: with_connection / lease_connection / release_connection
+  status: done
+  evidence:
+  - spec/postgres/engine_source_spec.cr
+  - spec/postgres/pool_spec.cr
+  - spec/core/executor_spec.cr
+  source:
+  - src/schema.cr
+  - src/postgres/pool.cr
+  - src/connection_source.cr
+- id: multiple.connection-pool-introspection-and-lifecycle-stat-size-idle-b
+  area: Multiple databases & sharding
+  feature: Connection pool introspection and lifecycle (stat, size, idle/busy, reaping, max_age, min_connections)
+  status: partial
+  evidence:
+  - spec/postgres/pool_spec.cr
+  - spec/postgres/engine_source_spec.cr
+  source:
+  - src/pool_stats.cr
+  - src/postgres/pool.cr
+  gap: PoolStats (open, idle, in_flight, max), pool_min_size, max_idle_lifetime and max_queries exist; no max_age, no reaper/flush API, native options are PostgreSQL-only.
+  phase: Phase 7 (roles and replicas)
+- id: multiple.connection-error-hierarchy-connectionnotestablished-connecti
+  area: Multiple databases & sharding
+  feature: Connection error hierarchy (ConnectionNotEstablished, ConnectionTimeoutError, ConnectionNotDefined, ReadOnlyError)
+  status: partial
+  evidence:
+  - spec/postgres/pool_spec.cr
+  - spec/core/error_hierarchy_spec.cr
+  source:
+  - src/exceptions.cr
+  - src/postgres/errors.cr
+  - src/binding.cr
+  gap: CQL::ConnectionError plus PostgreSQL PoolTimeout/PoolClosed/ConnectionLost; no ReadOnlyError or ConnectionNotDefined (an unbound schema raises plain CQL::Error).
+  phase: Phase 7 (roles and replicas)
+- id: multiple.automatic-shard-routing-for-instance-save-update-destroy-on-
+  area: Multiple databases & sharding
+  feature: Automatic shard routing for instance save/update/destroy on shards_by models
+  status: missing
+  gap: No shards_by models.
+  phase: Phase 9 (sharding)
+- id: multiple.scatter-gather-aggregates-sum-average-minimum-maximum-calcul
+  area: Multiple databases & sharding
+  feature: Scatter-gather aggregates (sum/average/minimum/maximum/calculate) on sharded models
+  status: missing
+  gap: No sharded models.
+  phase: Phase 9 (sharding)
+- id: multiple.scatter-gather-global-limit-offset-and-ordering
+  area: Multiple databases & sharding
+  feature: Scatter-gather global LIMIT/OFFSET and ordering
+  status: missing
+  gap: No scatter-gather queries.
+  phase: Phase 7 (roles and replicas)
+- id: query.where-hash-keyword-args
+  area: Query interface
+  feature: where (hash/keyword args)
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+  - src/expression/predicate.cr
+- id: query.where-string-raw-sql-with-placeholder
+  area: Query interface
+  feature: where (string/raw SQL with placeholder)
+  status: done
+  evidence:
+  - spec/expression/raw_spec.cr
+  - spec/security/sql_injection_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.where-range-translates-to-and
+  area: Query interface
+  feature: where (Range translates to >= AND <=)
+  status: done
+  evidence:
+  - spec/operations/active_record/range_spec.cr
+  source:
+  - src/expression/predicate.cr
+  - src/active_record/query_builder.cr
+- id: query.where-subquery-in-subquery
+  area: Query interface
+  feature: where (subquery / IN subquery)
+  status: done
+  evidence:
+  - spec/core/nested_params_spec.cr
+  source:
+  - src/expression/base_expression.cr
+  - src/query.cr
+- id: query.or-and-flat-api-on-builder
+  area: Query interface
+  feature: or / and (flat API on builder)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/expression/condition_builder.cr
+  gap: Chained where is AND and the block DSL has | and &, but QueryBuilder has no flat or()/and() method.
+  phase: Phase 4 (query parity)
+- id: query.or-block-form-grouped-or-clause
+  area: Query interface
+  feature: or (block form — grouped OR clause)
+  status: done
+  evidence:
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/expression/condition_builder.cr
+- id: query.not-block-form-grouped-not-clause
+  area: Query interface
+  feature: not (block form — grouped NOT clause)
+  status: done
+  evidence:
+  - spec/expression/predicates_spec.cr
+  source:
+  - src/expression/filter_builder.cr
+  - src/expression/condition_builder.cr
+- id: query.merge-combining-query-relations
+  area: Query interface
+  feature: merge (combining query relations)
+  status: done
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.named-scopes
+  area: Query interface
+  feature: named scopes
+  status: done
+  evidence:
+  - spec/patterns/active_record/scopes_spec.cr
+  source:
+  - src/active_record/scopes.cr
+- id: query.default-scope
+  area: Query interface
+  feature: default_scope
+  status: missing
+  gap: No default_scope macro; only SoftDeletable's built-in deleted_at filter behaves like one.
+  phase: Phase 4 (query parity)
+- id: query.unscoped
+  area: Query interface
+  feature: unscoped
+  status: partial
+  evidence:
+  - spec/patterns/active_record/soft_deletable_spec.cr
+  source:
+  - src/active_record/soft_deletable.cr
+  gap: No unscoped; with_deleted lifts the soft-delete filter only (there are no default scopes to lift).
+  phase: Phase 4 (query parity)
+- id: query.unscope-remove-specific-query-clauses
+  area: Query interface
+  feature: unscope (remove specific query clauses)
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.extending-adding-methods-to-a-relation-at-runtime
+  area: Query interface
+  feature: extending (adding methods to a relation at runtime)
+  status: na
+  gap: Ruby runtime module extension; Crystal types are closed at compile time (scopes add relation methods instead).
+- id: query.find-by-find-by
+  area: Query interface
+  feature: find_by / find_by!
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+- id: query.find-each-batch-iteration
+  area: Query interface
+  feature: find_each (batch iteration)
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/ulid_primary_key_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+- id: query.find-in-batches
+  area: Query interface
+  feature: find_in_batches
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/ulid_primary_key_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+- id: query.in-batches-relation-based-cursor-batching
+  area: Query interface
+  feature: in_batches (relation-based cursor batching)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  gap: find_in_batches yields arrays; no in_batches yielding a relation per batch (for batch update_all/delete_all).
+  phase: Phase 4 (query parity)
+- id: query.pluck-single-column
+  area: Query interface
+  feature: pluck (single column)
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+- id: query.pluck-multiple-columns
+  area: Query interface
+  feature: pluck (multiple columns)
+  status: done
+  evidence:
+  - spec/operations/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+- id: query.pick-single-multi-column-first-row
+  area: Query interface
+  feature: pick (single/multi column first row)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+  gap: pick takes one column only; no multi-column pick.
+  phase: Phase 4 (query parity)
+- id: query.ids-pluck-all-primary-keys-efficiently
+  area: Query interface
+  feature: ids (pluck all primary keys efficiently)
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+- id: query.select-custom-column-projection-select-id-name-from
+  area: Query interface
+  feature: select / custom column projection (SELECT id, name FROM ...)
+  status: done
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.distinct
+  area: Query interface
+  feature: distinct
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/expression/locking_and_distinct_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.group-group-by
+  area: Query interface
+  feature: group / group_by
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.having
+  area: Query interface
+  feature: having
+  status: done
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.order-single-multi-field-asc-desc
+  area: Query interface
+  feature: order (single/multi-field, asc/desc)
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.reorder-reverse-order-rewhere-reselect-regroup
+  area: Query interface
+  feature: reorder / reverse_order / rewhere / reselect / regroup
+  status: partial
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+  gap: reorder and reverse_order exist; rewhere, reselect and regroup are missing (unscope then re-add).
+  phase: Phase 4 (query parity)
+- id: query.joins-inner-join
+  area: Query interface
+  feature: joins (INNER JOIN)
+  status: done
+  evidence:
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/patterns/active_record/inferred_context_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/typed_columns.cr
+- id: query.left-outer-joins-left-join
+  area: Query interface
+  feature: left_outer_joins (LEFT JOIN)
+  status: done
+  evidence:
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/core/query_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.where-missing-where-has-association-based-join-conditions
+  area: Query interface
+  feature: where.missing / where.has (association-based JOIN conditions)
+  status: missing
+  gap: No where_missing/where_has; must be written as left_joins plus a null check by hand.
+  phase: Phase 4 (query parity)
+- id: query.aggregations-count-sum-avg-min-max-model-count-returns-int64
+  area: Query interface
+  feature: aggregations (count / sum / avg / min / max; Model.count returns Int64)
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+  - src/query.cr
+- id: query.calculate-generic-aggregation-method
+  area: Query interface
+  feature: calculate (generic aggregation method)
+  status: missing
+  gap: No calculate(operation, column) dispatcher.
+  phase: Phase 4 (query parity)
+- id: query.tally-by-group-count-via-enumerable
+  area: Query interface
+  feature: tally_by (group count via Enumerable)
+  status: partial
+  source:
+  - src/active_record/query_builder.cr
+  gap: QueryBuilder is not Enumerable; only stdlib tally_by on the loaded Array from all; no spec found.
+  phase: Phase 3 (Enumerable)
+- id: query.none-null-relation
+  area: Query interface
+  feature: none (null relation)
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+- id: query.readonly-relations-prevent-persistence-on-fetched-records
+  area: Query interface
+  feature: readonly relations (prevent persistence on fetched records)
+  status: missing
+  gap: No readonly relation or readonly? record flag.
+  phase: Phase 4 (query parity)
+- id: query.explain-explain-query-plan
+  area: Query interface
+  feature: explain (EXPLAIN query plan)
+  status: done
+  evidence:
+  - spec/core/inspection_spec.cr
+  - spec/performance/telemetry_spec.cr
+  source:
+  - src/executable.cr
+  - src/dialects/dialect.cr
+- id: query.annotate-sql-comment-injection
+  area: Query interface
+  feature: annotate (SQL comment injection)
+  status: missing
+  gap: No annotate / SQL comment tagging on queries.
+  phase: Phase 4 (query parity)
+- id: query.optimizer-hints-e-g-force-index-for-mysql
+  area: Query interface
+  feature: optimizer hints (e.g. FORCE INDEX for MySQL)
+  status: missing
+  gap: No optimizer_hints or index hints.
+  phase: Phase 4 (query parity)
+- id: query.async-queries-fiber-channel-based
+  area: Query interface
+  feature: async queries (fiber/channel-based)
+  status: missing
+  gap: No load_async/async_count style API on QueryBuilder; callers must spawn fibers themselves.
+  phase: Phase 8 (async)
+- id: query.exists
+  area: Query interface
+  feature: exists?
+  status: done
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+  - src/executable.cr
+- id: query.sole-find-sole-by
+  area: Query interface
+  feature: sole / find_sole_by
+  status: missing
+  gap: No sole or find_sole_by.
+  phase: Phase 4 (query parity)
+- id: query.wherechain-like-not-like-is-null-is-not-null-not-in-between-
+  area: Query interface
+  feature: WhereChain (LIKE, NOT LIKE, IS NULL, IS NOT NULL, NOT IN, BETWEEN, comparison ops, EXISTS/NOT EXISTS)
+  status: done
+  evidence:
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/expression/predicates_spec.cr
+  - spec/expression/derived_scope_spec.cr
+  source:
+  - src/active_record/dsl/column.cr
+  - src/expression/base_expression.cr
+  - src/expression/filter_builder.cr
+- id: query.scope-chaining-scope-scope
+  area: Query interface
+  feature: scope chaining (scope.scope)
+  status: done
+  evidence:
+  - spec/patterns/active_record/scopes_spec.cr
+  source:
+  - src/active_record/scopes.cr
+- id: query.query-cache-within-request-result-memoization
+  area: Query interface
+  feature: query cache (within-request result memoization)
+  status: partial
+  evidence:
+  - spec/cache/request_query_cache_spec.cr
+  - spec/cache/middleware_spec.cr
+  source:
+  - src/cache/request_query_cache.cr
+  - src/executable.cr
+  gap: RequestQueryCache only tracks repeated statements per request; it stores and serves no rows.
+  phase: Phase 4 (query parity)
+- id: query.from-custom-from-clause-subquery-as-table
+  area: Query interface
+  feature: from (custom FROM clause / subquery as table)
+  status: done
+  evidence:
+  - spec/expression/derived_table_spec.cr
+  - spec/expression/derived_scope_spec.cr
+  source:
+  - src/query.cr
+  - src/derived_table.cr
+- id: query.dup-query-builder-copy
+  area: Query interface
+  feature: dup (query builder copy)
+  status: done
+  evidence:
+  - spec/core/query_clone_spec.cr
+  - spec/operations/active_record/query_builder_immutability_spec.cr
+  source:
+  - src/query.cr
+  - src/active_record/query_builder.cr
+- id: query.relation-limit-offset
+  area: Query interface
+  feature: Relation limit / offset
+  status: done
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+- id: query.relation-take-first-last-result-helpers
+  area: Query interface
+  feature: Relation take / first / last result helpers
+  status: partial
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+  gap: first/first!/last/last! exist; no take and no first(n)/last(n).
+  phase: Phase 4 (query parity)
+- id: query.relation-destroy-all-callback-aware-relation-deletion
+  area: Query interface
+  feature: Relation destroy_all (callback-aware relation deletion)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/deleteable.cr
+  gap: delete_all on a relation runs destroy callbacks and dependents; there is no destroy_all name
+  phase: Phase 4 (query parity)
+- id: query.relation-immutability-each-chain-method-returns-a-new-relati
+  area: Query interface
+  feature: Relation immutability (each chain method returns a new relation)
+  status: done
+  evidence:
+  - spec/operations/active_record/query_builder_immutability_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+- id: query.all-returns-a-lazy-relation-model-all-relation-all
+  area: Query interface
+  feature: all returns a lazy Relation (Model.all / relation.all)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/queryable.cr
+  - src/active_record/query_builder.cr
+  gap: Model.all and relation.all execute and return an Array; the lazy relation is Model.query.
+  phase: Phase 4 (query parity)
+- id: query.relation-load-loaded-reset-records-memoization
+  area: Query interface
+  feature: Relation load / loaded? / reset / records memoization
+  status: missing
+  gap: 'QueryBuilder does not memoize records: no load/loaded?/reset (only association collections have loaded?/reload).'
+  phase: Phase 3 (Enumerable)
+- id: query.second-third-fourth-fifth-forty-two-second-to-last-third-to-
+  area: Query interface
+  feature: second / third / fourth / fifth / forty_two / second_to_last / third_to_last (and ! forms)
+  status: missing
+  gap: No second/third/.../second_to_last positional finders.
+  phase: Phase 4 (query parity)
+- id: query.relation-level-finders-find-with-ids-array-find-by-find-by-f
+  area: Query interface
+  feature: Relation-level finders (find with ids/array, find_by, find_by!, find_sole_by, find_or_create_by, find_or_initialize_by, create_or_find_by)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/insertable.cr
+  gap: Relation has find, find_by, find_by!, where_primary_key(array); find_or_create_by is model-level only; no find(array), find_sole_by, find_or_initialize_by,
+    create_or_find_by.
+  phase: Phase 4 (query parity)
+- id: query.relation-build-create-create-new-with-scope-attributes-creat
+  area: Query interface
+  feature: Relation build / create / create! / new with scope attributes, create_with, scope_attributes
+  status: partial
+  evidence:
+  - spec/patterns/active_record/collection_spec.cr
+  source:
+  - src/active_record/relations/collection.cr
+  gap: Only association collections build/create with scope attributes; QueryBuilder has no build/create/create_with/scope_attributes.
+  phase: Phase 4 (query parity)
+- id: query.relation-update-update-per-record-with-callbacks
+  area: Query interface
+  feature: Relation update / update! (per-record with callbacks)
+  status: missing
+  gap: QueryBuilder has no update/update! (nor update_all); only model-level update!(id, ...) and update_all.
+  phase: Phase 4 (query parity)
+- id: query.many-one-none-empty-efficient-existence-count-predicates
+  area: Query interface
+  feature: many? / one? / none? / empty? efficient existence-count predicates
+  status: partial
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/queryable.cr
+  gap: any?, many? and empty? run LIMIT-bounded checks; one? and none? predicates are missing.
+  phase: Phase 4 (query parity)
+- id: query.only-except-relation-clause-filtering
+  area: Query interface
+  feature: only / except (relation clause filtering)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/query.cr
+  gap: unscope covers except; there is no only(*clauses).
+  phase: Phase 4 (query parity)
+- id: query.in-order-of-order-by-explicit-value-list
+  area: Query interface
+  feature: in_order_of (order by explicit value list)
+  status: missing
+  gap: No in_order_of (CASE-based ordering).
+  phase: Phase 4 (query parity)
+- id: query.extract-associated
+  area: Query interface
+  feature: extract_associated
+  status: missing
+  gap: No extract_associated.
+  phase: Phase 4 (query parity)
+- id: query.excluding-without-exclude-given-records
+  area: Query interface
+  feature: excluding / without (exclude given records)
+  status: missing
+  gap: No excluding/without; write where { id.not_in(ids) } by hand.
+  phase: Phase 4 (query parity)
+- id: query.invert-where
+  area: Query interface
+  feature: invert_where
+  status: missing
+  gap: No invert_where.
+  phase: Phase 4 (query parity)
+- id: query.where-associated
+  area: Query interface
+  feature: where.associated
+  status: missing
+  gap: No where_associated; use joins(:assoc) by hand.
+  phase: Phase 4 (query parity)
+- id: query.where-with-nested-table-hash-joined-table-columns-record-val
+  area: Query interface
+  feature: where with nested table hash / joined-table columns / record values
+  status: partial
+  evidence:
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/patterns/active_record/inferred_context_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/typed_columns.cr
+  gap: Joined-table columns only through the block DSL (joins(:a) { a.col == v }); no nested-table hash and no record as a value.
+  phase: Phase 4 (query parity)
+- id: query.where-with-named-bind-placeholders
+  area: Query interface
+  feature: where with named bind placeholders
+  status: done
+  evidence:
+  - spec/expression/raw_spec.cr
+  source:
+  - src/query.cr
+  - src/active_record/query_builder.cr
+  - src/statement_conditions.cr
+- id: query.where-not-with-hash-multi-condition-nand-and-non-scalar-valu
+  area: Query interface
+  feature: where.not with hash / multi-condition (NAND) and non-scalar values
+  status: partial
+  evidence:
+  - spec/expression/predicates_spec.cr
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  source:
+  - src/expression/filter_builder.cr
+  - src/active_record/dsl/column.cr
+  gap: Negation only in the block DSL (not(...), not_in, !=); no where_not(hash) with NAND semantics.
+  phase: Phase 4 (query parity)
+- id: query.or-and-with-a-relation-argument-and-structural-compatibility
+  area: Query interface
+  feature: or / and with a relation argument and structural-compatibility check
+  status: missing
+  gap: No or(relation)/and(relation); merge ANDs only and has no structural-compatibility check.
+  phase: Phase 4 (query parity)
+- id: query.select-with-raw-sql-expressions-aliases-and-block-form
+  area: Query interface
+  feature: select with raw SQL expressions, aliases and block form
+  status: partial
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  - spec/core/aggregate_alias_spec.cr
+  - spec/core/alias_spec.cr
+  source:
+  - src/query.cr
+  - src/active_record/query_builder.cr
+  gap: Column aliases, aggregate aliases and window functions exist; no raw SQL select expression and no block form.
+  phase: Phase 4 (query parity)
+- id: query.order-with-raw-sql-expressions-nulls-first-last
+  area: Query interface
+  feature: order with raw SQL / expressions / NULLS FIRST-LAST
+  status: missing
+  gap: 'order takes column names only: no raw SQL/expression ordering, no NULLS FIRST/LAST.'
+  phase: Phase 4 (query parity)
+- id: query.grouped-aggregations-returning-hash-group-sum-average-minimu
+  area: Query interface
+  feature: grouped aggregations returning Hash (group.sum/average/minimum/maximum)
+  status: missing
+  gap: group(...).count/sum return a scalar, not a Hash of group => value.
+  phase: Phase 4 (query parity)
+- id: query.pluck-pick-typed-results-and-sql-expressions
+  area: Query interface
+  feature: pluck / pick typed results and SQL expressions
+  status: partial
+  evidence:
+  - spec/patterns/active_record/queryable_spec.cr
+  - spec/operations/active_record/queryable_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  gap: Results are typed through as:, but pluck/pick accept column Symbols only, no SQL expressions.
+  phase: Phase 4 (query parity)
+- id: query.implicit-ordering-of-unordered-relations-implicit-order-colu
+  area: Query interface
+  feature: implicit ordering of unordered relations (implicit_order_column)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  gap: last (and keyset batching) fall back to the primary key; first adds no order and there is no implicit_order_column setting.
+  phase: Phase 4 (query parity)
+- id: query.scoping-block-model-scoping-relation-scoping
+  area: Query interface
+  feature: scoping { } block (Model.scoping / Relation#scoping)
+  status: missing
+  gap: No scoping { } block.
+  phase: Phase 4 (query parity)
+- id: query.references
+  area: Query interface
+  feature: references
+  status: na
+  gap: references exists for includes-with-JOIN eager loading; CQL preloads with separate queries and joins are always explicit.
+- id: query.with-with-recursive-common-table-expressions
+  area: Query interface
+  feature: with / with_recursive (common table expressions)
+  status: done
+  evidence:
+  - spec/expression/cte_spec.cr
+  - spec/expression/derived_scope_spec.cr
+  source:
+  - src/query.cr
+- id: query.arel-style-typed-column-predicates-arel-table
+  area: Query interface
+  feature: Arel-style typed column predicates (arel_table)
+  status: done
+  evidence:
+  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
+  source:
+  - src/active_record/typed_columns.cr
+  - src/active_record/dsl/column.cr
+- id: query.to-sql-cache-key-cache-version-on-relations
+  area: Query interface
+  feature: to_sql / cache_key / cache_version on relations
+  status: partial
+  evidence:
+  - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  gap: to_sql and to_sql_with_params exist; no cache_key or cache_version on relations.
+  phase: Phase 4 (query parity)
+- id: raw.model-find-by-sql-sql-binds-hydrates-model-instances
+  area: Raw SQL
+  feature: Model.find_by_sql(sql, binds) hydrates model instances
+  status: missing
+  gap: 'No Model.find_by_sql; raw SQL must go through schema.exec_query and crystal-db''s query_all(as: Model).'
+  phase: Phase 4 (query parity)
+- id: raw.model-count-by-sql-sql-binds-returns-int64
+  area: Raw SQL
+  feature: Model.count_by_sql(sql, binds) returns Int64
+  status: missing
+  gap: No Model.count_by_sql.
+  phase: Phase 4 (query parity)
+- id: raw.raw-connection-execute-exec-query-and-grant-result
+  area: Raw SQL
+  feature: Raw connection execute/exec_query and Grant::Result
+  status: partial
+  evidence:
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  - spec/patterns/active_record/save_transaction_spec.cr
+  source:
+  - src/schema.cr
+  - src/executor.cr
+  - src/postgres/async_engine.cr
+  gap: Schema#exec(sql) takes no binds and exec_query/with_connection only yield a DB::Connection; no bound execute returning a result object.
+  phase: Phase 4 (query parity)
+- id: raw.raw-connection-select-all-select-one-select-value-select-val
+  area: Raw SQL
+  feature: Raw connection select_all/select_one/select_value/select_values/select_rows
+  status: partial
+  evidence:
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  source:
+  - src/schema.cr
+  gap: No select_all/select_one/select_value/select_values/select_rows; only crystal-db calls on the connection yielded by exec_query.
+  phase: Phase 4 (query parity)
+- id: raw.bound-model-exec-and-model-scalar-overloads
+  area: Raw SQL
+  feature: Bound Model.exec and Model.scalar overloads
+  status: missing
+  gap: No Model.exec or Model.scalar.
+  phase: Phase 4 (query parity)
+- id: raw.activerecord-shaped-sanitize-sql-array-and-sanitize-sql-clas
+  area: Raw SQL
+  feature: ActiveRecord-shaped sanitize_sql_array and sanitize_sql class methods
+  status: missing
+  gap: No sanitize_sql/sanitize_sql_array; raw fragments are always bound (where(sql, *binds)).
+  phase: Phase 4 (query parity)
+- id: raw.explicit-raw-scope-and-tenancy-boundaries-for-model-and-conn
+  area: Raw SQL
+  feature: Explicit raw scope and tenancy boundaries for model and connection SQL
+  status: partial
+  evidence:
+  - spec/core/explicit_binding_spec.cr
+  - spec/patterns/active_record/save_transaction_spec.cr
+  source:
+  - src/binding.cr
+  - src/active_record/bound_model.cr
+  gap: Explicit Binding and Model.on(target) exist, but there is no raw-SQL scope or tenancy guard API.
+  phase: Phase 4 (query parity)
+- id: raw.grant-connection-name-exposes-named-connections-without-mode
+  area: Raw SQL
+  feature: Grant.connection(name) exposes named connections without model scoping
+  status: partial
+  evidence:
+  - spec/patterns/active_record/custom_primary_key_spec.cr
+  - spec/patterns/active_record/save_transaction_spec.cr
+  source:
+  - src/schema.cr
+  - src/connection_source.cr
+  gap: Each Schema constant gives exec/exec_query/with_connection without a model, but there is no connection lookup by name.
+  phase: Phase 4 (query parity)
+- id: validations.validates-presence-of
+  area: Validations & callbacks
+  feature: validates_presence_of
+  status: done
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+- id: validations.validates-uniqueness-of-with-scope-case-sensitive-allow-nil-
+  area: Validations & callbacks
+  feature: validates_uniqueness_of (with scope, case_sensitive, allow_nil, allow_blank)
+  status: missing
+  gap: No uniqueness predicate (only database unique indexes).
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-numericality-of
+  area: Validations & callbacks
+  feature: validates_numericality_of
+  status: partial
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: 'gt/gte/lt/lte/eq against literals only; no only_integer, odd/even, other_than or in: range form (types are static).'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-format-of-with-without
+  area: Validations & callbacks
+  feature: validates_format_of (with:, without:)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: 'match: regex only; no without:.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-length-of-validates-size-of
+  area: Validations & callbacks
+  feature: validates_length_of / validates_size_of
+  status: partial
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: 'size: with an exact number or a range; no minimum:/maximum:/is: options or too_short/too_long messages.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-inclusion-of
+  area: Validations & callbacks
+  feature: validates_inclusion_of
+  status: partial
+  source:
+  - src/active_record/validations.cr
+  gap: 'in: predicate implemented; no spec found.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-exclusion-of
+  area: Validations & callbacks
+  feature: validates_exclusion_of
+  status: partial
+  source:
+  - src/active_record/validations.cr
+  gap: 'exclude: predicate implemented; no spec found.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-confirmation-of
+  area: Validations & callbacks
+  feature: validates_confirmation_of
+  status: done
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+- id: validations.validates-acceptance-of
+  area: Validations & callbacks
+  feature: validates_acceptance_of
+  status: done
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+- id: validations.validates-associated
+  area: Validations & callbacks
+  feature: validates_associated
+  status: missing
+  gap: No validates_associated.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.custom-validators-via-validate-block-proc
+  area: Validations & callbacks
+  feature: Custom validators via validate block/proc
+  status: partial
+  evidence:
+  - spec/patterns/active_record/save_validation_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: Custom rules need a CustomValidator class registered with `use`; no inline validate block/proc.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validate-method-name-ar-style-method-reference-validator
+  area: Validations & callbacks
+  feature: validate :method_name (AR-style method reference validator)
+  status: missing
+  gap: validate takes an attribute plus predicates; it cannot reference a validation method.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.unified-validates-macro-ar-style-validates-field-presence-tr
+  area: Validations & callbacks
+  feature: 'Unified validates macro (AR style: validates :field, presence: true, length: {min:2})'
+  status: done
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
+  source:
+  - src/active_record/validations.cr
+- id: validations.validates-comparison-of-ar-7-1
+  area: Validations & callbacks
+  feature: validates_comparison_of (AR 7.1+)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: gt/gte/lt/lte/eq compare with compile-time values only; no comparison with another attribute or a proc, no other_than.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-absence-of-ar-opposite-of-presence
+  area: Validations & callbacks
+  feature: validates_absence_of (AR opposite of presence)
+  status: missing
+  gap: No absence predicate.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-with-custom-validator-class
+  area: Validations & callbacks
+  feature: validates_with (custom validator class)
+  status: done
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  - spec/patterns/active_record/save_validation_spec.cr
+  source:
+  - src/active_record/validations.cr
+- id: validations.validation-contexts-on-create-update-save
+  area: Validations & callbacks
+  feature: 'Validation contexts (on: :create, :update, :save)'
+  status: done
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  - spec/patterns/active_record/persistence_spec.cr
+  source:
+  - src/active_record/validations.cr
+  - src/active_record/persistence.cr
+- id: validations.conditional-validations-if-unless-as-symbol-method-reference
+  area: Validations & callbacks
+  feature: 'Conditional validations (if:, unless: as Symbol method references)'
+  status: missing
+  gap: 'validate has no if:/unless: options.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.conditional-validations-if-unless-as-lambda-proc
+  area: Validations & callbacks
+  feature: 'Conditional validations (if:/unless: as lambda/proc)'
+  status: missing
+  gap: 'validate has no if:/unless: options.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.errors-api-add-full-messages-where-of-type-include-attribute
+  area: Validations & callbacks
+  feature: Errors API (add, [], full_messages, where, of_type, include?, attribute_names, group_by_attribute, merge!, to_hash, to_json)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  - spec/patterns/active_record/persistence_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: errors is a freshly computed Array(Error) (field, message); no add, [], full_messages, where, of_type, merge!, to_hash.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.errors-details-ar8-structured-type-options-per-error
+  area: Validations & callbacks
+  feature: errors.details (AR8 structured type+options per error)
+  status: missing
+  gap: Error holds field and message only; no type/options details.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.invalid-method
+  area: Validations & callbacks
+  feature: invalid? method
+  status: missing
+  gap: No invalid? (only valid?).
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.strict-option-on-validators-raises-instead-of-adding-to-erro
+  area: Validations & callbacks
+  feature: 'strict: option on validators (raises instead of adding to errors)'
+  status: missing
+  gap: 'No strict: option on validate.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.full-lifecycle-callbacks-before-after-save-create-update-des
+  area: Validations & callbacks
+  feature: Full lifecycle callbacks (before/after save, create, update, destroy, after_initialize, after_find, before/after_validation, after_touch)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/callbacks_spec.cr
+  - spec/patterns/active_record/save_transaction_spec.cr
+  source:
+  - src/active_record/callbacks.cr
+  - src/active_record/persistence.cr
+  gap: before/after validation, save, create, update, destroy exist; no after_initialize, after_find, after_touch.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.around-save-around-create-around-update-around-destroy
+  area: Validations & callbacks
+  feature: around_save, around_create, around_update, around_destroy
+  status: missing
+  gap: No around_* callbacks.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.around-validation-callback
+  area: Validations & callbacks
+  feature: around_validation callback
+  status: missing
+  gap: No around_validation.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.callback-halting-via-abort-equivalent-to-ar-throw-abort
+  area: Validations & callbacks
+  feature: Callback halting via abort! (equivalent to AR throw :abort)
+  status: done
+  evidence:
+  - spec/patterns/active_record/callbacks_spec.cr
+  - spec/patterns/active_record/save_transaction_spec.cr
+  source:
+  - src/active_record/callbacks.cr
+  - src/active_record/persistence.cr
+- id: validations.conditional-callbacks-if-unless-on-lifecycle-callbacks
+  area: Validations & callbacks
+  feature: 'Conditional callbacks (if:, unless: on lifecycle callbacks)'
+  status: missing
+  gap: Callback macros take a method name only; no if:/unless:.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.after-commit-after-rollback-after-create-commit-after-update
+  area: Validations & callbacks
+  feature: after_commit, after_rollback, after_create_commit, after_update_commit, after_destroy_commit
+  status: missing
+  gap: No after_commit/after_rollback family.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.after-rollback-fires-on-explicit-transaction-rollback
+  area: Validations & callbacks
+  feature: after_rollback fires on explicit transaction rollback
+  status: missing
+  gap: No after_rollback callback (rollback only resets record state internally).
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.callback-ordering-multiple-callbacks-on-same-event
+  area: Validations & callbacks
+  feature: Callback ordering (multiple callbacks on same event)
+  status: done
+  evidence:
+  - spec/patterns/active_record/callbacks_spec.cr
+  source:
+  - src/active_record/callbacks.cr
+- id: validations.run-callbacks-manual-callback-execution
+  area: Validations & callbacks
+  feature: run_callbacks (manual callback execution)
+  status: done
+  evidence:
+  - spec/patterns/active_record/callbacks_spec.cr
+  source:
+  - src/active_record/callbacks.cr
+- id: validations.normalization-normalizes-macro-runs-before-validation
+  area: Validations & callbacks
+  feature: Normalization (normalizes macro, runs before validation)
+  status: missing
+  gap: No normalizes macro (use a before_validation callback).
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.skip-validation-option-on-save-validate-false
+  area: Validations & callbacks
+  feature: 'skip_validation option on save (validate: false)'
+  status: partial
+  source:
+  - src/active_record/persistence.cr
+  - src/active_record/insertable.cr
+  - src/active_record/updateable.cr
+  gap: 'No save(validate: false); only class-level Model.create!(record) and update!(**attrs) skip validations.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.valid-with-custom-context-valid-custom
+  area: Validations & callbacks
+  feature: Valid? with custom context (valid?(:custom))
+  status: done
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+- id: validations.after-all-transactions-commit
+  area: Validations & callbacks
+  feature: after_all_transactions_commit
+  status: missing
+  gap: No after_all_transactions_commit.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.activerecord-recordinvalid-raised-by-save-create-update-vali
+  area: Validations & callbacks
+  feature: ActiveRecord::RecordInvalid raised by save!/create!/update!/validate!
+  status: partial
+  evidence:
+  - spec/patterns/active_record/persistence_spec.cr
+  - spec/patterns/active_record/callbacks_spec.cr
+  source:
+  - src/active_record/validations.cr
+  - src/active_record/persistence.cr
+  gap: save!, instance create! and validate! raise CQL::RecordInvalid; update!(**attrs) writes without validating.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validate-raises-recordinvalid-accepts-context
+  area: Validations & callbacks
+  feature: validate! (raises RecordInvalid, accepts context)
+  status: partial
+  source:
+  - src/active_record/validations.cr
+  gap: validate!(context) is implemented; no spec calls validate! directly.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.save-save-create-with-context-validation-context-accessor
+  area: Validations & callbacks
+  feature: 'save/save!/create with context: (validation_context accessor)'
+  status: missing
+  gap: 'save/save! take no context: and there is no validation_context accessor.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.on-array-of-contexts-and-on-for-before-validation-after-vali
+  area: Validations & callbacks
+  feature: 'on: array of contexts and on: for before_validation/after_validation callbacks'
+  status: missing
+  gap: 'on: must be a single symbol; callbacks have no on:.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.multi-attribute-form-for-every-validates-of-macro
+  area: Validations & callbacks
+  feature: Multi-attribute form for every validates_*_of macro
+  status: missing
+  gap: validate takes one attribute per call.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.error-message-generation-from-type-symbol-message-as-symbol-
+  area: Validations & callbacks
+  feature: 'Error message generation from type symbol, message: as Symbol/Proc, errors.add(attr, :type, **options)'
+  status: partial
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: 'Default message per predicate and message: String; no Symbol/Proc messages, no error types, no errors.add.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.errors-extras-delete-added-of-type-by-type-messages-for-full
+  area: Validations & callbacks
+  feature: Errors extras (delete, added?, of_type by type, messages_for, full_message, import/copy!, objects, uniq!, count by attribute)
+  status: missing
+  gap: errors is a plain Array(Error); none of delete/added?/messages_for/full_message/import.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.activemodel-error-object-api-attribute-type-options-raw-type
+  area: Validations & callbacks
+  feature: ActiveModel::Error object API (attribute, type, options, raw_type, message, detail, full_message, strict_match?)
+  status: partial
+  evidence:
+  - spec/patterns/active_record/validations_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: Error struct has only field and message; no type, options, detail, full_message, strict_match?.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.localized-error-messages-and-human-attribute-name-i18n
+  area: Validations & callbacks
+  feature: Localized error messages and human_attribute_name (I18n)
+  status: missing
+  gap: No I18n lookup or human_attribute_name.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validates-each-block-form-validates-each-a-b-do-record-attr-
+  area: Validations & callbacks
+  feature: validates_each block form (validates_each :a, :b do \|record, attr, value\|)
+  status: missing
+  gap: No validates_each.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.validator-reflection-validators-validators-on-validate-callb
+  area: Validations & callbacks
+  feature: Validator reflection (validators, validators_on, validate callbacks introspection)
+  status: missing
+  gap: Rules live in compile-time constants (SCHEMA_VALIDATIONS); no runtime validators/validators_on.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.after-save-commit
+  area: Validations & callbacks
+  feature: after_save_commit
+  status: missing
+  gap: No after_save_commit.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.after-commit-after-rollback-on-option-on-create-update-destr
+  area: Validations & callbacks
+  feature: 'after_commit/after_rollback on: option (on: [:create, :update, :destroy])'
+  status: missing
+  gap: No after_commit/after_rollback at all.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.callback-conditions-as-arrays-and-combined-if-unless-lists
+  area: Validations & callbacks
+  feature: 'Callback conditions as arrays and combined if:+unless: lists'
+  status: missing
+  gap: No callback conditions.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.callback-prepend-true-option
+  area: Validations & callbacks
+  feature: 'Callback prepend: true option'
+  status: missing
+  gap: 'No prepend: option; callbacks run in declaration order.'
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.skip-callback-set-callback-define-callbacks-reset-callbacks-
+  area: Validations & callbacks
+  feature: skip_callback / set_callback / define_callbacks / reset_callbacks (custom callback chains)
+  status: missing
+  gap: No skip_callback/set_callback/define_callbacks; callback lists are fixed at compile time.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.callback-objects-before-save-mycallback-new-class-with-befor
+  area: Validations & callbacks
+  feature: Callback objects (before_save MyCallback.new / class with before_save(record))
+  status: missing
+  gap: Callbacks must be method-name symbols; no callback objects.
+  phase: Phase 1 (callbacks, validations, errors)
+- id: validations.model-normalize-value-for-and-normalization-on-query-conditi
+  area: Validations & callbacks
+  feature: Model.normalize_value_for and normalization on query conditions
+  status: missing
+  gap: No normalization, so no normalize_value_for or normalized query conditions.
+  phase: Phase 1 (callbacks, validations, errors)

@@ -44,7 +44,8 @@ jobs:
             while IFS= read -r f; do
               case "$f" in
                 .github/workflows/*) code=true; docs=true ;;
-                docs/*|script/docs/*) docs=true ;;
+                docs/*|script/docs/*|parity/*|script/parity/*) docs=true ;;
+                spec/*|src/*) code=true; docs=true ;; # parity/features.yml names spec and source files
                 .claude/*|.github/ISSUE_TEMPLATE/*|.github/*.md|LICENSE) ;;
                 */*) code=true ;;
                 *.md) docs=true ;;
@@ -149,7 +150,7 @@ jobs:
         run: shards install --ignore-crystal-version
       - name: Run tests (SQLite; server dialects are pending without their servers)
         run: crystal spec
-  # The checks in script/docs/: links and anchors, navigation and redirects, GitBook markup.
+  # The checks in script/docs/: links and anchors, navigation and redirects, GitBook markup; and script/parity/.
   docs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
@@ -168,6 +169,8 @@ jobs:
         run: python script/docs/check_nav.py
       - name: Lint GitBook markup
         run: python script/docs/gitbook_lint.py
+      - name: Check the ActiveRecord parity tracker and its page
+        run: python script/parity/report.py --check
   # Compiles the docs' programs and tutorials, so a page cannot drift from the API.
   # The programs compile against src, so a code change runs this too.
   docs-snippets:

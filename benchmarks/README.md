@@ -1,11 +1,12 @@
 # Benchmarks
 
-Four scripts, run from the repository root with `--release`. Two need no server (SQLite in memory); two measure the
+Five scripts, run from the repository root with `--release`. Three need no server (SQLite); two measure the
 native PostgreSQL driver (`CQL::Postgres`) against a real server. None ships with results: numbers depend on your
 hardware, network, server settings and Crystal build.
 
 ```bash
 crystal run --release benchmarks/sqlite_bench.cr
+crystal run --release benchmarks/orm_vs_raw_bench.cr
 crystal run --release benchmarks/telemetry_overhead_bench.cr
 DATABASE_URL=postgres://user:pass@localhost/db crystal run --release benchmarks/pg_wire_bench.cr
 DATABASE_URL=postgres://user:pass@localhost/db crystal run --release benchmarks/pg_binary_params_bench.cr
@@ -14,6 +15,7 @@ DATABASE_URL=postgres://user:pass@localhost/db crystal run --release benchmarks/
 | Script | Measures | Needs |
 | --- | --- | --- |
 | `sqlite_bench.cr` | query building and `to_sql`, then ActiveRecord operations | nothing |
+| `orm_vs_raw_bench.cr` | what the ActiveRecord layer costs over hand-written crystal-db, statement for statement | nothing |
 | `telemetry_overhead_bench.cr` | what telemetry and the performance monitor add to one statement | nothing |
 | `pg_wire_bench.cr` | CQL's wire driver against the `pg` shard, and streaming memory | PostgreSQL |
 | `pg_binary_params_bench.cr` | text against binary bind parameters | PostgreSQL |
@@ -41,6 +43,24 @@ of the box. `Benchmark.ips` reports iterations per second, time per iteration an
 | `BENCH_ONLY` | none | run only workloads whose name contains this text, ignoring case; a filter that matches nothing exits with an error |
 
 The [Performance](../README.md#performance) table in the root README is one run of this script.
+
+## `orm_vs_raw_bench.cr`
+
+```bash
+BENCH_ONLY=find crystal run --release benchmarks/orm_vs_raw_bench.cr   # workloads whose name contains "find"
+```
+
+It seeds 10,000 `raw_users` in a temporary SQLite file and opens it twice: through CQL, and through a plain
+`DB::Database` that reads into a `record`. Each workload reports `cql` and `raw` side by side, with bytes allocated
+per iteration, so the difference is CQL's own cost for that statement.
+
+| Workload | `cql` | `raw` |
+| --- | --- | --- |
+| `find by id` | `RawUser.find(id)` | `query_one?` into a record |
+| `where + limit 20` | `RawUser.where(age: 30).limit(20).all` | `query_all` into records |
+| `pluck 100 names` | `query.limit(100).pluck(:name, as: String)` | `query_all(..., as: String)` |
+| `insert one` | `RawEvent.new("event").create!` | one `INSERT` in a transaction, as `create!` runs it |
+| `insert 500 rows in one statement` | `RawEvent.insert_all(rows)` | `exec` of one multi-row `INSERT` |
 
 ## `telemetry_overhead_bench.cr`
 

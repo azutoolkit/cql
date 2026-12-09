@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `docs/reference/parity.md`: where CQL stands on 424 ActiveRecord features, each with the specs that prove it or the gap. It is generated from `parity/features.yml` by `script/parity/report.py`, which CI runs with `--check`. `benchmarks/orm_vs_raw_bench.cr` measures the ActiveRecord layer against hand-written crystal-db, statement for statement.
 - `Model.id_from(value)` reads a stored value (a join row's foreign key) as the model's key: integers are converted to the key's width, UUID text is parsed, anything else is `nil`.
 - `Query#select(column: :alias)` selects a column under another name (`users.name AS full_name`); the alias is validated as an identifier and aliased columns follow the plain ones in the select list.
 - Open-ended ranges in hash-style `where`: `where(age: 18..)` and `where(age: ..65)` render one bound.
