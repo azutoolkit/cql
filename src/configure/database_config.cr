@@ -1,3 +1,5 @@
+require "../postgres/auth/methods"
+
 module CQL::Configure
   # Database-specific configuration interface
   abstract class DatabaseConfig
@@ -14,7 +16,7 @@ module CQL::Configure
     end
 
     def validate! : Nil
-      # Add PostgreSQL-specific validation if needed
+      CQL::Postgres::Auth::Methods.parse(auth_methods)
     end
   end
 

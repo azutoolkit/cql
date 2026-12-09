@@ -355,7 +355,7 @@ describe "CQL::Postgres against a live server" do
     engine.close
   end
 
-  it "ignores auth_methods, which CQL.configure adds to URLs, instead of sending it to the server" do
+  it "accepts auth_methods, which CQL.configure adds to URLs, without sending it to the server" do
     require_live!
     engine = PG::AsyncEngine.connect("#{LIVE_URL}#{LIVE_URL.includes?('?') ? '&' : '?'}auth_methods=cleartext,md5,scram-sha-256")
     engine.with_connection(&.query_one("SELECT 1::int4", as: Int32)).should eq 1

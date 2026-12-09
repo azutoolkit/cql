@@ -5,7 +5,7 @@ require "./wire/backend"
 
 module CQL::Postgres
   # Runs the startup exchange on a fresh stream: StartupMessage, authentication
-  # in whichever method the server asks for, then the parameter and key
+  # in the method the server asks for when `auth_methods` allows it, then the parameter and key
   # messages up to the first ReadyForQuery.
   class Handshake
     # Startup messages are small; refuse anything bigger before authenticating.
@@ -39,8 +39,10 @@ module CQL::Postgres
           raise ProtocolError.new("the server finished authentication in the middle of SCRAM") if scram && !scram.verified?
           authenticated = true
         when Wire::Backend::AuthenticationCleartext
+          @config.auth_methods.require!(Auth::Method::Cleartext)
           send { |buffer| Wire::Frontend.password(buffer, @config.password_for_authentication) }
         when Wire::Backend::AuthenticationMD5
+          @config.auth_methods.require!(Auth::Method::MD5)
           digest = Auth::MD5Password.digest(@config.user, @config.password_for_authentication, message.salt)
           send { |buffer| Wire::Frontend.password(buffer, digest) }
         when Wire::Backend::AuthenticationSASL
@@ -93,6 +95,7 @@ module CQL::Postgres
     end
 
     private def begin_scram(message : Wire::Backend::AuthenticationSASL) : Auth::ScramSha256
+      @config.auth_methods.require!(Auth::Method::ScramSha256)
       unless message.mechanisms.includes?(Auth::ScramSha256::MECHANISM)
         raise AuthenticationError.new("the server offers only unsupported SASL mechanisms: #{message.mechanisms.join(", ")}")
       end

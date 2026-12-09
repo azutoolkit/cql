@@ -75,3 +75,11 @@ describe "CQL::Configure::Config#add_validator" do
     expect_raises(ArgumentError, "pool_size above 100 is refused here") { config.validate! }
   end
 end
+
+describe "CQL::Configure::Config#validate!" do
+  it "refuses an auth_methods name the PostgreSQL driver does not know, before any connection is opened" do
+    config = CQL::Configure::Config.new
+    config.postgres.auth_methods = "scram"
+    expect_raises(ArgumentError, /auth_methods names "scram"/) { config.validate! }
+  end
+end

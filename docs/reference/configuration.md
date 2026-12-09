@@ -163,7 +163,7 @@ end
 {% tab title="PostgreSQL and CockroachDB" %}
 ```crystal
 CQL.configure do |c|
-  c.postgres.auth_methods = "scram-sha-256" # auth_methods=scram-sha-256 (ignored by the native driver)
+  c.postgres.auth_methods = "scram-sha-256" # auth_methods=scram-sha-256 (the only method the client answers)
 end
 ```
 {% endtab %}

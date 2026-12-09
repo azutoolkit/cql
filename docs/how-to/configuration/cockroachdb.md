@@ -21,7 +21,7 @@ AppDB = CQL.build_schema(:app) do
 end
 ```
 
-`CQL.build_schema` opens `config.full_db_url`, so pool, SSL (`ssl.mode`; `ssl.ca_path` as `sslrootcert`) and `adapter_options` apply, and parameters already in the URL win. CockroachDB uses the PostgreSQL settings object, so `auth_methods` is added too; the driver accepts and ignores it. Without `sslmode` in the URL, `ssl.mode` supplies it (`prefer`, or `require` in production).
+`CQL.build_schema` opens `config.full_db_url`, so pool, SSL (`ssl.mode`; `ssl.ca_path` as `sslrootcert`) and `adapter_options` apply, and parameters already in the URL win. CockroachDB uses the PostgreSQL settings object, so `auth_methods` is added too: a cluster that asks for a cleartext password needs `config.postgres.auth_methods = "cleartext"`. Without `sslmode` in the URL, `ssl.mode` supplies it (`prefer`, or `require` in production).
 
 No driver registration is needed for a schema: `CQL::Adapter::CockroachDB` rewrites the scheme to `postgres://` before crystal-db opens it. The URL needs a host.
 

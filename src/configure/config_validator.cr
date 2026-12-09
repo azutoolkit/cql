@@ -22,6 +22,8 @@ module CQL::Configure
       if config.pool_size <= 0
         raise ArgumentError.new("pool_size must be positive")
       end
+
+      config.postgres.validate!
     end
   end
 end

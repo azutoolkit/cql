@@ -102,10 +102,18 @@ describe CQL::Postgres::Config do
     config.startup_parameters.should eq({"search_path" => "public", "user" => "ada", "database" => "app", "client_encoding" => "UTF8", "application_name" => "svc"})
   end
 
-  it "drops auth_methods, written for the pg shard, instead of sending it as a startup parameter" do
-    config = CQL::Postgres::Config.parse("postgres://ada@h/app?auth_methods=cleartext,md5,scram-sha-256&search_path=public")
+  it "reads auth_methods as the methods the client may answer, and never sends it as a startup parameter" do
+    config = CQL::Postgres::Config.parse("postgres://ada@h/app?auth_methods=md5,scram-sha-256&search_path=public")
     config.startup_parameters.has_key?("auth_methods").should be_false
     config.startup_parameters["search_path"].should eq "public"
+    config.auth_methods.allows?(CQL::Postgres::Auth::Method::MD5).should be_true
+    config.auth_methods.allows?(CQL::Postgres::Auth::Method::Cleartext).should be_false
+  end
+
+  it "allows every method without auth_methods, and refuses a name it does not know" do
+    CQL::Postgres::Config.parse("postgres://ada@h/app").auth_methods.allows?(CQL::Postgres::Auth::Method::Cleartext).should be_true
+    expect_raises(ArgumentError, /auth_methods.*kerberos/) { CQL::Postgres::Config.parse("postgres://ada@h/app?auth_methods=md5,kerberos") }
+    expect_raises(ArgumentError, /auth_methods/) { CQL::Postgres::Config.parse("postgres://ada@h/app?auth_methods=") }
   end
 
   it "reads the crystal-db pool keys full_db_url adds: sizes become pool options, the rest is dropped" do

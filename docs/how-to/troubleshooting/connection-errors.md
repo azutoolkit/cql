@@ -51,9 +51,10 @@ Dir.mkdir_p("./db")
 ```text
 CQL::Postgres::InvalidAuthorization: FATAL: password authentication failed for user "app" (SQLSTATE 28P01)
 CQL::Postgres::AuthenticationError: the server requested a password but none was configured
+CQL::Postgres::AuthenticationError: the server asked for cleartext authentication, which auth_methods (scram-sha-256, md5) does not allow
 ```
 
-**Cause:** wrong credentials, or no password in the URL or `PGPASSWORD`. Put credentials in the URL's userinfo and percent-encode reserved characters (`+` as `%2B`, `@` as `%40`); `?user=` and `?password=` are rejected.
+**Cause:** wrong credentials, or no password in the URL or `PGPASSWORD`. Put credentials in the URL's userinfo and percent-encode reserved characters (`+` as `%2B`, `@` as `%40`); `?user=` and `?password=` are rejected. The last message means the server asked for a password method your `auth_methods` leaves out (`CQL.configure` allows `scram-sha-256,md5`): add the method (`config.postgres.auth_methods = "scram-sha-256,md5,cleartext"`) or change the server's.
 
 ```crystal
 CQL.configure { |c| c.db = "postgres://app:s3cr%2Bt@db.internal/app" }

@@ -113,7 +113,7 @@ The order is pool, SSL (not for SQLite), database-specific settings, then `adapt
 
 | Settings object | Adapters | URL parameters (default) |
 |---|---|---|
-| `config.postgres` | Postgres, CockroachDB | `auth_methods` (`scram-sha-256,md5`); the native driver accepts and ignores it |
+| `config.postgres` | Postgres, CockroachDB | `auth_methods` (`scram-sha-256,md5`): the password methods the client answers; a server asking for another (cleartext, by default) is refused |
 | `config.mysql` | MySql | `encoding` (`utf8mb4_unicode_ci`) |
 | `config.sqlite` | SQLite | `journal_mode` (`wal`), `synchronous` (`normal`), `cache_size` (`-4000`), `foreign_keys` (`1`), `busy_timeout` (`5000`) |
 
