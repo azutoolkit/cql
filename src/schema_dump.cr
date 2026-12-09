@@ -21,7 +21,7 @@ module CQL
   # dumper.dump_to_file("src/schemas/production_schema.cr", :ProductionDB, :production_db)
   # ```
   class SchemaDump
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     class Error < CQL::Error; end
 

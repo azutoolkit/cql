@@ -44,7 +44,7 @@ module CQL
   class Schema
     include Executor
 
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     class Error < CQL::Error; end
 

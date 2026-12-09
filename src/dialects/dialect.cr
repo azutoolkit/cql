@@ -135,13 +135,19 @@ module Expression
     abstract def truncate_table(table_name : String) : String
 
     # Generates the prefix for a CREATE TABLE statement.
-    abstract def create_table_prefix(table_name : String) : String
+    def create_table_prefix(table_name : String) : String
+      "CREATE TABLE IF NOT EXISTS #{table_name}"
+    end
 
     # Generates SQL to drop a table.
-    abstract def drop_table(table_name : String) : String
+    def drop_table(table_name : String) : String
+      "DROP TABLE IF EXISTS #{table_name}"
+    end
 
     # Generates SQL to alter a table with a specific action.
-    abstract def alter_table(table_name : String, action : String) : String
+    def alter_table(table_name : String, action : String) : String
+      "ALTER TABLE #{table_name} #{action}"
+    end
 
     # Generates SQL fragment for defining a column within a CREATE TABLE or ALTER TABLE statement.
     abstract def define_column(
@@ -200,7 +206,9 @@ module Expression
   # Handles query-specific formatting, including conditions, operators, and functions.
   module QueryDialect
     # Formats the LIMIT and OFFSET clauses.
-    abstract def format_limit_offset(limit : DB::Any, offset : DB::Any?) : String
+    def format_limit_offset(limit : DB::Any, offset : DB::Any?) : String
+      offset ? " LIMIT #{limit} OFFSET #{offset}" : " LIMIT #{limit}"
+    end
 
     # The statement that asks the database for its execution plan.
     def explain(sql : String, analyze : Bool) : String

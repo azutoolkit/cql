@@ -79,18 +79,6 @@ module Expression
       "TRUNCATE TABLE #{table_name}"
     end
 
-    def create_table_prefix(table_name : String) : String
-      "CREATE TABLE IF NOT EXISTS #{table_name}"
-    end
-
-    def drop_table(table_name : String) : String
-      "DROP TABLE IF EXISTS #{table_name}"
-    end
-
-    def alter_table(table_name : String, action : String) : String
-      "#{@@cached_strings["postgres_alter_table_prefix"]}#{table_name} #{action}"
-    end
-
     # Column operations - using optimized helper methods
     def define_column(
       column_name : String,
@@ -155,15 +143,6 @@ module Expression
         str << " (" << ddl_names(fk.references_columns, quote) << ")"
         str << " ON DELETE " << referential_action(fk.on_delete) unless fk.on_delete == :no_action
         str << " ON UPDATE " << referential_action(fk.on_update) unless fk.on_update == :no_action
-      end
-    end
-
-    # Query components - optimized implementations
-    def format_limit_offset(limit : DB::Any, offset : DB::Any?) : String
-      if offset
-        " LIMIT #{limit} OFFSET #{offset}"
-      else
-        " LIMIT #{limit}"
       end
     end
 

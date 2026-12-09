@@ -11,7 +11,7 @@ description: "Every setting on CQL::Configure::Config, its default in each envir
 | **`CQL.configure { \|c\| ... }`** | `Config` | Yields the shared config, runs `validate!`, then calls `CQL::Performance.enable_monitoring` when `monitor_performance` is true. An invalid value raises `ArgumentError` and stays assigned. |
 | **`CQL.config`** | `Config` | The shared config, built on first use from `CRYSTAL_ENV`. Same as `CQL::Configure.current`. |
 | **`CQL.reset_config!`** | `Nil` | Drops the shared config (`CQL::Configure.reset!`); the next `CQL.config` builds a fresh one. |
-| **`CQL::Configure.configured?`** | `Bool` | `true` once the shared config exists. Loading CQL already builds it (`Schema`, `Table` and `Migrator` read `CQL.config.logger`), so this is `true` unless `reset_config!` ran since. |
+| **`CQL::Configure.configured?`** | `Bool` | `true` once the shared config exists: after the first `CQL.configure` or `CQL.config` call, or the first line `Schema`, `Table` or `Migrator` logs. Loading CQL alone does not build it, and `reset_config!` discards it. |
 | **`config.validate!`** | `Nil` | Runs the validators in order: built-in, `pool`, `ssl`, the block for the adapter in `db`, `cache`. The first failure raises. |
 | **`config.add_validator(v)`** | `Nil` | Adds a `CQL::Configure::ConfigValidator` subclass. It lives on this config instance, so `reset_config!` drops it. |
 
@@ -60,7 +60,7 @@ end
 | `db` | `String` | `"sqlite3://./db/development.db"` (`"sqlite3::memory:"` in test) | Database URL. The scheme picks the adapter: `postgres://`, `postgresql://`, `cockroachdb://`, `mysql://`, `sqlite3://` (or the opaque `sqlite3::memory:`). `DATABASE_URL` is not read for you. |
 | `env` | `String` | `ENV["CRYSTAL_ENV"]? \|\| "development"` | Read when the config is built. Assigning it later changes `env` and the `sql_logging` default only; it does not re-apply the [environment strategy](#environment-strategies). |
 | `adapter_options` | `Hash(String, String)` | `{}` | Extra URL parameters, appended after the configured ones. A key the config already emits appears twice and crystal-db reads the first; to override a configured parameter put it in `db`. |
-| `logger` | `Log` | `Log.for("CQL::<Env>")`, e.g. `CQL::Development` | `Schema`, `Table`, `AlterTable` and `Migrator` capture it when CQL loads (`Log = CQL.config.logger`); a logger assigned later reaches only `effective_logger` (the `CQL.build_*` helpers). |
+| `logger` | `Log` | `Log.for("CQL::<Env>")`, e.g. `CQL::Development` | `Schema`, `Table`, `AlterTable` and `Migrator` read it each time they log, so a logger assigned at any time receives their lines. |
 | `log_level` | `Log::Severity` | `Debug` (development and unknown), `Error` (test), `Info` (production) | Applied to `logger` by `effective_logger`. |
 | `migrations_table` | `Symbol` | `:schema_migrations` (`:test_migrations` in test) | Table `CQL.build_migrator` records migrations in. |
 | `schema_dir` | `String` | `"src/schemas"` | Directory of the generated schema file. |

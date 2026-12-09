@@ -61,22 +61,6 @@ describe CQL::Query do
 
       select_query.should eq({output.strip, [] of DB::Any})
     end
-
-    # it "handles subqueries in SELECT clause" do
-    #   subquery = Northwind.query.from(:orders).select(:customer_id).where { orders.total > 1000 }
-    #   select_query = Northwind.query
-    #     .from(:customers)
-    #     .select(:name, :city, subquery.as(:high_value_orders))
-    #     .to_sql
-
-    #   output = <<-SQL
-    #     SELECT customers.name, customers.city,
-    #     (SELECT orders.customer_id FROM orders WHERE orders.total > ?) AS high_value_orders
-    #     FROM customers
-    #   SQL
-
-    #   select_query.should eq({output.strip, [1000]})
-    # end
   end
 
   describe "WHERE clause" do

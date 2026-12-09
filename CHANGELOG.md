@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Loading CQL no longer builds the shared configuration: `CQL::Configure.configured?` is `false` until the first `CQL.configure` or `CQL.config` call, or the first logged line.
+- `create_table_prefix`, `drop_table`, `alter_table` and `format_limit_offset` have default implementations in the dialect modules (the SQL all three built-in dialects shared); a dialect of your own no longer has to define them.
 - `Collection#ids` and `ManyCollection#ids` return an array of the target's key type, `ids=` and `<name>_ids=` take any array of ids, and `delete(id)` takes an `Int`, `String` or `UUID` instead of the owner's key type.
 - Assigning attributes from a hash converts a number of another width instead of dropping it: any integer into an integer attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` attribute.
 - `Dialect` has a new abstract `table_exists_query`, which `Migrator.ready?` uses instead of an adapter `case`: a dialect of your own must implement it.
@@ -44,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A logger assigned to `CQL.config.logger` after CQL is loaded receives the lines of `Schema`, `Table`, `AlterTable`, `Migrator`, `SchemaDump` and the rollback hooks. They captured the logger in a constant at load time, so only a logger configured before `require "cql"` finished was ever used.
 - `SchemaDump` on PostgreSQL and MySQL (and CockroachDB, through the PostgreSQL path; not run against one) writes a composite foreign key as one `foreign_key`, read per constraint (`pg_constraint`; `KEY_COLUMN_USAGE` joined to `REFERENTIAL_CONSTRAINTS`). The MySQL query used to select the rules from `KEY_COLUMN_USAGE`, which does not have them.
 - `structure_dump` for a URL without a user leaves `--username` / `--user` out instead of passing it empty, and a URL without a database name raises `CQL::Error` instead of `IndexError`.
 - `has_many` collections soft delete soft-deletable targets: `delete_all` and `delete(id)` set `deleted_at` (and run destroy callbacks) instead of removing the rows.

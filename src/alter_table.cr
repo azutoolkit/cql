@@ -20,7 +20,7 @@ module CQL
       change_column(*args, **options, sql_type: SQLType.parse(sql_type.to_s))
     end
 
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
     # In declaration order, each built against the table as it was named then, so a later
     # `rename_table` in the same block does not rename the statements before it.
     @statements = [] of Expression::AlterTable | Expression::AlterAction

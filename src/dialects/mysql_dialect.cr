@@ -149,18 +149,6 @@ module Expression
       "TRUNCATE TABLE #{table_name}"
     end
 
-    def create_table_prefix(table_name : String) : String
-      "CREATE TABLE IF NOT EXISTS #{table_name}"
-    end
-
-    def drop_table(table_name : String) : String
-      "DROP TABLE IF EXISTS #{table_name}"
-    end
-
-    def alter_table(table_name : String, action : String) : String
-      "ALTER TABLE #{table_name} #{action}"
-    end
-
     # Column operations - using optimized helper methods
     def define_column(
       column_name : String,
@@ -243,15 +231,6 @@ module Expression
     # MySQL-specific constraint handling
     def define_check_constraint(constraint : CQL::CheckConstraint, quote : Bool = false) : String
       raise CQL::MySqlUnsupportedFeatureError.new("CHECK constraints (Note: Supported in MySQL >= 8.0.16, but CQL avoids for broader compatibility)")
-    end
-
-    # Query components - optimized implementations
-    def format_limit_offset(limit : DB::Any, offset : DB::Any?) : String
-      if offset
-        " LIMIT #{limit} OFFSET #{offset}"
-      else
-        " LIMIT #{limit}"
-      end
     end
 
     # MySQL requires a LIMIT before OFFSET, so use the "no limit" sentinel.

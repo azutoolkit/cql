@@ -118,7 +118,7 @@ module CQL
   # migrator.up
   # ```
   class Migrator
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     getter schema : CQL::Schema
     getter config : MigratorConfig

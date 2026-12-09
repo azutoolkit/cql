@@ -3,7 +3,7 @@ module CQL
   # Undo steps for in-memory state (such as a table declaration changed by `Schema#alter`) that the work inside one
   # transaction changed. Only the fiber that runs the transaction touches them.
   class RollbackHooks
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     @hooks = [] of ->
 

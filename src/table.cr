@@ -45,7 +45,7 @@ module CQL
       timestamps(*args, **options, sql_type: SQLType.parse(sql_type.to_s))
     end
 
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     property table_name : Symbol
 

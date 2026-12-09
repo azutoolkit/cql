@@ -10,7 +10,7 @@ module CQL
   # `DatabaseSource` (crystal-db's pool) is the default. `Postgres::EngineSource`
   # runs a schema on the native `AsyncEngine`'s pool.
   abstract class ConnectionSource
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     # :nodoc: Called even when a schema has an active transaction frame.
     def validate! : Nil
