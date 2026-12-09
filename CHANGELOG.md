@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - `where_primary_key` (and what uses it) on a query that joins a table with a column of the same name as the model's key filters by the model's key instead of raising `ArgumentError` ("ambiguous").
+- `delete_all` on a `distinct` query with a limit or offset reads the ids from a select of the model's own columns instead of `SELECT DISTINCT id ... ORDER BY other_column`, which PostgreSQL refuses. An order by a joined table's column is still refused there (generated SQL checked; not run against a PostgreSQL server).
 - `Query#unscope(:joins)` also takes the joined tables out of the query; they stayed in `FROM`, as a cross join.
 - A `having { }` block reads a dotted Symbol (`count(:"c.balance")`) as `alias.column`, as it reads a String and as `where`, `select`, `order` and `group` do; it used to look for a column of that whole name.
 - A logger assigned to `CQL.config.logger` after CQL is loaded receives the lines of `Schema`, `Table`, `AlterTable`, `Migrator`, `SchemaDump` and the rollback hooks. They captured the logger in a constant at load time, so only a logger configured before `require "cql"` finished was ever used.

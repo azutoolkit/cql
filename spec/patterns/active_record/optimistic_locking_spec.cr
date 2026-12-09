@@ -97,6 +97,35 @@ class Int64Product
   optimistic_locking version_column: :version
 end
 
+# A product whose `after_update` fails on demand, to check the version after `save` rolls the update back.
+class FailingAfterUpdateProduct
+  include CQL::ActiveRecord::Model(Int32)
+  include CQL::ActiveRecord::OptimisticLocking
+
+  db_context OPTIMISTIC_LOCKING_TEST_SCHEMA, :products
+
+  class_property? failing = false
+
+  property id : Int32?
+  property name : String
+  property price : Float64
+  property stock : Int32
+  property version : Int32
+  property created_at : Time
+  property updated_at : Time
+
+  def initialize(@name = "", @price = 0.0, @stock = 0, @version = 1, @created_at = Time.utc, @updated_at = Time.utc)
+  end
+
+  optimistic_locking version_column: :version
+  after_update :fail_on_demand
+
+  private def fail_on_demand
+    raise "after_update failed" if @@failing
+    true
+  end
+end
+
 # Optimistic locking together with soft deletes
 class SoftLockedProduct
   include CQL::ActiveRecord::Model(Int32)
@@ -162,6 +191,20 @@ module CQL::ActiveRecord::OptimisticLockingSpec
       # Clean up after all tests
       OPTIMISTIC_LOCKING_TEST_SCHEMA.products.drop!
       OPTIMISTIC_LOCKING_TEST_SCHEMA.int64_products.drop!
+    end
+
+    it "puts its version back when an after_update callback raises, so the next save is not refused" do
+      product = FailingAfterUpdateProduct.new("Lamp", 10.0, 1)
+      product.save!
+      FailingAfterUpdateProduct.failing = true
+      product.name = "Desk"
+      expect_raises(Exception, "after_update failed") { product.save! }
+      product.version.should eq 1
+      FailingAfterUpdateProduct.failing = false
+      product.save!
+      {product.version, Product.find!(product.id!).name}.should eq({2, "Desk"})
+    ensure
+      FailingAfterUpdateProduct.failing = false
     end
 
     it "puts its version back when the update's transaction rolls back, so the next update is not refused" do

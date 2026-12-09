@@ -807,9 +807,27 @@ module CQL
           query.all(as: as_kind)
         end
 
-        # The query whose ids `delete_all` removes; the order only matters under a limit or offset.
-        private def id_scope : QueryBuilder(T)
-          @query.limit || @query.offset ? self : unscope(:order)
+        # The ids `delete_all` removes, once each, in the query's order when *ordered*. The order decides
+        # the rows only under a limit or offset. There, a DISTINCT query's ids are read from the rows it
+        # selects: PostgreSQL refuses DISTINCT beside an ORDER BY column an id-only select list lacks.
+        private def ids_to_delete(ordered : Bool) : Array
+          if @query.limit || @query.offset
+            return ids_of_selected_rows if @query.distinct? || @query.distinct_on?
+            ids(as: T.stored_id_type).uniq
+          elsif ordered
+            unscope(:distinct).ids(as: T.stored_id_type).uniq
+          else
+            unscope(:order).ids(as: T.stored_id_type)
+          end
+        end
+
+        # Reads the model's own columns whatever the query selected, without preloads.
+        private def ids_of_selected_rows : Array
+          query = @query.clone
+          query.columns.clear
+          query.select_expressions.clear if query.select_expressions?
+          query.columns.concat(@query.schema.tables[T.table].columns.values)
+          query.all(as: T).map { |record| CQL::ActiveRecord::IdChunks.bound(record.id) }.uniq
         end
 
         # Get maximum value of a column
@@ -873,13 +891,13 @@ module CQL
         # order. Other models delete by id in bulk (soft-deletable models set `deleted_at`) and ignore
         # *batch_size*.
         def delete_all(batch_size : Int32 = DESTROY_BATCH_SIZE) : Int64
-          return persistence_model.delete_ids(id_scope.ids(as: T.stored_id_type)) unless T.destroy_callbacks? || T.delete_applies_dependents?
+          return persistence_model.delete_ids(ids_to_delete(ordered: false)) unless T.destroy_callbacks? || T.delete_applies_dependents?
           raise ArgumentError.new("batch_size must be positive, got #{batch_size}") unless batch_size > 0
 
           slice_size = {batch_size, @query.schema.adapter.dialect.max_bind_params}.min
           deleted = 0_i64
           @query.schema.transaction do
-            destroyable_ids.each_slice(slice_size) do |keys|
+            ids_to_delete(ordered: true).each_slice(slice_size) do |keys|
               deleted += records_with_keys(keys).count(&.delete!)
             end
           end
@@ -889,19 +907,11 @@ module CQL
         # How many records `delete_all` loads at a time when it has to run their destroy callbacks.
         DESTROY_BATCH_SIZE = 500
 
-        # The matching ids, once each, in the query's order. Without a limit or offset DISTINCT changes
-        # nothing but the duplicates dropped here, and PostgreSQL refuses it beside an ORDER BY column
-        # the id-only select list lacks.
-        private def destroyable_ids : Array
-          scope = @query.limit || @query.offset ? self : unscope(:distinct)
-          scope.ids(as: T.stored_id_type).uniq
-        end
-
         # The records with *keys*, in that order, loaded by key alone: the keys were read through the
         # query's conditions and joins, which an earlier record's callbacks may no longer satisfy.
         private def records_with_keys(keys : Array) : Array(T)
-          by_key = clone_builder
-            .tap(&.query.unscope(:where, :joins, :order, :limit, :offset, :group, :having, :distinct, :lock))
+          by_key = QueryBuilder(T).new(@query.clone, @model_class, @preload_specs.dup)
+            .tap(&.query.unscope(:select, :where, :joins, :order, :limit, :offset, :group, :having, :distinct, :lock))
             .where_primary_key(keys).all.index_by(&.id)
           keys.compact_map { |key| by_key[T.id_from(key)]? }
         end
