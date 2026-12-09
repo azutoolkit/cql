@@ -495,6 +495,19 @@ module CQL
       transaction(isolation: level, read_only: read_only) { |tx| yield tx }
     end
 
+    # :nodoc:
+    # Runs the block in a transaction, a savepoint inside an open one, as `transaction` does. On a lent
+    # connection with no transaction of this schema's open, the block runs as is: the caller may have begun
+    # a transaction there, which only they can nest in (bind the transaction object for savepoints).
+    def atomically(&) : Nil
+      if settled_frame || @source.begins_transactions?
+        transaction { yield }
+      else
+        @source.validate!
+        yield
+      end
+    end
+
     def transaction(tx : DB::Transaction, &)
       @source.validate!
       raise CQL::Error.new("Transaction is closed") if tx.closed?

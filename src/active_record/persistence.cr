@@ -188,8 +188,12 @@ module CQL
         end
 
         # Save the record to the database or update it if it already exists
-        # - **@return** [Bool] True if saved; false if the record is invalid (see `errors`) or a callback halted
+        # - **@return** [Bool] True if saved; false if the record is invalid (see `errors`), a callback halted, or an after callback rolled the write back with `DB::Rollback`
         # - **@raise** [CQL::RecordNotFound] If a saved record's row is gone (deleted, or its insert rolled back)
+        #
+        # The write and the `after_create`/`after_update`/`after_save` callbacks run in one transaction: a
+        # callback that raises rolls the write back (`DB::Rollback` does too, and `save` then returns false).
+        # A record bound to a bare `DB::Connection` is the exception: its write runs as is.
         #
         # **Example** Saving a record
         #
@@ -213,32 +217,37 @@ module CQL
           return false unless run_callbacks(:before_save)
 
           # A record with an id is updated, even a soft-deleted one, whose `persisted?` is false
-          success = if new_record?
-            # Create path
-            return false unless run_callbacks(:before_create)
-            # Already validated above; the instance create! would validate again
-            result = persistence_model.create!(self)
-            create_success = !result.nil?
-            if create_success
-              self.id = result.id!
-              self.clear_changes! if self.responds_to?(:clear_changes!)
+          creating = new_record?
+          return false unless run_callbacks(creating ? :before_create : :before_update)
+
+          saved = false
+          begin
+            persistence_schema.atomically do
+              write_with_after_callbacks(creating)
+              saved = true
             end
-            run_callbacks(:after_create) if create_success
-            create_success
-          else
-            # Update path
-            return false unless run_callbacks(:before_update)
-            result = update!
-            # Note: id is already set on the instance
-            update_success = !result.nil?
-            run_callbacks(:after_update) if update_success
-            update_success
+          ensure
+            # The insert's rollback hook holds a copy of a struct record: forget the id here too. (A struct
+            # keeps its id when COMMIT itself is refused, which only that hook sees.)
+            clear_id! if creating && !saved
           end
+          saved
+        end
 
-          # Run after save callbacks
-          run_callbacks(:after_save) if success
-
-          success
+        # The write and the callbacks after it, which `save_record` runs in one transaction (a savepoint
+        # inside an open one): a callback that raises undoes the write.
+        private def write_with_after_callbacks(creating : Bool) : Nil
+          if creating
+            # Already validated; the instance create! would validate again. A struct is inserted as a copy:
+            # the id comes back from it.
+            self.id = persistence_model.create!(self).id!
+            self.clear_changes! if self.responds_to?(:clear_changes!)
+            run_callbacks(:after_create)
+          else
+            update!
+            run_callbacks(:after_update)
+          end
+          run_callbacks(:after_save)
         end
 
         # Automatically set timestamp fields before save
@@ -253,7 +262,7 @@ module CQL
         # Raises an exception if the record cannot be saved
         # - **@return** [Bool] True when saved
         # - **@raise** [CQL::RecordInvalid] If the record is invalid (as `Validations::ValidationError`)
-        # - **@raise** [CQL::RecordNotSaved] If a callback halts the save
+        # - **@raise** [CQL::RecordNotSaved] If a callback halts the save or rolls it back with `DB::Rollback`
         # - **@raise** [CQL::RecordNotFound] If a saved record's row is gone (deleted, or its insert rolled back)
         #
         # **Example** Saving a record with exception handling

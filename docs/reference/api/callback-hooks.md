@@ -146,6 +146,8 @@ post.delete! # before_destroy, after_destroy
 | `false` from an `after_*` | The remaining callbacks of that event are skipped; the next event still runs (`after_save` follows a halted `after_create`). The database change stays. |
 | anything else, including `nil` | The chain continues. Return `true` explicitly so a trailing `false` cannot halt by accident. |
 
+Steps 6 to 8 of `save` run in one transaction, a savepoint when one is already open. An exception from `after_create`, `after_update` or `after_save` rolls the `INSERT` or `UPDATE` back and propagates; `DB::Rollback` rolls it back and makes `save` return `false` (`save!` raises `CQL::RecordNotSaved`). The `before_*` callbacks run before that transaction opens. A `DB::Rollback` from one of these callbacks ends at the save's own transaction: to abort a transaction of yours around the `save`, raise another exception. The timestamps `save` set stay on the record. A record bound to a bare `DB::Connection` (`Model.on(connection)`) is written without that transaction, because CQL cannot see whether the connection is already in one; bind the `DB::Transaction` to get the savepoint. There an exception from an after callback, `DB::Rollback` included, goes to the caller with the row still written in the connection's transaction.
+
 ## Helper methods
 
 | Method | Returns | Behavior |

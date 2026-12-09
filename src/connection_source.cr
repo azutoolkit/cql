@@ -19,6 +19,12 @@ module CQL
     # Lends one connection to the block and takes it back afterwards.
     abstract def using_connection(& : DB::Connection -> _)
 
+    # Whether a transaction opened here is known to be the connection's first. False for a connection the
+    # caller lent: it may be inside a transaction of theirs, and crystal-db refuses to begin a second one.
+    def begins_transactions? : Bool
+      true
+    end
+
     # Runs the block in a transaction on one connection: committed when the
     # block returns, rolled back when it raises. `DB::Rollback` rolls back
     # quietly and makes this return nil.

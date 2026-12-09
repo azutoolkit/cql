@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `save` and `save!` run the write and the `after_create`/`after_update`/`after_save` callbacks in one transaction (a savepoint inside an open one): a callback that raises rolls the row back, and a `DB::Rollback` from one makes `save` return `false`. Each `save` outside a transaction now sends `BEGIN` and `COMMIT` around its statement and publishes transaction telemetry events. Those callbacks therefore run before `COMMIT`, and a `DB::Rollback` raised in one no longer reaches a transaction of yours around the `save`. A record bound to a bare `DB::Connection` is written as before, without a transaction.
 - Loading CQL no longer builds the shared configuration: `CQL::Configure.configured?` is `false` until the first `CQL.configure` or `CQL.config` call, or the first logged line.
 - `create_table_prefix`, `drop_table`, `alter_table` and `format_limit_offset` have default implementations in the dialect modules (the SQL all three built-in dialects shared); a dialect of your own no longer has to define them.
 - `Collection#ids` and `ManyCollection#ids` return an array of the target's key type, `ids=` and `<name>_ids=` take any array of ids, and `delete(id)` takes an `Int`, `String` or `UUID` instead of the owner's key type.

@@ -31,6 +31,10 @@ module CQL
       validate!
       yield @connection
     end
+
+    def begins_transactions? : Bool
+      false
+    end
   end
 
   class BorrowedTransactionSource < BorrowedConnectionSource
@@ -49,6 +53,11 @@ module CQL
 
     def transaction(before_begin : String, & : DB::Transaction -> _)
       raise ArgumentError.new("Cannot change transaction modes inside a borrowed transaction")
+    end
+
+    # Its transactions are savepoints of the lent one.
+    def begins_transactions? : Bool
+      true
     end
   end
 

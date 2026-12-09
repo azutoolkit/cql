@@ -64,7 +64,7 @@ DB.open("sqlite3://./accounts.db") do |db|
 end
 ```
 
-Passing the transaction object allows nested savepoints. CQL never commits or rolls back the caller's outer transaction. A binding rejects execution after that transaction closes. A bare connection does not expose its external transaction owner; pass the transaction object when an operation needs nested transactions. Caller-managed rollback does not promise restoration of in-memory records.
+Passing the transaction object allows nested savepoints. CQL never commits or rolls back the caller's outer transaction. A binding rejects execution after that transaction closes. A bare connection does not expose its external transaction owner; pass the transaction object when an operation needs nested transactions. For the same reason `save` on a record bound to a bare connection writes without the savepoint it otherwise opens, so an `after_*` callback that raises leaves the row written. Caller-managed rollback does not promise restoration of in-memory records.
 
 `Account.query.using(connection)` and `.using(transaction)` use the same binding machinery. Generic `CQL::Executor` objects remain available for reads through `using`; records hydrated through them reject writes and transaction operations that the executor cannot provide. Raw CQL statements retain their existing `using` behavior.
 

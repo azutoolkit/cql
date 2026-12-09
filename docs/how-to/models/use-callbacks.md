@@ -83,6 +83,12 @@ user.save!        # raises CQL::RecordNotSaved: Failed to save the record
 
 Only `false` halts; `nil` continues. A `false` from an `after_*` callback skips the later callbacks of that event, but the row is already written.
 
+To undo the write from an `after_create`, `after_update` or `after_save`, raise: `save` runs the write and those callbacks in one transaction (a savepoint inside a transaction of yours), so the exception rolls the row back before it reaches the caller. `raise DB::Rollback.new` rolls back without an exception: `save` returns `false` and `save!` raises `CQL::RecordNotSaved`.
+
+{% hint style="warning" %}
+These callbacks run before `COMMIT`, and a transaction of yours around the `save` can still roll back after them. Send mail, enqueue jobs and notify other processes once your outermost transaction has committed, not from an `after_*` callback.
+{% endhint %}
+
 ## Know What Skips Callbacks
 
 `save`, `save!` and the instance `delete!` (soft delete: `delete!`, `force_delete!`) run callbacks. `create!`, `update!`, `touch` and most class-level writes skip them; the [Callback Hooks Reference](../../reference/api/callback-hooks.md) lists every call.
