@@ -168,6 +168,11 @@ describe CQL::Paging do
     expect_raises(ArgumentError, "per_page must be 1 or greater") { CQL::Paging.offset(1, 0) }
     expect_raises(ArgumentError, "page must be 1 or greater") { TestUser.page(0, 10) }
     expect_raises(ArgumentError, "page must be 1 or greater") { CQL::Repository(TestUser, Int32).new(UserDB, :users).page(-1) }
+    expect_raises(ArgumentError, "per_page must be 1 or greater") { TestUser.per_page(-1) }
+    expect_raises(ArgumentError, "per_page must be 1 or greater") { CQL::Repository(TestUser, Int32).new(UserDB, :users).per_page(0) }
+    expect_raises(ArgumentError, "limit must be 1 or greater") { TestUser.after_cursor(1, limit: -1) }
+    expect_raises(ArgumentError, "limit must be 1 or greater") { TestUser.before_cursor(1, limit: 0) }
+    expect_raises(ArgumentError, "limit must be 1 or greater") { TestUser.paginate_by(:id, 1, limit: -1) }
   end
 end
 

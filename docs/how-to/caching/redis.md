@@ -111,7 +111,7 @@ cache.stats                      # type, key_prefix, hits, misses, hit_rate_perc
 
 Redis errors are rescued: reads return `nil`, writes `false`, `size` 0. `increment_version` is the exception: it raises, because a made-up version would look like a real one. The hit and miss counters live in your process.
 
-A tag set lives as long as its longest-lived member: tagging an entry that has a TTL gives the set that TTL (never shortening one it already has), and tagging an entry without a TTL keeps the set for good. The TTL is the entry's at the moment it is tagged: after `set` replaces a tagged entry with a longer TTL, call `tag_cache` again (`FragmentCache` does), or the set can expire before the entry and `invalidate_tags` would miss it. `tag_cache` returns `false` for a key that does not exist. `size` can count a key twice while the keyspace is being rehashed, as `SCAN` may return it twice.
+A tag set lives as long as its longest-lived member: tagging an entry that has a TTL gives the set that TTL (never shortening one it already has), and tagging an entry without a TTL keeps the set for good. `set` and `set_multi` untag the entry they replace, so a tag of the old value never deletes the new one: call `tag_cache` after them to tag the new value (`FragmentCache` does). `tag_cache` returns `false` for a key that does not exist. `size` can count a key twice while the keyspace is being rehashed, as `SCAN` may return it twice.
 
 ```bash
 redis-cli -u "$REDIS_URL" ping        # PONG

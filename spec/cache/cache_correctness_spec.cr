@@ -226,6 +226,40 @@ describe CQL::Cache::RedisCache do
       raw.keys("correctness:*").should be_empty
     end
 
+    it "does not let the tags of a replaced value remove the new one" do
+      cache.set("a", "old")
+      cache.tag_cache("a", ["t"])
+      cache.set("a", "new", 1.minute)
+
+      cache.invalidate_tags(["t"]).should eq(0)
+      cache.get("a").should eq("new")
+      raw.pttl("correctness:a").should be_close(60_000, 5_000)
+      raw.exists("correctness:a:tags").should eq(0)
+    end
+
+    it "drops the tags of values replaced by set_multi and of a key set again after a delete" do
+      cache.set_multi({"a" => "old", "b" => "old"})
+      cache.tag_cache("a", ["t"])
+      cache.tag_cache("b", ["t"])
+      cache.set_multi({"a" => "new"})
+      cache.delete("b")
+      cache.set("b", "new")
+
+      cache.invalidate_tags(["t"]).should eq(0)
+      cache.get_multi(["a", "b"]).should eq({"a" => "new", "b" => "new"})
+    end
+
+    it "clears and counts only its own keys when its prefix holds glob characters" do
+      starred = CQL::Cache::RedisCache.new(CQL::Cache::RedisCache::Config.new(url: "redis://localhost:6379/15", key_prefix: "correct*"))
+      cache.set("kept", "v")
+      starred.set("own", "v")
+
+      starred.size.should eq(1)
+      starred.clear.should be_true
+      cache.get("kept").should eq("v")
+      starred.get("own").should be_nil
+    end
+
     it "lets the tag sets of expiring entries expire with them" do
       cache.set("short", "v", 30.seconds)
       cache.set("long", "v", 2.minutes)

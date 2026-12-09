@@ -300,7 +300,7 @@ module CQL
     # user_repo.per_page(10)
     # ```
     def per_page(per_page)
-      query.limit(per_page).all(T)
+      query.limit(Paging.limit(per_page, "per_page")).all(T)
     end
   end
 end

@@ -7,5 +7,11 @@ module CQL
       raise ArgumentError.new("per_page must be 1 or greater, got #{per_page}") if per_page < 1
       (page - 1) * per_page
     end
+
+    # *limit* itself, once it is known to ask for at least one row: a negative LIMIT is unbounded on SQLite.
+    def self.limit(limit : Int32, name : String = "limit") : Int32
+      raise ArgumentError.new("#{name} must be 1 or greater, got #{limit}") if limit < 1
+      limit
+    end
   end
 end

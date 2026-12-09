@@ -52,6 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `where_primary_key` (and what uses it) on a query that joins a table with a column of the same name as the model's key filters by the model's key instead of raising `ArgumentError` ("ambiguous").
 - `delete_all` on a `distinct` query with a limit or offset reads the ids from a select of the model's own columns instead of `SELECT DISTINCT id ... ORDER BY other_column`, which PostgreSQL refuses. An order by a joined table's column is still refused there (generated SQL checked; not run against a PostgreSQL server).
+- `per_page`, `after_cursor`, `before_cursor` and `paginate_by` on models, and `Repository#per_page`, raise `ArgumentError` for a limit below 1. SQLite reads a negative `LIMIT` as no limit, so `per_page(-1)` returned the whole table.
+- `RedisCache#set` and `#set_multi` drop the tags of the value they replace, as `MemoryCache` does: invalidating an old tag no longer deletes the new value. `set_multi` without a TTL sends one `SET` per entry instead of one `MSET`.
+- `RedisCache#clear` and `#size` match their key prefix literally. A prefix with `*`, `?`, `[` or `\` was read as a `SCAN` pattern and could count and delete another cache's keys.
 - `Migrator#redo` applies its migration again when an older migration is pending; it used to roll the migration back, then fail with "Another migrator rolled back ..." and leave it rolled back.
 - Rolling a migration back removes its record by version. After its class was renamed, `down` ran and the record stayed, so the next rollback ran `down` again. A rollback that finds no record to remove raises `Migrator::Error`.
 - `rollback`, `down`, `down_to` and `redo` raise `Migrator::Error` ("Migration source is missing for applied version N") when an applied version newer than the oldest one they would revert has no loaded migration class. They used to skip it and revert the migration beneath it.

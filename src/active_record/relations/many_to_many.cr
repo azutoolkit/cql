@@ -124,10 +124,9 @@ module CQL::ActiveRecord::Relations
           end
         end
         grouped = {} of String => Array({{klass.id}})
-        links.each do |owner_id, target_id|
+        links.uniq.each do |owner_id, target_id|
           if target = targets[target_id]?
-            items = (grouped[owner_id] ||= [] of {{klass.id}})
-            items << target unless items.any? { |item| item.id == target.id }
+            (grouped[owner_id] ||= [] of {{klass.id}}) << target
           end
         end
         records.map! do |record|

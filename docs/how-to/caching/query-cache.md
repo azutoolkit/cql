@@ -130,7 +130,7 @@ CQL::Cache::CacheKeyBuilder.new("myapp").add_component("posts").add_param("page"
 # => "myapp:posts:<md5 of the parameters>"
 ```
 
-Tags work with both stores; deleting, replacing or evicting a `MemoryCache` entry also removes it from its tags. Keys hash each parameter with its type, so `[1, 2]` and `["1,2"]` never share an entry.
+Tags work with both stores; replacing an entry removes it from its tags in both stores; deleting or evicting a `MemoryCache` entry does too. Keys hash each parameter with its type, so `[1, 2]` and `["1,2"]` never share an entry.
 
 `FragmentCache` stores each value with its strategy's metadata and asks the strategy on every read: an entry the strategy calls stale is deleted and read as a miss, whatever TTL it has left. So a `TimestampInvalidation.new(10.minutes)` caps every entry at 10 minutes, and `VersionInvalidation#increment_version(key)` drops the entry stored under that key, in the process that called it: versions are kept in memory, not in the store.
 

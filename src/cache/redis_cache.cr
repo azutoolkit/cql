@@ -80,17 +80,31 @@ module CQL
         end
 
         begin
-          if ttl
-            # Milliseconds, so sub-second TTLs keep; PX must be at least 1
-            @redis.set(prefixed_key, value, px: Math.max(ttl.total_milliseconds.ceil.to_i64, 1_i64))
-          else
-            @redis.set(prefixed_key, value)
-          end
+          # Milliseconds, so sub-second TTLs keep; PX must be at least 1
+          lifetime = ttl ? Math.max(ttl.total_milliseconds.ceil.to_i64, 1_i64).to_s : ""
+          @redis.eval(SET_SCRIPT, [prefixed_key, "#{prefixed_key}:tags"], [value, lifetime, "#{@key_prefix}:tag:"])
           true
         rescue Redis::Error
           false
         end
       end
+
+      # Stores ARGV[1] at KEYS[1] for ARGV[2] milliseconds (for good when empty) and, in the same step,
+      # drops the tags of the value it replaces (KEYS[2], and the tag sets under ARGV[3]): a tag of the
+      # old value must not invalidate the new one. The tag sets are named inside the script, so it needs a
+      # single Redis (no Cluster), like `invalidate_tags`.
+      private SET_SCRIPT = <<-LUA
+        for _, tag in ipairs(redis.call('SMEMBERS', KEYS[2])) do
+          redis.call('SREM', ARGV[3] .. tag, KEYS[1])
+        end
+        redis.call('DEL', KEYS[2])
+        if ARGV[2] == '' then
+          redis.call('SET', KEYS[1], ARGV[1])
+        else
+          redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+        end
+        return 1
+        LUA
 
       def delete(key : String) : Bool
         prefixed_key = prefixed_key(key)
@@ -143,27 +157,9 @@ module CQL
         result
       end
 
+      # One `set` per entry, with or without a TTL: each drops the tags of the value it replaces, which MSET cannot.
       def set_multi(data : Hash(String, String), ttl : Time::Span? = nil) : Bool
-        return true if data.empty?
-
-        begin
-          if ttl
-            # Redis doesn't have msetex, so we need to set them individually
-            data.each do |key, value|
-              return false unless set(key, value, ttl)
-            end
-          else
-            # Use MSET for atomic multi-set without TTL
-            prefixed_data = {} of String => String
-            data.each do |key, value|
-              prefixed_data[prefixed_key(key)] = value
-            end
-            @redis.mset(prefixed_data)
-          end
-          true
-        rescue Redis::Error
-          false
-        end
+        data.all? { |key, value| set(key, value, ttl) }
       end
 
       def delete_multi(keys : Array(String)) : Int32
@@ -327,12 +323,17 @@ module CQL
       private def each_key_batch(& : Array(String) ->) : Nil
         cursor = "0"
         loop do
-          reply = @redis.scan(cursor, "#{@key_prefix}:*", SCAN_BATCH)
+          reply = @redis.scan(cursor, "#{literal_prefix}:*", SCAN_BATCH)
           cursor = reply[0].as(String)
           keys = reply[1].as(Array).map(&.to_s)
           yield keys unless keys.empty?
           break if cursor == "0"
         end
+      end
+
+      # The prefix as a SCAN pattern that matches only itself.
+      private def literal_prefix : String
+        @key_prefix.gsub(/[\\*?\[\]]/) { |special| "\\#{special}" }
       end
 
       # Tag sets, per-key tag lists and version counters live under the prefix beside the entries.
