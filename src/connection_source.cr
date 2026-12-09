@@ -52,11 +52,19 @@ module CQL
       end
     rescue ex
       if begun.nil?
-        connection.close if before_begin
+        before_begin ? connection.close : release_failed_begin(connection, ex)
       elsif !begun.closed?
         roll_back_or_release(begun)
       end
       raise ex
+    end
+
+    # crystal-db marks the connection as in a transaction before it sends BEGIN, and keeps the mark when BEGIN
+    # fails: the next borrower would be told of an existing transaction. Its own refusal of a second transaction
+    # raises before anything changed, and the mark it found is another transaction's to keep.
+    private def release_failed_begin(connection : DB::Connection, error : Exception) : Nil
+      return if error.class == DB::Error && error.message.to_s.starts_with?("There is an existing transaction")
+      connection.release_from_transaction
     end
 
     # ROLLBACK also releases crystal-db's transaction flag. When it fails (SQLite rolled back by itself after a disk

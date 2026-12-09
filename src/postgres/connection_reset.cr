@@ -36,7 +36,7 @@ module CQL::Postgres
     end
 
     private def run(connection : Connection, sql : String) : Nil
-      connection.session.simple_query(sql, timeout: @timeout)
+      connection.session.simple_query(sql, timeout: @timeout.positive? ? @timeout : nil)
     end
   end
 end
