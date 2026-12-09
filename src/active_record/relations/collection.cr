@@ -156,9 +156,9 @@ module CQL::ActiveRecord::Relations
     # ```
     # user.posts.ids
     # ```
-    def ids : Array(Pk)
+    def ids
       load_records unless @loaded
-      @records.compact_map(&.id).map(&.as(Pk))
+      @records.compact_map(&.id)
     end
 
     # Adds a record to the collection, as `create(record)` does.
@@ -351,8 +351,7 @@ module CQL::ActiveRecord::Relations
     # ```
     def delete(record : Target)
       record = record.with_binding(binding)
-      record_id = safe_id(record, Pk)
-      delete(record_id)
+      delete(target_record_id(record))
     end
 
     # Delete the associated record from the parent record if it exists
@@ -365,14 +364,9 @@ module CQL::ActiveRecord::Relations
     # post = user.posts.create(title: "Hello World")
     # user.posts.delete(post.id!) # => true
     # ```
-    def delete(id : Pk)
+    def delete(id : Int | String | UUID)
       result = safe_db_operation do
-        CQL::Delete
-          .new(Target.on(binding).schema)
-          .from(Target.table)
-          .where({Target.primary_key_column => bound_id(id), @key => bound_id(@id)})
-          .commit
-          .rows_affected > 0
+        delete_where({Target.primary_key_column => bound_id(id), @key => bound_id(@id)}) > 0
       end
 
       if result && @loaded
@@ -385,14 +379,7 @@ module CQL::ActiveRecord::Relations
     # Delete all associated records
     # - **return** : Int64 - Number of records deleted
     def delete_all : Int64
-      result = safe_db_operation do
-        CQL::Delete
-          .new(Target.on(binding).schema)
-          .from(Target.table)
-          .where({@key => bound_id(@id)})
-          .commit
-          .rows_affected
-      end
+      result = safe_db_operation { delete_where({@key => bound_id(@id)}) }
 
       if @loaded
         @records.clear
@@ -431,7 +418,7 @@ module CQL::ActiveRecord::Relations
     # ```
     # user.posts.ids = [1_i64, 2_i64, 3_i64]
     # ```
-    def ids=(ids : Array(Pk))
+    def ids=(ids : Array)
       safe_db_operation do
         target_key = Expression::Column.new(Target.cql_column(Target.primary_key_column))
         CQL::ActiveRecord::IdChunks.each(ids, Target.adapter.dialect.max_bind_params - 1) do |chunk|
@@ -504,7 +491,7 @@ module CQL::ActiveRecord::Relations
           end
         end
       when :delete_all
-        # Delete records without callbacks (more efficient)
+        # One statement, without callbacks (a soft-deletable target is soft deleted, with its callbacks)
         records_affected = delete_all
       when :nullify
         # Set foreign keys to nil
@@ -665,6 +652,16 @@ module CQL::ActiveRecord::Relations
       end
 
       @records
+    end
+
+    # Deletes the target rows matching *conditions* with one statement. Soft-deletable targets go
+    # through their query instead, which sets `deleted_at` and runs their destroy callbacks if any.
+    private def delete_where(conditions : Hash(Symbol, DB::Any)) : Int64
+      if Target.responds_to?(:acts_as_paranoid?)
+        Target.on(binding).query.where(conditions).delete_all
+      else
+        CQL::Delete.new(Target.on(binding).schema).from(Target.table).where(conditions).commit.rows_affected
+      end
     end
 
     # Scopes the base query to the parent record; the caller's query is never mutated.

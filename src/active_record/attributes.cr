@@ -71,6 +71,17 @@ module CQL
         :{{ db_field && db_field[:key] ? db_field[:key].id : ivar.name }}
       end
 
+      # A number of another width is converted instead of dropped: any integer into an integer
+      # attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` one.
+      private macro assign_converted_number(ivar, type)
+        {% kind = type.resolve %}
+        {% if kind < Int %}
+          @{{ivar}} = {{kind}}.new(value) if value.is_a?(Int)
+        {% elsif kind == Float64 %}
+          @{{ivar}} = value.to_f64 if value.is_a?(Int) || value.is_a?(Float32)
+        {% end %}
+      end
+
       private def assign_attribute(key : Symbol, value, *, with_primary_key : Bool) : Nil
         {% for ivar in @type.instance_vars %}
           {% primary_key_storage = ivar.name.stringify == "id" || ivar.name.stringify == "_id_storage" %}
@@ -87,11 +98,15 @@ module CQL
                 @{{ivar.id}} = nil
               elsif value.is_a?({{non_nil_type}})
                 @{{ivar.id}} = value.as({{non_nil_type}})
+              else
+                assign_converted_number({{ivar.id}}, {{non_nil_type}})
               end
             {% else %}
               # Handle non-nilable types normally
               if value.is_a?({{ivar.type}})
                 @{{ivar.id}} = value
+              else
+                assign_converted_number({{ivar.id}}, {{ivar.type}})
               end
             {% end %}
           end

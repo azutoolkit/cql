@@ -218,7 +218,7 @@ module CQL::ActiveRecord::Relations
         return {{name.id}}.includes?(record) if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
 
         parent_id = safe_id(self, Pk)
-        target_id = safe_id(record, Pk)
+        target_id = target_record_id(record)
 
         safe_db_operation do
           begin
@@ -236,7 +236,7 @@ module CQL::ActiveRecord::Relations
       end
 
       # Get IDs of associated records without loading full records
-      def {{name.id}}_ids : Array(Pk)
+      def {{name.id}}_ids
         return {{name.id}}.ids if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
 
         parent_id = safe_id(self, Pk)
@@ -248,16 +248,12 @@ module CQL::ActiveRecord::Relations
              .where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id) })
              .all({{join_class}})
 
-           records.compact_map do |record|
-             if fk_value = record.attributes[:{{target_fk}}]?
-               fk_value.as(Pk)
-             end
-           end.compact
+           records.compact_map { |record| {{klass.id}}.id_from(record.attributes[:{{target_fk}}]?) }
          end
       end
 
       # Set associated record IDs (replaces current associations)
-      def {{name.id}}_ids=(ids : Array(Pk))
+      def {{name.id}}_ids=(ids : Array)
         {{name.id}}.ids = ids
       end
 

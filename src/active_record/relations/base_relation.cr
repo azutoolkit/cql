@@ -22,6 +22,12 @@ module CQL::ActiveRecord::Relations
       %id.as({{pk_type}})
     end
 
+    # The id of a saved target *record*, in the target's own key type (which may differ from the owner's).
+    # - **raise** : UnsavedRecord if the record has no id
+    macro target_record_id(record)
+      ({{record}}.id || raise UnsavedRecord.new("Cannot operate on unsaved record"))
+    end
+
     # Safely retrieves a foreign key value with proper error handling
     # - **param** : record (T) - The record to get foreign key from
     # - **param** : key (Symbol) - The foreign key field name

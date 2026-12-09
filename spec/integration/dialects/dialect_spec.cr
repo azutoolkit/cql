@@ -30,6 +30,16 @@ module Expression
       end
     end
 
+    describe "#table_exists_query" do
+      it "counts the tables named by one parameter, in each dialect's catalog" do
+        create_dialect(:postgres).table_exists_query.should eq("SELECT count(to_regclass($1))")
+        create_dialect(:sqlite).table_exists_query.should eq("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?")
+        create_dialect(:mysql).table_exists_query
+          .should eq("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?")
+        CQL::Adapter::CockroachDB.dialect.table_exists_query.should eq(create_dialect(:postgres).table_exists_query)
+      end
+    end
+
     # Test placeholders across dialects
     describe "#placeholder_format" do
       it "formats placeholders according to dialect rules" do

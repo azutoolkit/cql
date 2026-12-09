@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Model.id_from(value)` reads a stored value (a join row's foreign key) as the model's key: integers are converted to the key's width, UUID text is parsed, anything else is `nil`.
 - `Query#select(column: :alias)` selects a column under another name (`users.name AS full_name`); the alias is validated as an identifier and aliased columns follow the plain ones in the select list.
 - Open-ended ranges in hash-style `where`: `where(age: 18..)` and `where(age: ..65)` render one bound.
 - `Update#where` and `Delete#where` accept ranges, like `Query#where`.
@@ -17,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Collection#ids` and `ManyCollection#ids` return an array of the target's key type, `ids=` and `<name>_ids=` take any array of ids, and `delete(id)` takes an `Int`, `String` or `UUID` instead of the owner's key type.
+- Assigning attributes from a hash converts a number of another width instead of dropping it: any integer into an integer attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` attribute.
+- `Dialect` has a new abstract `table_exists_query`, which `Migrator.ready?` uses instead of an adapter `case`: a dialect of your own must implement it.
 - `Query#unscope` raises `ArgumentError` for a scope it does not know instead of ignoring it, and accepts `:lock`.
 - An `INSERT` that names no column renders `DEFAULT VALUES` (`() VALUES ()` on MySQL) for one row. Without a row or a query, `to_sql` raises `ArgumentError`; it used to render `INSERT INTO t ()`, which no supported database accepts for zero rows.
 - `Update#to_sql` raises `ArgumentError` when no column is set. Setting a column twice keeps the last value in the first position instead of rendering the column twice.
@@ -40,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `has_many` collections soft delete soft-deletable targets: `delete_all` and `delete(id)` set `deleted_at` (and run destroy callbacks) instead of removing the rows.
+- Associations between models with different primary key types (an `Int32` owner with `Int64` or UUID targets): `ids`, `ids=`, `delete(id)`, `<<`, `<name>_ids` and `<name>_include?` use the target's key type. They used to cast target ids to the owner's type, which did not compile or raised `TypeCastError`.
+- `create_<name>(records)` on a `has_many` saves all the records or none; a record that failed used to leave the earlier ones inserted.
 - `reload!` forgets loaded `has_many` and `many_to_many` collections and a cached `has_one` record, so they are read again; it used to keep serving the records loaded before. `clear_association_caches` does the same without reloading the attributes.
 - `many_to_many` `ids=` removes the old links and writes the new ones in one transaction on the join model's schema, links a repeated id once, and inserts in chunks under the dialect's bind-parameter limit. A failed insert used to leave the record with no links at all.
 - `touch` on a model with `DirtyTracking` leaves the touched columns clean; the record used to report `updated_at` as changed and send it again on the next `save`.

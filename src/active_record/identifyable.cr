@@ -2,6 +2,23 @@ module CQL
   module ActiveRecord
     module Identifyable
       macro included
+        # The key a stored *value* stands for (a join row's foreign key, say), or nil when it is none.
+        # Integers are converted to the key's width and UUID text is parsed.
+        def self.id_from(value) : Pk?
+          {% if Pk == UUID %}
+            return value.as?(UUID) unless value.is_a?(String)
+            begin
+              UUID.new(value)
+            rescue ArgumentError
+              nil
+            end
+          {% elsif Pk < Int %}
+            value.is_a?(Int) ? Pk.new(value) : nil
+          {% else %}
+            value.as?(Pk)
+          {% end %}
+        end
+
         {% if Pk == UUID %}
           # For UUID primary keys, store as String internally for DB compatibility
           # but expose as UUID for type safety

@@ -105,7 +105,7 @@ module CQL
       def <<(record : Target)
         record = record.with_binding(binding)
         ensure_saved(record)
-        target_id = safe_id(record, Pk)
+        target_id = target_record_id(record)
 
         # Create join table record to establish association
         safe_db_operation do
@@ -140,7 +140,7 @@ module CQL
         # A soft-deleted record has an id but is not `persisted?`; only a new one is inserted
         safe_db_operation { record.create! } if record.new_record?
 
-        target_id = safe_id(record, Pk)
+        target_id = target_record_id(record)
 
         # Create the association in the join table
         safe_db_operation do
@@ -161,7 +161,7 @@ module CQL
       # - **return** : Target? - The record if association was removed, nil otherwise
       def delete(record : Target) : Target?
         record = record.with_binding(binding)
-        record_id = safe_id(record, Pk)
+        record_id = target_record_id(record)
         success = delete(record_id)
         success ? record : nil
       end
@@ -171,14 +171,14 @@ module CQL
       # and handles the target record based on the dependent strategy.
       # - **param** : id (Pk)
       # - **return** : Target? - The target record if association was removed, nil otherwise
-      def delete(id : Pk) : Target?
+      def delete(id : Int | String | UUID) : Target?
         return unlink(id) unless @dependent.in?(:destroy, :delete_all)
         unlinked = nil
         all_or_none { unlinked = unlink(id) }
         unlinked
       end
 
-      private def unlink(id : Pk) : Target?
+      private def unlink(id : Int | String | UUID) : Target?
         record_to_remove = @records.find { |record| record.id == id } if @loaded
 
         # Delete the association record from the join table
@@ -285,7 +285,7 @@ module CQL
       # targets go through `Target.on(binding).query.where_primary_key(...).delete_all` instead: their default
       # scope leaves those already soft deleted alone, and the others run their destroy callbacks if
       # they declare any.
-      private def delete_targets(target_ids : Array(Pk)) : Nil
+      private def delete_targets(target_ids : Array) : Nil
         if Target.responds_to?(:acts_as_paranoid?)
           CQL::ActiveRecord::IdChunks.each(target_ids, Target.adapter.dialect.max_bind_params - 1) do |chunk|
             safe_db_operation { Target.on(binding).query.where_primary_key(chunk).delete_all }
@@ -346,7 +346,7 @@ module CQL
         if @loaded
           @records.any? { |local_record| local_record.id == record.id }
         else
-          record_id = safe_id(record, Pk)
+          record_id = target_record_id(record)
           safe_db_operation do
             result = CQL::Query
               .new(Through.on(binding).schema)
@@ -363,7 +363,7 @@ module CQL
 
       # Set the associated record IDs (replaces current associations). The old links are removed and
       # the new ones written in one transaction, each id once.
-      def ids=(ids : Array(Pk))
+      def ids=(ids : Array)
         join_schema = Through.on(binding).schema
         join_schema.transaction do
           join_schema.on_rollback { @loaded = false }
@@ -376,7 +376,7 @@ module CQL
       end
 
       # One INSERT per chunk of ids; a row binds two values.
-      private def link(ids : Array(Pk)) : Nil
+      private def link(ids : Array) : Nil
         chunk_size = Through.on(binding).adapter.dialect.max_bind_params // 2
         CQL::ActiveRecord::IdChunks.each(ids, chunk_size) do |chunk|
           values = chunk.map { |id| {@key => bound_id(@id), @target_key => id} }
@@ -387,9 +387,9 @@ module CQL
       end
 
       # Get associated record IDs
-      def ids : Array(Pk)
+      def ids
         if @loaded
-          @records.compact_map(&.id).map(&.as(Pk))
+          @records.compact_map(&.id)
         else
           safe_db_operation do
             through_records = CQL::Query
@@ -398,9 +398,7 @@ module CQL
               .where({@key => bound_id(@id)})
               .all(Through)
 
-            through_records.compact_map do |record|
-              record.attributes[@target_key]?.as(Pk?) if record.attributes[@target_key]?
-            end.compact
+            through_records.compact_map { |record| Target.id_from(record.attributes[@target_key]?) }
           end
         end
       end

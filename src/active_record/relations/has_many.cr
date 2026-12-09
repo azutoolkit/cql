@@ -214,19 +214,21 @@ module CQL::ActiveRecord::Relations
         !{{name.id}}.empty?
       end
 
-      # Create associated records in batch
+      # Create associated records in batch, all or none
       def create_{{name.id}}(records : Array({{type.id}})) : Array({{type.id}})
         parent_id = safe_id(self, Pk)
 
         safe_db_operation do
           created_records = [] of {{type.id}}
 
-          records.each do |record|
-             record = record.with_binding(binding)
-             record.attributes({ :{{fk}} => parent_id })
-             record.new_record? ? record.create! : record.save!
-             created_records << record
-           end
+          {{type.id}}.on(binding).schema.transaction do
+            records.each do |record|
+              record = record.with_binding(binding)
+              record.attributes({ :{{fk}} => parent_id })
+              record.new_record? ? record.create! : record.save!
+              created_records << record
+            end
+          end
 
           # Clear cache to ensure fresh data on next access
           @{{name.id}} = nil

@@ -57,6 +57,46 @@ describe "associating saved and soft-deleted records" do
     SoftTargetsDB.soft_authors.drop!
   end
 
+  describe "has_many delete_all and delete" do
+    it "soft deletes the books, as deleting each of them would" do
+      author = SoftAuthor.new("Ursula")
+      author.save!
+      kept = author.soft_books.create(title: "Kept")
+      author.soft_books.create(title: "Also kept")
+
+      author.soft_books.delete_all.should eq(2)
+
+      SoftBook.count.should eq(0)
+      SoftBook.with_deleted.count.should eq(2)
+      SoftBook.with_deleted.find!(kept.id!).deleted_at.should_not be_nil
+    end
+
+    it "soft deletes one book by id" do
+      author = SoftAuthor.new("Ursula")
+      author.save!
+      book = author.soft_books.create(title: "One")
+
+      author.soft_books.delete(book.id!).should be_true
+
+      SoftBook.with_deleted.count.should eq(1)
+      SoftBook.count.should eq(0)
+    end
+
+    it "leaves another author's books alone" do
+      author = SoftAuthor.new("Ursula")
+      author.save!
+      author.soft_books.create(title: "Hers")
+      other = SoftAuthor.new("Octavia")
+      other.save!
+      others_book = other.soft_books.create(title: "Not hers")
+
+      author.soft_books.delete(others_book.id!).should be_false
+      author.soft_books.delete_all.should eq(1)
+
+      SoftBook.all.map(&.title).should eq(["Not hers"])
+    end
+  end
+
   describe "has_many <<" do
     it "links a saved record instead of inserting a copy of it" do
       author = SoftAuthor.create!(name: "Ada")
@@ -132,6 +172,21 @@ describe "associating saved and soft-deleted records" do
 
       SoftBook.count.should eq(3)
       SoftBook.where(soft_author_id: author.id).count.should eq(3)
+    end
+  end
+
+  describe "create_<name> with several records" do
+    it "inserts none of them when one cannot be saved" do
+      author = SoftAuthor.new("Ursula")
+      author.save!
+      saved = SoftBook.new("Saved")
+      saved.save!
+      saved.title = ""
+
+      expect_raises(CQL::Error) { author.create_soft_books([SoftBook.new("New"), saved]) }
+
+      SoftBook.where(title: "New").count.should eq(0)
+      SoftBook.count.should eq(1)
     end
   end
 

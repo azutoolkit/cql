@@ -385,16 +385,9 @@ module CQL
       end
       schema.with_connection do |connection|
         table = config.migration_table_name.to_s
-        exists = case schema.adapter
-                 when .postgres_compatible?
-                   !connection.query_one("SELECT to_regclass($1)::text", table, as: String?).nil?
-                 when .sq_lite?
-                   connection.query_one("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table, as: Int64) > 0
-                 else
-                   connection.query_one("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?", table, as: Int64) > 0
-                 end
-        return false unless exists
-        quoted = schema.adapter.my_sql? ? "`#{table.gsub("`", "``")}`" : "\"#{table.gsub("\"", "\"\"")}\""
+        dialect = schema.adapter.dialect
+        return false unless connection.query_one(dialect.table_exists_query, table, as: Int64) > 0
+        quoted = dialect.quote_identifier(table)
         history = connection.query_all("SELECT name, version FROM #{quoted}", as: {String, Int64})
         selected.all? do |migration|
           history.any? { |name, version| version == migration.version && config.includes_migration?(name) } &&

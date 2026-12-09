@@ -103,6 +103,10 @@ module Expression
     # that can be executed by the database client
     abstract def structure_dump(uri : URI) : String
 
+    # A query that counts the tables in the current database (or schema) named by its one
+    # parameter: 0 when there is none.
+    abstract def table_exists_query : String
+
     # Generates the SQL fragment for defining an auto-incrementing primary key.
     abstract def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String, quote : Bool = false) : String
 

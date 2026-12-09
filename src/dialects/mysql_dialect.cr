@@ -287,5 +287,9 @@ module Expression
     def current_timestamp : String
       "NOW(3)"
     end
+
+    def table_exists_query : String
+      "SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?"
+    end
   end
 end

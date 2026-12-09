@@ -139,6 +139,8 @@ Label.query.where { label_no == 1 }.order_by(label_no: :desc).all
 Label.query.where { id == 1 }.order_by(id: :desc).all
 Label.query.select(:label_no, :name).first!.label_no  # => 1
 
+# A number of another width is converted (Int32 into an Int64 attribute, an integer into a Float64 one);
+# an integer that does not fit raises OverflowError. Any other value of the wrong type is ignored.
 # Mass assignment never sets the key, so request params cannot re-point a record
 label.attributes({:label_no => 7} of Symbol => DB::Any)
 label.id                                # => 1

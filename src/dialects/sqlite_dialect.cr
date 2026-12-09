@@ -311,5 +311,9 @@ module Expression
     def current_timestamp : String
       "datetime('now')"
     end
+
+    def table_exists_query : String
+      "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?"
+    end
   end
 end

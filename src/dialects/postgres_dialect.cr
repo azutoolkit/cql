@@ -303,5 +303,9 @@ module Expression
     def current_timestamp : String
       "CURRENT_TIMESTAMP"
     end
+
+    def table_exists_query : String
+      "SELECT count(to_regclass($1))"
+    end
   end
 end

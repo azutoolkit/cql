@@ -84,7 +84,7 @@ user.posts.create(title: "First")  # Post.new(title: "First"), user_id set, vali
 user.posts.build(title: "Draft")   # same, not saved
 user.posts << Post.new("Second")   # sets user_id and INSERTs without validation
 user.posts << post                 # a saved post: sets user_id and UPDATEs it, with validations and callbacks
-user.create_posts([Post.new("Third")])
+user.create_posts([Post.new("Third")])  # several records are saved all or none
 
 # One multi-row INSERT per chunk; no validations or callbacks; returns the row count
 user.insert_posts_all([{title: "Fourth"}, {title: "Fifth"}])  # => 2
@@ -101,6 +101,8 @@ user.posts.nullify_all       # => Int64: one UPDATE ... SET user_id = NULL
 user.posts.clear             # follows dependent: (nullifies when undeclared or :restrict_with_error)
 user.posts.ids = [3_i64, 4_i64] # points those posts at the user
 ```
+
+When `Post` is [soft-deletable](../models/soft-delete.md), `delete` and `delete_all` set `deleted_at` and run its destroy callbacks instead of removing the rows. Ids are in the target's key type, which need not be the owner's: `user.posts.ids` is an `Array(Int64)` for a `Model(Int64)` post even when the user is a `Model(Int32)`.
 
 With `dependent: :destroy`, `clear` calls each post's `delete!` in one transaction: when one raises (a stale [locked](../models/optimistic-locking.md) post), it rolls back and every post stays, those deleted before it included.
 
