@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `schema.database` (`CQL::Database`) reads what the live database holds: `tables`, `table?`, `table`, `columns`, `column?`, `primary_key`, `indexes`, `index?`, `foreign_keys`, `unique_constraints` and `checks`, on SQLite, PostgreSQL, CockroachDB and MySQL. Nothing is cached, and a read inside `schema.transaction` sees its DDL. A missing table raises `CQL::Database::TableNotFound`, which lists the tables there are. The value types are the schema dump's, now documented (`CQL::Database::Table`, `Column`, `Index`, `ForeignKey`, `UniqueConstraint`, `Check`). A table of your own named `database` is no longer reached as `schema.database`: use `schema.tables[:database]`.
 - `docs/reference/parity.md`: where CQL stands on 424 ActiveRecord features, each with the specs that prove it or the gap. It is generated from `parity/features.yml` by `script/parity/report.py`, which CI runs with `--check`. `benchmarks/orm_vs_raw_bench.cr` measures the ActiveRecord layer against hand-written crystal-db, statement for statement.
 - `Model.id_from(value)` reads a stored value (a join row's foreign key) as the model's key: integers are converted to the key's width, UUID text is parsed, anything else is `nil`.
 - `Query#select(column: :alias)` selects a column under another name (`users.name AS full_name`); the alias is validated as an identifier and aliased columns follow the plain ones in the select list.

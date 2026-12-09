@@ -171,6 +171,20 @@ start after it, but an app that blocks in `server.listen` never reaches it, so c
 - Only columns with a zero-argument getter of the same name are compared. `Nil` is ignored, so `Int64?` matches an
   `Int64` column, and a `UUID` getter matches a `String` column. See [Fix Schema Mapping Errors](../troubleshooting/schema-mapping-errors.md).
 
+## Ask the Database What It Holds
+
+`schema.database` reads the live catalog, so a data migration or a boot check can look before it acts:
+
+{% code title="check.cr" %}
+```crystal
+db = AppDB.database
+AppDB.exec("UPDATE posts SET slug = lower(title)") if db.column?(:posts, :slug)
+raise "run the migrations first" unless db.table?(:posts)
+```
+{% endcode %}
+
+Every call reads the database again. See the [Database Introspection Reference](../../reference/api/database-introspection.md).
+
 ## See Also
 
 - [Run Migrations](run-migrations.md)

@@ -1704,7 +1704,7 @@
   - src/schema_dump.cr
   - src/schema_dump/inspector.cr
   - src/schema_dump/postgres_inspector.cr
-  gap: SchemaDump inspectors read tables/columns/foreign keys; no schema cache, no index introspection, no public columns/table_exists? API
+  gap: schema.database reads tables, columns, keys, indexes and constraints live; there is no schema cache (every call reads the catalog)
   phase: Later
 - id: infrastructure.encryption-previous-schemes-for-key-scheme-migration
   area: Infrastructure (locking, encryption, instrumentation, …)
@@ -2081,14 +2081,13 @@
 - id: migrations.introspection-table-exists-column-exists-columns-tables-prim
   area: Migrations & schema
   feature: 'Introspection: table_exists?, column_exists?, columns, tables, primary_key, indexes, foreign_keys'
-  status: partial
+  status: done
   evidence:
-  - spec/core/schema_dump_spec.cr
+  - spec/core/database_introspection_spec.cr
   source:
+  - src/database.cr
   - src/schema_dump/inspector.cr
   - src/schema_dump/sqlite_inspector.cr
-  - src/dialects/dialect.cr
-  gap: only SchemaDump inspectors (tables, columns, primary key, foreign keys); no table_exists?/column_exists?/indexes public API
   phase: Schema S1-S13
 - id: migrations.model-reset-column-information-schema-cache
   area: Migrations & schema

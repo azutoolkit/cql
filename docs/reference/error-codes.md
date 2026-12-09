@@ -82,6 +82,7 @@ end
 | **`CQL::Schema::Error`** | `schema.alter :name` for a table not in the schema | `"Table 'users' not found"` |
 | **`CQL::Schema::InvalidURIError`** < `Schema::Error` | `Schema.define` / `Schema.new`: unparseable URI, no path, a PostgreSQL or CockroachDB URI with an empty host and no `?host=` or `PGHOST`, a MySQL URI with an empty host, an unknown scheme | `"Invalid URI format"`, `"Missing host in MySQL URI"`, `"Unsupported database type: oracle"` |
 | **`CQL::Migrator::Error`** | `update_schema_file` and `bootstrap_schema` (also run by `CQL.build_migrator`, `CQL.bootstrap_schema` and `CQL.verify_schema(auto_fix: true)`) when the dump or the write fails; after `up` / `down` with `auto_sync` the same failure only logs a warning and keeps the old file; `up_to` / `down_to` with a version no migration has; `Migrator.new` when two migrations share a version, before it creates or records anything; `up` when another migrator recorded a migration's version during the run; `up` when, while it waited for the migration lock, another migrator rolled back a migration older than those it picked (nothing more runs); on PostgreSQL, `Migrator.new` or a run with migrations to run when another migrator holds the migration lock past `MigratorConfig#lock_timeout` (nothing more runs) | `"Schema update failed: <cause>"`, `"No migration with version 42"`, `"Migrations A and B share version 7; renumber the one cql_schema_migrations does not list. If it already ran, first insert ..."`, `"Another migrator holds the migration lock on cql_schema_migrations; gave up after 60.0 s (MigratorConfig#lock_timeout) and ran nothing. ..."`, `"Another migrator rolled back AddUsers while this one waited for the migration lock; AddPosts and newer were not applied"` |
+| **`CQL::Database::TableNotFound`** | The readers of one table on `schema.database` (`table`, `columns`, `primary_key`, `indexes`, `foreign_keys`, `unique_constraints`, `checks`) for a table the live database does not have; `#table` is the name asked for | `"The database has no table \"nope\"; it has posts, users"` |
 | **`CQL::SchemaDump::Error`** | `SchemaDump` for an unknown adapter or a failed connection; `generate_schema_content` and `dump_to_file` (before writing anything) for a name a schema built from the dump would not reproduce, listed below. Through a migrator it reaches you wrapped in `Migrator::Error` | `"Failed to connect to database: ..."`, `"Cannot dump table ..."` |
 | `KeyError` | `schema.tables[:name]` for an unknown table | `"Missing hash key: :name"` |
 
@@ -152,7 +153,7 @@ All inherit from `CQL::Postgres::Error < CQL::Error`. Messages never contain cre
 
 ## `ArgumentError`
 
-There is no `ConfigurationError`, `TableNotFound` or `ColumnNotFound` class. These raise `ArgumentError`:
+There is no `ConfigurationError` or `ColumnNotFound` class, and a table the schema does not declare has no error class of its own (`CQL::Database::TableNotFound` is about the live database). These raise `ArgumentError`:
 
 | Raised by | Message |
 | :--- | :--- |

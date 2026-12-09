@@ -7,39 +7,62 @@ module CQL
     # Reads a SQLite database through its pragmas. Each query finishes before the next starts, so one
     # connection is enough.
     class SqliteInspector < Inspector
-      def tables : Array(TableInfo)
-        table_names = @db.query_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", as: String)
-        table_names.map do |table_name|
-          table_info = TableInfo.new(table_name)
-          table_sql = SqliteTableSql.new(@db.query_all("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?", table_name, as: String).first)
-          unique_columns = sqlite_unique_columns(table_name)
+      def table_names : Array(String)
+        @db.query_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", as: String)
+      end
 
-          # Get columns
-          @db.query_each(%(SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)), table_name) do |col_rs|
-            column_name = col_rs.read(String)
-            column_type = col_rs.read(String)
-            not_null = col_rs.read(Int32) == 1
-            default_value = col_rs.read(String?)
-            is_primary = col_rs.read(Int32) > 0
+      def read_table(table_name : String) : TableInfo
+        table_info = TableInfo.new(table_name)
+        table_sql = SqliteTableSql.new(@db.query_all("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?", table_name, as: String).first)
+        unique_columns = sqlite_unique_columns(table_name)
+        integer_columns = [] of String
 
-            column_info = ColumnInfo.new(
-              name: column_name,
-              type: crystal_type(column_type),
-              nullable: !not_null,
-              default: default_value,
-              primary_key: is_primary,
-              unique: unique_columns.includes?(column_name)
-            )
-            table_info.columns << column_info
-          end
+        # Get columns
+        @db.query_each(%(SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)), table_name) do |col_rs|
+          column_name = col_rs.read(String)
+          column_type = col_rs.read(String)
+          not_null = col_rs.read(Int32) == 1
+          integer_columns << column_name if column_type.compare("INTEGER", case_insensitive: true).zero?
+          default_value = col_rs.read(String?)
+          is_primary = col_rs.read(Int32) > 0
 
-          table_info.primary_key = @db.query_all(%(SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk), table_name, as: String)
-          table_info.foreign_keys.concat(sqlite_foreign_keys(table_name))
-          table_info.checks.concat(table_sql.checks)
-          read_indexes(table_info, table_sql)
-
-          table_info
+          column_info = ColumnInfo.new(
+            name: column_name,
+            type: crystal_type(column_type),
+            nullable: !not_null,
+            default: default_value,
+            primary_key: is_primary,
+            unique: unique_columns.includes?(column_name)
+          )
+          table_info.columns << column_info
         end
+
+        table_info.primary_key = @db.query_all(%(SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk), table_name, as: String)
+        mark_rowid_key(table_info, integer_columns)
+        read_foreign_keys(table_info)
+        table_info.checks.concat(table_sql.checks)
+        read_indexes(table_info, table_sql)
+
+        table_info
+      end
+
+      # A lone primary key declared exactly `INTEGER` is the rowid: never NULL, though the pragma reports it as
+      # nullable. Any other primary key (`INT`, `INTEGER(11)`, a composite one) takes NULL unless it says NOT NULL.
+      private def mark_rowid_key(table : TableInfo, integer_columns : Array(String)) : Nil
+        return unless table.primary_key.size == 1 && integer_columns.includes?(table.primary_key.first)
+        table.columns.map! do |column|
+          column.nullable = false if column.primary_key?
+          column
+        end
+      end
+
+      # A foreign key that names no column, to a parent without a primary key, has no columns to report: the
+      # dump refuses the table, a lenient reader keeps the rest of it and says so in a note.
+      private def read_foreign_keys(table : TableInfo) : Nil
+        table.foreign_keys.concat(sqlite_foreign_keys(table.name))
+      rescue error : Error
+        raise error unless lenient?
+        table.notes << error.message.to_s
       end
 
       # `pragma_foreign_key_list` returns a row per column, sharing an id. The rows are read first, so

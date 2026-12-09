@@ -1,0 +1,104 @@
+require "./schema_dump"
+
+module CQL
+  # What a live database holds, read from its catalog: `schema.database`. `schema.tables` is what the code
+  # declares; this is what is there. Nothing is cached: every call reads the catalog again, through the
+  # schema's own connection, so inside `schema.transaction` it sees that transaction's DDL.
+  #
+  # ```
+  # db = AppDB.database
+  # db.table?(:posts)         # => true
+  # db.column?(:posts, :slug) # => false
+  # db.indexes(:posts).map(&.name)
+  # ```
+  #
+  # Names are matched exactly, as the database stores them, in the current database (PostgreSQL: the current
+  # schema).
+  struct Database
+    alias Table = SchemaDump::TableInfo
+    alias Column = SchemaDump::ColumnInfo
+    alias Index = SchemaDump::IndexInfo
+    alias ForeignKey = SchemaDump::ForeignKeyInfo
+    alias UniqueConstraint = SchemaDump::UniqueInfo
+    alias Check = SchemaDump::CheckInfo
+
+    # Raised by the readers of one table when the database has no table of that name.
+    class TableNotFound < CQL::Error
+      getter table : String
+
+      def initialize(@table : String, known : Array(String))
+        super("The database has no table #{@table.dump}; it has #{known.empty? ? "none" : known.sort.join(", ")}")
+      end
+    end
+
+    def initialize(@schema : Schema)
+    end
+
+    # The names of the database's tables, sorted.
+    def tables : Array(String)
+      inspector.table_names.sort!
+    end
+
+    def table?(name : String | Symbol) : Bool
+      inspector.table_names.includes?(name.to_s)
+    end
+
+    # Everything about one table. Raises `TableNotFound`.
+    def table(name : String | Symbol) : Table
+      reader = inspector
+      reader.table(name.to_s) || raise TableNotFound.new(name.to_s, reader.table_names)
+    end
+
+    def columns(table : String | Symbol) : Array(Column)
+      self.table(table).columns
+    end
+
+    # False for a table the database does not have, too.
+    def column?(table : String | Symbol, column : String | Symbol) : Bool
+      !!inspector.table(table.to_s).try(&.column(column))
+    end
+
+    # The primary key's columns, in key order; empty for a table without one.
+    def primary_key(table : String | Symbol) : Array(String)
+      self.table(table).primary_key
+    end
+
+    def indexes(table : String | Symbol) : Array(Index)
+      self.table(table).indexes
+    end
+
+    # Whether the table has an index on exactly *columns*, in that order. False for a missing table.
+    def index?(table : String | Symbol, columns : Array, unique : Bool? = nil) : Bool
+      wanted = columns.map(&.to_s)
+      matching_index?(table, unique) { |index| index.columns == wanted }
+    end
+
+    # Whether the table has an index of that name.
+    def index?(table : String | Symbol, *, name : String | Symbol, unique : Bool? = nil) : Bool
+      matching_index?(table, unique) { |index| index.name == name.to_s }
+    end
+
+    def foreign_keys(table : String | Symbol) : Array(ForeignKey)
+      self.table(table).foreign_keys
+    end
+
+    def unique_constraints(table : String | Symbol) : Array(UniqueConstraint)
+      self.table(table).unique_constraints
+    end
+
+    def checks(table : String | Symbol) : Array(Check)
+      self.table(table).checks
+    end
+
+    private def matching_index?(table : String | Symbol, unique : Bool?, & : Index -> Bool) : Bool
+      return false unless found = inspector.table(table.to_s)
+      found.indexes.any? { |index| (unique.nil? || index.unique? == unique) && yield index }
+    end
+
+    private def inspector : SchemaDump::Inspector
+      reader = @schema.adapter.dialect.schema_inspector(SchemaDump::BoundReader.new(@schema))
+      reader.lenient = true
+      reader
+    end
+  end
+end

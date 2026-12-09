@@ -373,48 +373,54 @@ module CQL
       raise Error.new("Failed to connect to database: #{ex.message}")
     end
 
-    # :nodoc:
-    # Information about a database table
+    # A table as the database reports it. `CQL::Database::Table` is this type.
     struct TableInfo
       property name : String
       property columns : Array(ColumnInfo) = [] of ColumnInfo
       property foreign_keys : Array(ForeignKeyInfo) = [] of ForeignKeyInfo
+      # The indexes that are not a constraint's, on plain ascending columns. Others are in `notes`.
       property indexes : Array(IndexInfo) = [] of IndexInfo
+      # UNIQUE constraints over several columns; one over a single column is that column's `unique?`.
       property unique_constraints : Array(UniqueInfo) = [] of UniqueInfo
       property checks : Array(CheckInfo) = [] of CheckInfo
       # The primary key's columns, in key order.
       property primary_key : Array(String) = [] of String
-      # What the table holds that the dump cannot write (a partial index, say), one sentence each.
+      # What the table holds that CQL's table DSL cannot express (a partial index, say), one sentence each.
       property notes : Array(String) = [] of String
 
       def initialize(@name : String)
       end
+
+      # The column named *name*, nil when the table has none.
+      def column(name : String | Symbol) : ColumnInfo?
+        columns.find { |column| column.name == name.to_s }
+      end
     end
 
-    # :nodoc:
-    # An index that is not a constraint's: plain columns, ascending.
+    # An index that is not a constraint's: plain columns, ascending. `CQL::Database::Index` is this type.
     record IndexInfo, name : String, columns : Array(String), unique : Bool do
       def unique? : Bool
         unique
       end
     end
 
-    # :nodoc:
-    # A UNIQUE constraint over several columns (one column is the column's `unique: true`).
+    # A UNIQUE constraint over several columns. `CQL::Database::UniqueConstraint` is this type.
     record UniqueInfo, columns : Array(String), name : String? = nil
 
-    # :nodoc:
-    # A CHECK constraint, its condition as the database stores it.
+    # A CHECK constraint, its condition as the database stores it. `CQL::Database::Check` is this type.
     record CheckInfo, condition : String, name : String? = nil
 
-    # :nodoc:
-    # Information about a database column
+    # A column as the database reports it. `CQL::Database::Column` is this type.
     struct ColumnInfo
       property name : String
+      # The name of the Crystal type CQL reads the column as (`"Int64"`, `"String"`); `"String"` for a type it
+      # does not know.
       property type : String
       property? nullable : Bool
+      # The default as the database reports it, as text.
       property default : String?
       property? primary_key : Bool
+      # Under a one-column UNIQUE constraint.
       property? unique : Bool
       property sql_type : SQLType?
       property? auto_increment : Bool
@@ -422,10 +428,18 @@ module CQL
       def initialize(@name : String, @type : String, @nullable : Bool = false, @default : String? = nil,
                      @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true)
       end
+
+      def null? : Bool
+        nullable?
+      end
+
+      def primary? : Bool
+        primary_key?
+      end
     end
 
-    # :nodoc:
-    # Information about a foreign key
+    # A foreign key; its rules are CQL's names (`"cascade"`, `"no_action"`). `CQL::Database::ForeignKey` is
+    # this type.
     struct ForeignKeyInfo
       property columns : Array(String)
       property references_table : String

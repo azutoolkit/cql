@@ -299,6 +299,11 @@ module CQL
       @adapter.dialect
     end
 
+    # What the live database holds (tables, columns, indexes, keys), read from its catalog on each call.
+    def database : Database
+      Database.new(self)
+    end
+
     # Validates the database URI format
     private def validate_uri!
       uri = URI.parse(@uri.not_nil!)

@@ -6,17 +6,19 @@ module CQL
     # Reads the current schema of a PostgreSQL (or CockroachDB) database from `information_schema` and
     # the `pg_*` catalogs. Each query finishes before the next starts, so one connection is enough.
     class PostgresInspector < Inspector
-      def tables : Array(TableInfo)
-        table_names = @db.query_all(<<-SQL, as: String)
+      def table_names : Array(String)
+        @db.query_all(<<-SQL, as: String)
           SELECT table_name
           FROM information_schema.tables
           WHERE table_schema = current_schema()
           AND table_type = 'BASE TABLE'
           ORDER BY table_name
           SQL
-        table_names.map do |table_name|
-          table_info = TableInfo.new(table_name)
-          primary_keys = @db.query_all(<<-SQL, table_name, as: String)
+      end
+
+      def read_table(table_name : String) : TableInfo
+        table_info = TableInfo.new(table_name)
+        primary_keys = @db.query_all(<<-SQL, table_name, as: String)
             SELECT kcu.column_name::text FROM information_schema.table_constraints tc
             JOIN information_schema.key_column_usage kcu
             ON tc.constraint_name = kcu.constraint_name
@@ -27,42 +29,41 @@ module CQL
             AND tc.constraint_type = 'PRIMARY KEY'
             ORDER BY kcu.ordinal_position
             SQL
-          unique_columns, unique_constraints = postgres_unique_constraints(table_name)
-          table_info.primary_key = primary_keys
-          table_info.unique_constraints.concat(unique_constraints)
+        unique_columns, unique_constraints = postgres_unique_constraints(table_name)
+        table_info.primary_key = primary_keys
+        table_info.unique_constraints.concat(unique_constraints)
 
-          # Get columns
-          @db.query_each(<<-SQL, table_name) do |col_rs|
+        # Get columns
+        @db.query_each(<<-SQL, table_name) do |col_rs|
             SELECT column_name, data_type, is_nullable, column_default, is_identity
             FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name = $1
             ORDER BY ordinal_position
             SQL
-            column_name = col_rs.read(String)
-            column_type = col_rs.read(String)
-            nullable = col_rs.read(String) == "YES"
-            default_value = col_rs.read(String?)
-            identity = col_rs.read(String) == "YES"
+          column_name = col_rs.read(String)
+          column_type = col_rs.read(String)
+          nullable = col_rs.read(String) == "YES"
+          default_value = col_rs.read(String?)
+          identity = col_rs.read(String) == "YES"
 
-            column_info = ColumnInfo.new(
-              name: column_name,
-              type: crystal_type(column_type),
-              nullable: nullable,
-              default: default_value,
-              primary_key: primary_keys.includes?(column_name),
-              unique: unique_columns.includes?(column_name),
-              sql_type: column_type == "text" ? SQLType::Text : (column_type == "timestamp with time zone" ? SQLType::Timestamptz : nil),
-              auto_increment: identity || !!default_value.try(&.starts_with?("nextval("))
-            )
-            table_info.columns << column_info
-          end
-
-          table_info.foreign_keys.concat(postgres_foreign_keys(table_name))
-          read_checks(table_info)
-          read_indexes(table_info)
-
-          table_info
+          column_info = ColumnInfo.new(
+            name: column_name,
+            type: crystal_type(column_type),
+            nullable: nullable,
+            default: default_value,
+            primary_key: primary_keys.includes?(column_name),
+            unique: unique_columns.includes?(column_name),
+            sql_type: column_type == "text" ? SQLType::Text : (column_type == "timestamp with time zone" ? SQLType::Timestamptz : nil),
+            auto_increment: identity || !!default_value.try(&.starts_with?("nextval("))
+          )
+          table_info.columns << column_info
         end
+
+        table_info.foreign_keys.concat(postgres_foreign_keys(table_name))
+        read_checks(table_info)
+        read_indexes(table_info)
+
+        table_info
       end
 
       # pg_constraint keeps a key's columns and the columns they reference as two parallel arrays.

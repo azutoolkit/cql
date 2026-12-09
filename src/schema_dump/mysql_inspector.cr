@@ -54,45 +54,46 @@ module CQL
         end
       end
 
-      def tables : Array(TableInfo)
-        table_names = @db.query_all("SHOW TABLES", as: String)
-        table_names.map do |table_name|
-          table_info = TableInfo.new(table_name)
-          foreign_key_rows = mysql_foreign_key_rows(table_name)
-          key_columns = foreign_key_rows.group_by(&.first).transform_values(&.map(&.[1]))
-          indexes = self.class.classify(mysql_index_rows(table_name), key_columns)
+      def table_names : Array(String)
+        @db.query_all("SHOW TABLES", as: String)
+      end
 
-          # Get columns
-          @db.query_each("DESCRIBE #{@dialect.quote_identifier(table_name)}") do |col_rs|
-            column_name = col_rs.read(String)
-            column_type = col_rs.read(String)
-            nullable = col_rs.read(String) == "YES"
-            key = col_rs.read(String?)
-            default_value = col_rs.read(String?)
-            _extra = col_rs.read(String?)
+      def read_table(table_name : String) : TableInfo
+        table_info = TableInfo.new(table_name)
+        foreign_key_rows = mysql_foreign_key_rows(table_name)
+        key_columns = foreign_key_rows.group_by(&.first).transform_values(&.map(&.[1]))
+        indexes = self.class.classify(mysql_index_rows(table_name), key_columns)
 
-            is_primary = key == "PRI"
+        # Get columns
+        @db.query_each("DESCRIBE #{@dialect.quote_identifier(table_name)}") do |col_rs|
+          column_name = col_rs.read(String)
+          column_type = col_rs.read(String)
+          nullable = col_rs.read(String) == "YES"
+          key = col_rs.read(String?)
+          default_value = col_rs.read(String?)
+          _extra = col_rs.read(String?)
 
-            column_info = ColumnInfo.new(
-              name: column_name,
-              type: crystal_type(column_type),
-              nullable: nullable,
-              default: default_value,
-              primary_key: is_primary,
-              unique: indexes.unique_columns.includes?(column_name)
-            )
-            table_info.columns << column_info
-          end
+          is_primary = key == "PRI"
 
-          table_info.foreign_keys.concat(mysql_foreign_keys(foreign_key_rows))
-          table_info.primary_key = mysql_primary_key(table_name)
-          table_info.unique_constraints.concat(indexes.unique_constraints)
-          table_info.indexes.concat(indexes.indexes)
-          table_info.notes.concat(indexes.notes)
-          read_checks(table_info)
-
-          table_info
+          column_info = ColumnInfo.new(
+            name: column_name,
+            type: crystal_type(column_type),
+            nullable: nullable,
+            default: default_value,
+            primary_key: is_primary,
+            unique: indexes.unique_columns.includes?(column_name)
+          )
+          table_info.columns << column_info
         end
+
+        table_info.foreign_keys.concat(mysql_foreign_keys(foreign_key_rows))
+        table_info.primary_key = mysql_primary_key(table_name)
+        table_info.unique_constraints.concat(indexes.unique_constraints)
+        table_info.indexes.concat(indexes.indexes)
+        table_info.notes.concat(indexes.notes)
+        read_checks(table_info)
+
+        table_info
       end
 
       # The rules are in REFERENTIAL_CONSTRAINTS; KEY_COLUMN_USAGE has the columns, in key order.

@@ -140,6 +140,7 @@
 ### API Reference
 
 - [Migration DSL Reference](reference/api/migration-dsl.md)
+- [Database Introspection Reference](reference/api/database-introspection.md)
 - [Validation Options Reference](reference/api/validation-options.md)
 - [Callback Hooks Reference](reference/api/callback-hooks.md)
 

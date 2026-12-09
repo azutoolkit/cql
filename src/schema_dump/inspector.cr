@@ -3,11 +3,28 @@ module CQL
     # :nodoc:
     # Reads the tables of a database for `SchemaDump`. Each dialect names its own (`Dialect#schema_inspector`).
     abstract class Inspector
+      # A lenient inspector reports what it cannot read as a note on the table instead of raising, so one odd
+      # table does not stop a reader of another (`CQL::Database`); the dump is strict.
+      property? lenient : Bool = false
+
       def initialize(@db : Reader)
       end
 
-      # Every table of the current database (or schema), with its columns and foreign keys.
-      abstract def tables : Array(TableInfo)
+      # The names of the tables of the current database (or schema).
+      abstract def table_names : Array(String)
+
+      # The table named *table_name*, which exists, with its columns, keys, indexes and constraints.
+      abstract def read_table(table_name : String) : TableInfo
+
+      # Every table of the current database (or schema).
+      def tables : Array(TableInfo)
+        table_names.map { |name| read_table(name) }
+      end
+
+      # The table named exactly *table_name*, nil when the database has none.
+      def table(table_name : String) : TableInfo?
+        read_table(table_name) if table_names.includes?(table_name)
+      end
 
       # The name of the Crystal type a column of *sql_type* is read as; `String` for a type it does not know.
       abstract def crystal_type(sql_type : String) : String
