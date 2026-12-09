@@ -205,9 +205,9 @@ module CQL
     # migrator.redo
     # ```
     def redo
-      version = applied_migration_classes.last?.try(&.version) || return up
+      migration = applied_migration_classes.last? || return up
       rollback
-      migrate_up { pending_migrations.select { |migration| migration.version == version } }
+      reapply(migration)
     end
 
     # Bootstraps the AppSchema.cr file from the current database state.
@@ -416,6 +416,15 @@ module CQL
       sorted_migrations.select { |migration| applied.includes?(migration.version) }
     end
 
+    # Rolling back past a newer version whose class is gone would revert the migration beneath it instead.
+    private def require_loaded_above!(oldest_reverted : BaseMigration.class) : Nil
+      loaded = selected_migrations.map(&.version)
+      missing = applied_versions.select { |version| version > oldest_reverted.version && !loaded.includes?(version) }
+      return if missing.empty?
+      raise Error.new("Migration source is missing for applied version #{missing.min}; nothing was rolled back. " \
+                      "Load its class, or delete its #{config.migration_table_name} row if it is gone for good")
+    end
+
     private def applied_versions : Set(Int64)
       applied_migrations.map(&.version).to_set
     end
@@ -440,9 +449,14 @@ module CQL
 
     # Consecutive migrations share a DDL transaction; one with `disable_ddl_transaction!` runs alone between them.
     private def migrate_up(&pick : -> Array(BaseMigration.class)) : Nil
+      migrate_up(->oldest_pending(Array(BaseMigration.class)), &pick)
+    end
+
+    # *still_pending* narrows a batch, under the lock, to what is left to apply.
+    private def migrate_up(still_pending : PendingCheck, &pick : -> Array(BaseMigration.class)) : Nil
       pick.call.slice_when { |a, b| !(a.ddl_transaction? && b.ddl_transaction?) }.each do |batch|
-        next apply_alone(batch.first) unless batch.first.ddl_transaction?
-        with_migration_lock(batch) { oldest_pending(batch).each { |migration| apply(migration) } }
+        next apply_alone(batch.first, still_pending) unless batch.first.ddl_transaction?
+        with_migration_lock(batch) { still_pending.call(batch).each { |migration| apply(migration) } }
       end
 
       sync_schema_file if config.auto_sync?
@@ -453,10 +467,19 @@ module CQL
     # and stops instead of passing over an older migration the holder rolled back.
     private def oldest_pending(planned : Array(BaseMigration.class)) : Array(BaseMigration.class)
       pending = pending_migrations
-      todo = planned.select { |migration| pending.includes?(migration) }
+      todo = pending_among(planned, pending)
       return todo if pending.first(todo.size) == todo
       raise Error.new("Another migrator rolled back #{(pending - todo).first.name} while this one waited for the " \
                       "migration lock; #{todo.first.name} and newer were not applied")
+    end
+
+    private def pending_among(planned : Array(BaseMigration.class), pending = pending_migrations) : Array(BaseMigration.class)
+      planned.select { |migration| pending.includes?(migration) }
+    end
+
+    # `redo`'s second half: the version it just rolled back, whatever older migrations are pending.
+    private def reapply(migration : BaseMigration.class) : Nil
+      migrate_up(->pending_among(Array(BaseMigration.class))) { [migration] of BaseMigration.class }
     end
 
     private def apply(migration : BaseMigration.class) : Nil
@@ -466,17 +489,19 @@ module CQL
 
     # Outside the lock and any transaction of its own (`disable_ddl_transaction!`); recorded under the lock, unless a
     # migrator that ran it at the same time recorded it first.
-    private def apply_alone(migration : BaseMigration.class) : Nil
-      return if oldest_pending([migration] of BaseMigration.class).empty?
-      with_migration_lock([migration]) { reject_foreign_versions! }
+    private def apply_alone(migration : BaseMigration.class, still_pending : PendingCheck) : Nil
+      alone = [migration] of BaseMigration.class
+      return if still_pending.call(alone).empty?
+      with_migration_lock(alone) { reject_foreign_versions! }
       migration.new(schema).up
-      with_migration_lock([migration]) { record_migration(migration) if oldest_pending([migration] of BaseMigration.class).any? }
+      with_migration_lock(alone) { record_migration(migration) if still_pending.call(alone).any? }
     end
 
     private def migrate_down(&pick : -> Array(BaseMigration.class)) : Nil
       newest_first = pick.call.reverse
       with_migration_lock(newest_first) do
         require_unchanged!(newest_first, pick.call.reverse)
+        newest_first.last?.try { |oldest| require_loaded_above!(oldest) }
         newest_first.each do |migration|
           migration.new(schema).down
           remove_migration_record(migration)
@@ -541,9 +566,12 @@ module CQL
     end
 
     private def remove_migration_record(migration : BaseMigration.class)
-      repo.delete_by(name: migration.name, version: migration.version)
+      return if repo.delete_by(version: migration.version).rows_affected > 0
+      raise Error.new("#{config.migration_table_name} has no row for #{migration.name} (version #{migration.version})")
     end
 
     class Error < CQL::Error; end
+
+    private alias PendingCheck = Array(BaseMigration.class) -> Array(BaseMigration.class)
   end
 end

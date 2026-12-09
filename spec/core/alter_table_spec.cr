@@ -317,6 +317,14 @@ describe "CQL::AlterTable" do
   end
 
   describe "#rename_column" do
+    it "names the table and the column when the column is not declared" do
+      with_widgets do |schema|
+        expect_raises(CQL::Error, "widgets has no column missing to rename") do
+          schema.alter(:widgets) { rename_column :missing, :found }
+        end
+      end
+    end
+
     it "leaves a column added earlier in the block, and its index, under the declared name" do
       with_widgets do |schema|
         schema.alter :widgets do

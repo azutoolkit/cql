@@ -104,7 +104,7 @@ module CQL
     # end
     # ```
     def rename_column(old_name : Symbol, new_name : Symbol)
-      column = @table.columns[old_name]
+      column = @table.columns[old_name]? || raise CQL::Error.new("#{@table.table_name} has no column #{old_name} to rename")
       column.table = @table
       alter Expression::RenameColumn.new(column.dup, new_name.to_s)
       # A renamed copy, so the declaration captured before the alter keeps the column as it was.

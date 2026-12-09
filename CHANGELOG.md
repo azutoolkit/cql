@@ -52,6 +52,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `where_primary_key` (and what uses it) on a query that joins a table with a column of the same name as the model's key filters by the model's key instead of raising `ArgumentError` ("ambiguous").
 - `delete_all` on a `distinct` query with a limit or offset reads the ids from a select of the model's own columns instead of `SELECT DISTINCT id ... ORDER BY other_column`, which PostgreSQL refuses. An order by a joined table's column is still refused there (generated SQL checked; not run against a PostgreSQL server).
+- `Migrator#redo` applies its migration again when an older migration is pending; it used to roll the migration back, then fail with "Another migrator rolled back ..." and leave it rolled back.
+- Rolling a migration back removes its record by version. After its class was renamed, `down` ran and the record stayed, so the next rollback ran `down` again. A rollback that finds no record to remove raises `Migrator::Error`.
+- `rollback`, `down`, `down_to` and `redo` raise `Migrator::Error` ("Migration source is missing for applied version N") when an applied version newer than the oldest one they would revert has no loaded migration class. They used to skip it and revert the migration beneath it.
+- `AlterTable#rename_column` raises `CQL::Error` naming the table and the column for a column the table does not declare, instead of a bare `KeyError`.
 - `Query#unscope(:joins)` also takes the joined tables out of the query; they stayed in `FROM`, as a cross join.
 - A `having { }` block reads a dotted Symbol (`count(:"c.balance")`) as `alias.column`, as it reads a String and as `where`, `select`, `order` and `group` do; it used to look for a column of that whole name.
 - A logger assigned to `CQL.config.logger` after CQL is loaded receives the lines of `Schema`, `Table`, `AlterTable`, `Migrator`, `SchemaDump` and the rollback hooks. They captured the logger in a constant at load time, so only a logger configured before `require "cql"` finished was ever used.

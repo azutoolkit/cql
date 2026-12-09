@@ -167,6 +167,58 @@ describe "CQL::Migrator steps" do
     end
   end
 
+  describe "#redo" do
+    it "re-applies the migration it rolled back while an older one is pending" do
+      with_step_migrator([StepMigration3] of CQL::BaseMigration.class) do |migrator|
+        migrator.up
+        CQL::Migrator.migrations = STEP_MIGRATIONS
+        migrator.redo
+
+        StepMigration.reverted.should eq([3_i64])
+        applied_versions(migrator).should eq([3_i64])
+      end
+    end
+  end
+
+  describe "an applied migration renamed since it ran" do
+    it "loses its record when it is rolled back" do
+      with_step_migrator do |migrator|
+        migrator.up_to(2_i64)
+        migrator.schema.exec("UPDATE cql_schema_migrations SET name = 'OldName' WHERE version = 2")
+        migrator.rollback
+
+        StepMigration.reverted.should eq([2_i64])
+        applied_versions(migrator).should eq([1_i64])
+      end
+    end
+  end
+
+  describe "an applied version whose migration is not loaded" do
+    it "is refused by rollback, down, down_to and redo instead of reverting the one beneath it" do
+      with_step_migrator do |migrator|
+        migrator.up_to(3_i64)
+        CQL::Migrator.migrations = [StepMigration1, StepMigration2] of CQL::BaseMigration.class
+
+        expect_raises(CQL::Migrator::Error, "version 3") { migrator.rollback }
+        expect_raises(CQL::Migrator::Error, "version 3") { migrator.down }
+        expect_raises(CQL::Migrator::Error, "version 3") { migrator.down_to(1_i64) }
+        expect_raises(CQL::Migrator::Error, "version 3") { migrator.redo }
+        StepMigration.reverted.should be_empty
+        applied_versions(migrator).should eq([1_i64, 2_i64, 3_i64])
+      end
+    end
+
+    it "does not stop a rollback of migrations newer than it" do
+      with_step_migrator do |migrator|
+        migrator.up_to(3_i64)
+        CQL::Migrator.migrations = [StepMigration2, StepMigration3] of CQL::BaseMigration.class
+        migrator.rollback(2)
+
+        applied_versions(migrator).should eq([1_i64])
+      end
+    end
+  end
+
   describe "#up_to" do
     it "applies the pending migrations up to and including the version" do
       with_step_migrator do |migrator|
