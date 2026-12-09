@@ -480,6 +480,26 @@ describe CQL::Query do
       select_query.should eq({output.strip, [1]})
     end
 
+    it "reads a dotted name in HAVING as alias.column, for a Symbol as for a String" do
+      query = Northwind.query.from(customers: :c).select(:city).group(:city)
+      expected = {"SELECT c.city FROM customers AS c GROUP BY c.city HAVING COUNT(c.balance) > ?", [1]}
+
+      query.clone.having { count(:"c.balance") > 1 }.to_sql.should eq(expected)
+      query.clone.having { count("c.balance") > 1 }.to_sql.should eq(expected)
+    end
+
+    it "takes the joined tables out of FROM when the joins are unscoped" do
+      query = Northwind.query.from(:orders).select(:total).join(:customers) { |j| j.orders.customer_id.eq(j.customers.id) }
+
+      query.unscope(:joins).to_sql.should eq({"SELECT orders.total FROM orders", [] of DB::Any})
+    end
+
+    it "names the tables it searched when a HAVING column is unknown" do
+      expect_raises(ArgumentError, "Column 'nope' not found in any tables/aliases: customers") do
+        Northwind.query.from(:customers).group(:city).having { count(:nope) > 1 }
+      end
+    end
+
     it "handles OFFSET clause" do
       select_query = Northwind.query
         .from(:customers)

@@ -33,6 +33,28 @@ private class LastSoftDeletableUser
   end
 end
 
+# A post that records its title when destroyed, to check the order `delete_all` deletes in.
+private class DestroyTrackedPost
+  include CQL::ActiveRecord::Model(Int32)
+  db_context schema: UserDB, table: :posts
+
+  class_getter destroyed = [] of String
+
+  property title : String
+  property body : String
+  property user_id : Int32?
+
+  before_destroy :track
+
+  def initialize(@title, @body, @user_id = nil)
+  end
+
+  private def track
+    @@destroyed << title
+    true
+  end
+end
+
 private def create_last_user(name : String, age : Int32)
   TestUser.create!(name: name, email: "#{name.downcase}@example.com", age: age, password: "password123", password_confirmation: "password123")
 end
@@ -1478,6 +1500,67 @@ describe CQL::ActiveRecord::Queryable::QueryBuilder do
       Post.query.joins(:user) { user.name == "Ada" }.delete_all.should eq(2)
 
       Post.all.map(&.title).should eq(["Bob"])
+    ensure
+      UserDB.posts.drop!
+    end
+
+    it "loads the records a batch at a time when their destroy callbacks run" do
+      UserDB.posts.create!
+      5.times { |i| create_last_user("User#{i}", 30) }
+      kept = create_last_user("Kept", 40)
+      CallbackTracker.clear
+
+      deleted = 0_i64
+      loads = count_queries { deleted = TestUser.where(age: 30).delete_all(batch_size: 2) }.select(&.includes?(" IN ("))
+
+      deleted.should eq(5)
+      loads.size.should eq(3)
+      CallbackTracker.order.count("after_destroy").should eq(5)
+      TestUser.all.map(&.id).should eq([kept.id])
+    ensure
+      UserDB.posts.drop!
+    end
+
+    it "keeps the order and the limit across batches of records with destroy callbacks" do
+      UserDB.posts.create!
+      %w[delta alpha echo bravo charlie].each { |title| DestroyTrackedPost.new(title, "b").save! }
+      DestroyTrackedPost.destroyed.clear
+
+      DestroyTrackedPost.order(title: :asc).limit(3).delete_all(batch_size: 2).should eq(3)
+
+      DestroyTrackedPost.destroyed.should eq(%w[alpha bravo charlie])
+      Post.order(title: :asc).all.map(&.title).should eq(%w[delta echo])
+    ensure
+      UserDB.posts.drop!
+    end
+
+    it "deletes a record once when a join repeats it" do
+      UserDB.posts.create!
+      ada = create_last_user("Ada", 30)
+      2.times { |i| Post.create!(title: "Ada #{i}", body: "b", user_id: ada.id!) }
+      create_last_user("Bob", 40)
+      CallbackTracker.clear
+
+      TestUser.query.joins(:posts).delete_all(batch_size: 1).should eq(1)
+
+      CallbackTracker.order.count("after_destroy").should eq(1)
+      TestUser.all.map(&.name).should eq(["Bob"])
+    ensure
+      UserDB.posts.drop!
+    end
+
+    it "refuses a batch size below 1 for a model with destroy callbacks" do
+      expect_raises(ArgumentError, "batch_size must be positive") { TestUser.where(age: 30).delete_all(batch_size: 0) }
+    end
+
+    it "filters by the model's primary key when a joined table has a column of that name" do
+      UserDB.posts.create!
+      ada = create_last_user("Ada", 30)
+      post = Post.create!(title: "Ada's", body: "b", user_id: ada.id!)
+      Post.create!(title: "Other", body: "b", user_id: ada.id!)
+
+      Post.query.joins(:user).where_primary_key(post.id).all.map(&.title).should eq(["Ada's"])
+      Post.query.joins(:user).where_primary_key([post.id!]).count.should eq(1)
     ensure
       UserDB.posts.drop!
     end

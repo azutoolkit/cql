@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `create_table_prefix`, `drop_table`, `alter_table` and `format_limit_offset` have default implementations in the dialect modules (the SQL all three built-in dialects shared); a dialect of your own no longer has to define them.
 - `Collection#ids` and `ManyCollection#ids` return an array of the target's key type, `ids=` and `<name>_ids=` take any array of ids, and `delete(id)` takes an `Int`, `String` or `UUID` instead of the owner's key type.
 - Assigning attributes from a hash converts a number of another width instead of dropping it: any integer into an integer attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` attribute.
+- `delete_all` on a model with destroy callbacks or `dependent:` strategies reads the matching ids once and then loads and deletes 500 records at a time (`delete_all(batch_size: 100)` changes that), instead of loading every record first. The order, a `limit` and the single transaction are kept; a record a join repeats is deleted and counted once. A batch never exceeds the dialect's bind limit.
+- An unknown or ambiguous column in a `having { }` block raises the same `ArgumentError` messages as the query's other clauses (they no longer end in `(HavingBuilder)`). `Expression::HavingBuilder.new`, which `having` calls for you, takes a column resolver proc instead of the query's table map.
 - `SchemaDump` reads a database through the inspector its dialect names (`Dialect#schema_inspector`, one class per database under `src/schema_dump/`) instead of branching on the adapter. Dumps are unchanged; a dialect of your own that does not define the hook cannot be dumped, as before.
 - `Dialect` has a new abstract `table_exists_query`, which `Migrator.ready?` uses instead of an adapter `case`: a dialect of your own must implement it.
 - `Query#unscope` raises `ArgumentError` for a scope it does not know instead of ignoring it, and accepts `:lock`.
@@ -48,6 +50,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `where_primary_key` (and what uses it) on a query that joins a table with a column of the same name as the model's key filters by the model's key instead of raising `ArgumentError` ("ambiguous").
+- `Query#unscope(:joins)` also takes the joined tables out of the query; they stayed in `FROM`, as a cross join.
+- A `having { }` block reads a dotted Symbol (`count(:"c.balance")`) as `alias.column`, as it reads a String and as `where`, `select`, `order` and `group` do; it used to look for a column of that whole name.
 - A logger assigned to `CQL.config.logger` after CQL is loaded receives the lines of `Schema`, `Table`, `AlterTable`, `Migrator`, `SchemaDump` and the rollback hooks. They captured the logger in a constant at load time, so only a logger configured before `require "cql"` finished was ever used.
 - `SchemaDump` on PostgreSQL and MySQL (and CockroachDB, through the PostgreSQL path; not run against one) writes a composite foreign key as one `foreign_key`, read per constraint (`pg_constraint`; `KEY_COLUMN_USAGE` joined to `REFERENTIAL_CONSTRAINTS`). The MySQL query used to select the rules from `KEY_COLUMN_USAGE`, which does not have them.
 - `structure_dump` for a URL without a user leaves `--username` / `--user` out instead of passing it empty, and a URL without a database name raises `CQL::Error` instead of `IndexError`.

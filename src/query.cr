@@ -308,6 +308,12 @@ module CQL
       aliased(find_column(name))
     end
 
+    # :nodoc:
+    # A builder for a `having { }` block that resolves columns as this query does.
+    def having_builder : Expression::HavingBuilder
+      Expression::HavingBuilder.new(->(name : Symbol | String) { column_expression(name) })
+    end
+
     # Declares `WITH name AS (source)`; *name* can then be used in `from`/`join`
     # like a table, with the columns *source* selects.
     #
@@ -622,7 +628,7 @@ module CQL
     end
 
     # Adds a HAVING condition to the grouped results.
-    # The block uses a HavingBuilder which needs alias awareness.
+    # The block's aggregates name columns as the rest of the query does (`"alias.column"` included).
     # - **@yield** [HavingBuilder] Block to build the condition.
     # - **@return** [Query] The query object
     #
@@ -633,10 +639,8 @@ module CQL
     # # => {"SELECT users.age FROM users GROUP BY users.age HAVING COUNT(users.id) > ?", [5]}
     # ```
     def having(&)
-      # Pass String-keyed query_tables to HavingBuilder
-      builder = Expression::HavingBuilder.new(@query_tables)
-      having_builder = with builder yield
-      @having = Expression::Having.new(having_builder.condition)
+      condition = with having_builder yield
+      @having = Expression::Having.new(condition.condition)
       self
     end
 
@@ -779,7 +783,7 @@ module CQL
         when :select   then clear_selection
         when :group    then @group_by = nil
         when :having   then @having = nil
-        when :joins    then @joins = nil
+        when :joins    then clear_joins
         when :distinct then clear_distinct
         when :lock     then @row_lock = nil
         else                raise ArgumentError.new("Unknown scope #{scope.inspect}: use #{UNSCOPABLE.join(", ")}")
@@ -798,6 +802,12 @@ module CQL
     private def clear_distinct : Nil
       @distinct = false
       @distinct_on = nil
+    end
+
+    # The joined tables leave the query with their joins; left in, FROM would list them as a cross join.
+    private def clear_joins : Nil
+      @joins.try &.each { |join| join.table.alias_name.try { |name| @query_tables.delete(name) } }
+      @joins = nil
     end
 
     # Merges the properties of another Query object into this one.

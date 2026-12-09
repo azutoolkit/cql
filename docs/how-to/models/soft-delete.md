@@ -46,7 +46,7 @@ User.restore!(1)                           # => Bool
 User.restore_all                           # => Int64, no callbacks
 ```
 
-The instance, `delete!(id)` and `delete_by!` run `before_destroy`/`after_destroy` callbacks and the `dependent:` strategies. `delete_all` does too when the model declares any; otherwise it sets `deleted_at` in bulk: one `SELECT` of the ids, then one `UPDATE` per chunk of the bind limit. `restore_all` works in bulk the same way.
+The instance, `delete!(id)` and `delete_by!` run `before_destroy`/`after_destroy` callbacks and the `dependent:` strategies. `delete_all` does too when the model declares any, loading 500 records at a time (`delete_all(batch_size: 100)`); otherwise it sets `deleted_at` in bulk: one `SELECT` of the ids, then one `UPDATE` per chunk of the bind limit. `restore_all` works in bulk the same way.
 
 Rows already soft deleted keep their first `deleted_at` and are not counted, also through `with_deleted.delete_all` and `delete_ids`.
 

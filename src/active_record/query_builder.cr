@@ -237,7 +237,7 @@ module CQL
         # the builder (`having { |h| h.count(:id) > 1 }`).
         def having(&)
           builder = clone_builder
-          having_builder = Expression::HavingBuilder.new(builder.query.query_tables)
+          having_builder = builder.query.having_builder
           condition = with having_builder yield having_builder
           builder.query.having = Expression::Having.new(condition.condition)
           builder
@@ -667,8 +667,10 @@ module CQL
           clone_builder.tap(&.query.where(primary_key_expression.in(bound)))
         end
 
+        # Qualified by the model's table, the query's first: a joined table can have a column of that name.
         private def primary_key_expression : Expression::Column
-          @query.column_expression(T.primary_key_column)
+          key = T.primary_key_column
+          @query.column_expression(@query.query_tables.first_key?.try { |table| "#{table}.#{key}" } || key)
         end
 
         private def bindable_key(key : UUID) : String
@@ -866,14 +868,42 @@ module CQL
         end
 
         # Deletes the matching records and returns how many. A model with destroy callbacks or
-        # `dependent:` strategies loads and deletes each record so they run, all in one transaction;
-        # others delete by id in bulk (soft-deletable models set `deleted_at`).
-        def delete_all : Int64
+        # `dependent:` strategies deletes each record so they run, all in one transaction: the ids are
+        # read once, then at most *batch_size* records at a time are loaded and deleted, in the query's
+        # order. Other models delete by id in bulk (soft-deletable models set `deleted_at`) and ignore
+        # *batch_size*.
+        def delete_all(batch_size : Int32 = DESTROY_BATCH_SIZE) : Int64
           return persistence_model.delete_ids(id_scope.ids(as: T.stored_id_type)) unless T.destroy_callbacks? || T.delete_applies_dependents?
+          raise ArgumentError.new("batch_size must be positive, got #{batch_size}") unless batch_size > 0
 
+          slice_size = {batch_size, @query.schema.adapter.dialect.max_bind_params}.min
           deleted = 0_i64
-          @query.schema.transaction { deleted = all.count(&.delete!).to_i64 }
+          @query.schema.transaction do
+            destroyable_ids.each_slice(slice_size) do |keys|
+              deleted += records_with_keys(keys).count(&.delete!)
+            end
+          end
           deleted
+        end
+
+        # How many records `delete_all` loads at a time when it has to run their destroy callbacks.
+        DESTROY_BATCH_SIZE = 500
+
+        # The matching ids, once each, in the query's order. Without a limit or offset DISTINCT changes
+        # nothing but the duplicates dropped here, and PostgreSQL refuses it beside an ORDER BY column
+        # the id-only select list lacks.
+        private def destroyable_ids : Array
+          scope = @query.limit || @query.offset ? self : unscope(:distinct)
+          scope.ids(as: T.stored_id_type).uniq
+        end
+
+        # The records with *keys*, in that order, loaded by key alone: the keys were read through the
+        # query's conditions and joins, which an earlier record's callbacks may no longer satisfy.
+        private def records_with_keys(keys : Array) : Array(T)
+          by_key = clone_builder
+            .tap(&.query.unscope(:where, :joins, :order, :limit, :offset, :group, :having, :distinct, :lock))
+            .where_primary_key(keys).all.index_by(&.id)
+          keys.compact_map { |key| by_key[T.id_from(key)]? }
         end
 
         # Alias for group method to match ActiveRecord naming

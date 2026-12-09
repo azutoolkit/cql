@@ -130,7 +130,7 @@ post.delete! # before_destroy, after_destroy
 | `record.save`, `record.save!` | save callbacks | yes (`save` returns `false`, `save!` raises `ValidationError`) |
 | `has_many` `collection << record`, `collection.create(record)`, `create_<name>` with a saved record | save callbacks (through `save!`) | yes |
 | `record.delete!`; soft-delete `delete!`, `force_delete!` | destroy callbacks | no |
-| `Post.where(...).delete_all` when the model declares destroy callbacks, `dependent:` or `many_to_many` | each record's destroy callbacks, in one transaction | no |
+| `Post.where(...).delete_all` when the model declares destroy callbacks, `dependent:` or `many_to_many` | each record's destroy callbacks, in one transaction; records are loaded 500 at a time (`delete_all(batch_size: 100)`), in the query's order | no |
 | `has_many` / `has_one ..., dependent: :destroy` | the child's destroy callbacks | no |
 | `record.create!`, `collection.create(**attrs)` | none | yes |
 | `Model.create!(**attrs)`, `Model.create!(record)`, `collection.create(record)` and `collection << record` with a new record | none | no |
