@@ -60,7 +60,8 @@ end
 {% endcode %}
 
 - SQLite, MySQL, PostgreSQL and CockroachDB (through the PostgreSQL path) are read. Unknown types become `text`.
-- A one-column primary key gets `primary`; a composite key gets none. SQLite reports every `INTEGER PRIMARY KEY` as
+- A one-column primary key gets `primary`. The table DSL has no composite primary key yet: its columns are
+  written as ordinary columns with `unique_constraint [...]` in key order and a comment saying so. SQLite reports every `INTEGER PRIMARY KEY` as
   `Int32`, including keys declared `Int64`; edit those lines for `Model(Int64)` models.
 - `created_at` plus `updated_at` become `timestamps`. Defaults are copied as the database reports them, as strings.
 - Foreign keys are written without their `no_action` rules; a composite key is one `foreign_key` line. On SQLite a
@@ -75,9 +76,21 @@ end
   database; any uppercase letter, `ı` or `İ` on CockroachDB), are refused too. Other reserved words (`order`,
   `select`, `user` on PostgreSQL) pass the check and fail when the schema is built, for the same reason: rename those
   too.
-- A one-column `UNIQUE` constraint or unique index becomes `unique: true` on SQLite and PostgreSQL, not yet on MySQL
-  or CockroachDB; the primary key's, partial, expression and multi-column ones do not, nor a unique `created_at` or
-  `updated_at` folded into `timestamps`. Other indexes are not dumped. The migrations table is, like any other table.
+- A one-column `UNIQUE` constraint becomes `unique: true` on its column, one over several columns a
+  `unique_constraint [...]` line, a `CHECK` a `check_constraint "..."` line, and every other index an
+  `index [...]` line (`unique: true` for a unique index). A name is kept (`name: "..."`) when CQL's DDL can write
+  it: a plain ASCII identifier of at most 63 characters; an index named `idx_<table>_<columns>` needs none, as
+  that is the name the DSL gives it. PostgreSQL reports a check as it stores it (`(price > 0)`). MySQL has one
+  object for a unique index and a `UNIQUE` constraint: on one column it is written `unique: true`, on several
+  `unique_constraint`. The migrations table is dumped like any other.
+- What the table DSL cannot write is not dropped in silence; each leaves a `#` comment in the table's block and a
+  warning in the log: a partial, expression, descending, NULLS FIRST, prefix, `INCLUDE` or non-B-tree index
+  (and any PostgreSQL exclusion constraint), one with an operator class or collation of its own, an index on a SQLite
+  generated column, a name the DDL could not keep, and every `CHECK` on MySQL, where CQL's DDL writes none.
+  A SQLite index with a collation is written, with a comment that the collation is not. Not reported:
+  `NULLS NOT DISTINCT` and a deferrable constraint on PostgreSQL.
+- A table rebuilt from the dump of a composite primary key has a `UNIQUE` constraint, not a primary key, and
+  dumps as that from then on.
 
 {% hint style="info" %}
 The `uri:` line reads `DATABASE_URL` and falls back to the dumped URI without its password, so the app must set

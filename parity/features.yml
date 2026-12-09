@@ -1927,7 +1927,7 @@
   - src/schema_dump.cr
   - src/schema_dump/inspector.cr
   - src/migrations.cr
-  gap: dump writes tables, columns, single-column unique and foreign keys; non-unique/multi-column indexes and check constraints are not dumped
+  gap: dump writes tables, columns, foreign keys, indexes, unique and check constraints; a composite primary key is written as a unique constraint, and partial, expression and descending indexes, views, enums and extensions are left as comments or not read
   phase: Schema S1-S13
 - id: migrations.indexes-creation-in-migrations
   area: Migrations & schema

@@ -254,7 +254,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | Reversible migrations | Partial | `spec/core/migration_spec.cr`, `spec/core/migrator_steps_spec.cr` | explicit up/down only; no auto-reversing change, reversible or revert | Schema S1-S13 |
 | Migration CLI (amber database migrate/rollback/status/seed/create/drop) | Missing | `src/migrations.cr` | CQL ships no CLI; only the Migrator API (the CLI lives in azu_cli) | Schema S1-S13 |
 | Schema type mapping per adapter | Done | `spec/core/column_types_spec.cr`, `spec/core/native_sql_types_spec.cr`, `spec/integration/dialects/dialect_spec.cr` | — | — |
-| Schema dump / schema.rb equivalent | Partial | `spec/core/schema_dump_spec.cr`, `spec/core/migrator_schema_file_spec.cr` | dump writes tables, columns, single-column unique and foreign keys; non-unique/multi-column indexes and check constraints are not dumped | Schema S1-S13 |
+| Schema dump / schema.rb equivalent | Partial | `spec/core/schema_dump_spec.cr`, `spec/core/migrator_schema_file_spec.cr` | dump writes tables, columns, foreign keys, indexes, unique and check constraints; a composite primary key is written as a unique constraint, and partial, expression and descending indexes, views, enums and extensions are left as comments or not read | Schema S1-S13 |
 | Indexes — creation in migrations | Done | `spec/core/table_spec.cr`, `spec/core/alter_table_spec.cr` | — | — |
 | Foreign keys — DDL support | Done | `spec/core/table_spec.cr`, `spec/core/alter_table_spec.cr` | — | — |
 | Check constraints | Partial | `spec/core/table_spec.cr` | check_constraint in CREATE TABLE only; no add/remove check constraint in Schema#alter | Schema S1-S13 |

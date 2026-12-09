@@ -1,4 +1,5 @@
 require "./inspector"
+require "./sqlite_table_sql"
 
 module CQL
   class SchemaDump
@@ -10,6 +11,7 @@ module CQL
         table_names = @db.query_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", as: String)
         table_names.map do |table_name|
           table_info = TableInfo.new(table_name)
+          table_sql = SqliteTableSql.new(@db.query_all("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?", table_name, as: String).first)
           unique_columns = sqlite_unique_columns(table_name)
 
           # Get columns
@@ -18,7 +20,7 @@ module CQL
             column_type = col_rs.read(String)
             not_null = col_rs.read(Int32) == 1
             default_value = col_rs.read(String?)
-            is_primary = col_rs.read(Int32) == 1
+            is_primary = col_rs.read(Int32) > 0
 
             column_info = ColumnInfo.new(
               name: column_name,
@@ -31,7 +33,10 @@ module CQL
             table_info.columns << column_info
           end
 
+          table_info.primary_key = @db.query_all(%(SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk), table_name, as: String)
           table_info.foreign_keys.concat(sqlite_foreign_keys(table_name))
+          table_info.checks.concat(table_sql.checks)
+          read_indexes(table_info, table_sql)
 
           table_info
         end
@@ -59,14 +64,48 @@ module CQL
                           "and #{referenced_table} has no primary key column #{position}")
       end
 
-      # Columns of *table_name* that a one-column, non-partial unique index (or UNIQUE constraint) covers,
-      # the primary key's excluded: the dump writes those `unique: true`.
+      # Columns of *table_name* under a one-column UNIQUE constraint: the dump writes those `unique: true`.
+      # A unique index has a name to keep, so it is written as an index.
       private def sqlite_unique_columns(table_name : String) : Array(String)
         @db.query_all(<<-SQL, table_name, as: String)
           SELECT info.name FROM pragma_index_list(?) AS list JOIN pragma_index_info(list.name) AS info
-          WHERE list."unique" AND list.origin <> 'pk' AND NOT list.partial AND info.name IS NOT NULL
+          WHERE list.origin = 'u' AND info.name IS NOT NULL
           AND (SELECT COUNT(*) FROM pragma_index_info(list.name)) = 1
           SQL
+      end
+
+      # `origin` tells a UNIQUE constraint (u) from CREATE INDEX (c); the primary key's index is the key itself.
+      private def read_indexes(table : TableInfo, table_sql : SqliteTableSql) : Nil
+        list = @db.query_all(%(SELECT name, "unique", origin, partial FROM pragma_index_list(?) ORDER BY seq DESC), table.name,
+          as: {String, Int64, String, Int64})
+        list.each do |(name, unique, origin, partial)|
+          columns = @db.query_all(%(SELECT name FROM pragma_index_info(?) ORDER BY seqno), name, as: String?)
+          if origin == "u"
+            names = columns.compact
+            table.unique_constraints << UniqueInfo.new(names, table_sql.unique_name(names)) if names.size > 1
+          elsif origin == "c"
+            read_index(table, name, columns, unique == 1, partial == 1)
+          end
+        end
+      end
+
+      private def read_index(table : TableInfo, name : String, columns : Array(String?), unique : Bool, partial : Bool) : Nil
+        descending = @db.query_all(%(SELECT COUNT(*) FROM pragma_index_xinfo(?) WHERE key AND "desc"), name, as: Int64).first > 0
+        if reason = unwritable_index(partial, columns.includes?(nil), descending)
+          table.notes << "index #{name.dump} is not dumped: it #{reason}"
+        else
+          table.indexes << IndexInfo.new(name, columns.compact, unique)
+          note_collations(table, name)
+        end
+      end
+
+      # An index column takes its table column's collation unless it names one, and the pragmas do not tell the
+      # two apart: the index is written, with a note that the DSL carries no collation.
+      private def note_collations(table : TableInfo, name : String) : Nil
+        sql = %(SELECT DISTINCT coll FROM pragma_index_xinfo(?) WHERE key AND coll IS NOT NULL AND coll <> 'BINARY')
+        collations = @db.query_all(sql, name, as: String)
+        return if collations.empty?
+        table.notes << "index #{name.dump} is written without its collation (#{collations.join(", ").dump})"
       end
 
       # SQLite keeps the declared type name.

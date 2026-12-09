@@ -25,6 +25,27 @@ module CQL
         keys.values
       end
 
+      # Why the table DSL cannot write an index, nil when it can: it takes plain columns, ascending.
+      private def unwritable_index(partial : Bool, expression : Bool, descending : Bool, other : String? = nil) : String?
+        if partial
+          "is partial"
+        elsif expression
+          "indexes an expression"
+        elsif descending
+          "has a descending column"
+        else
+          other
+        end
+      end
+
+      # One `UniqueInfo` per constraint from *rows* of `{constraint, column}` in key order; a constraint on one
+      # column is returned apart, as the column's own `unique: true`.
+      private def group_unique_constraints(rows : Array({String, String})) : {Array(String), Array(UniqueInfo)}
+        grouped = rows.group_by(&.first).transform_values(&.map(&.last))
+        single, several = grouped.partition { |_, columns| columns.size == 1 }
+        {single.map(&.last.first), several.map { |name, columns| UniqueInfo.new(columns, name) }}
+      end
+
       private def rule_name(rule : String) : String
         rule.downcase.gsub(" ", "_")
       end

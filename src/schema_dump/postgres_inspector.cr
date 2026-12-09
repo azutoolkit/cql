@@ -17,7 +17,7 @@ module CQL
         table_names.map do |table_name|
           table_info = TableInfo.new(table_name)
           primary_keys = @db.query_all(<<-SQL, table_name, as: String)
-            SELECT kcu.column_name FROM information_schema.table_constraints tc
+            SELECT kcu.column_name::text FROM information_schema.table_constraints tc
             JOIN information_schema.key_column_usage kcu
             ON tc.constraint_name = kcu.constraint_name
             AND tc.table_schema = kcu.table_schema
@@ -25,8 +25,11 @@ module CQL
             WHERE tc.table_schema = current_schema()
             AND tc.table_name = $1
             AND tc.constraint_type = 'PRIMARY KEY'
+            ORDER BY kcu.ordinal_position
             SQL
-          unique_columns = postgres_unique_columns(table_name)
+          unique_columns, unique_constraints = postgres_unique_constraints(table_name)
+          table_info.primary_key = primary_keys
+          table_info.unique_constraints.concat(unique_constraints)
 
           # Get columns
           @db.query_each(<<-SQL, table_name) do |col_rs|
@@ -55,6 +58,8 @@ module CQL
           end
 
           table_info.foreign_keys.concat(postgres_foreign_keys(table_name))
+          read_checks(table_info)
+          read_indexes(table_info)
 
           table_info
         end
@@ -86,17 +91,76 @@ module CQL
         POSTGRES_RULES.fetch(code) { raise Error.new("Cannot dump #{table_name}: unknown foreign key action #{code.inspect}") }
       end
 
-      # Columns of *table_name* that a one-column, non-partial unique index (or UNIQUE constraint) covers,
-      # the primary key's excluded: the dump writes those `unique: true`.
-      private def postgres_unique_columns(table_name : String) : Array(String)
-        @db.query_all(<<-SQL, table_name, as: String)
-          SELECT a.attname FROM pg_index i
+      # UNIQUE constraints, columns in key order: a one-column one is the column's `unique: true`. A unique index
+      # that no constraint owns has a name to keep, so `read_indexes` writes it as an index.
+      private def postgres_unique_constraints(table_name : String) : {Array(String), Array(UniqueInfo)}
+        group_unique_constraints(@db.query_all(<<-SQL, table_name, as: {String, String}))
+          SELECT con.conname::text, att.attname::text
+          FROM pg_constraint con
+          JOIN pg_class rel ON rel.oid = con.conrelid
+          JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+          JOIN generate_subscripts(con.conkey, 1) AS pos(i) ON true
+          JOIN pg_attribute att ON att.attrelid = con.conrelid AND att.attnum = con.conkey[pos.i]
+          WHERE con.contype = 'u' AND ns.nspname = current_schema() AND rel.relname = $1
+          ORDER BY con.conname, pos.i
+          SQL
+      end
+
+      # `pg_get_constraintdef` gives `CHECK ((price > 0))`, with NOT VALID or NO INHERIT after it when they apply.
+      private def read_checks(table : TableInfo) : Nil
+        rows = @db.query_all(<<-SQL, table.name, as: {String, String})
+          SELECT con.conname::text, pg_get_constraintdef(con.oid)
+          FROM pg_constraint con
+          JOIN pg_class rel ON rel.oid = con.conrelid
+          JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+          WHERE con.contype = 'c' AND ns.nspname = current_schema() AND rel.relname = $1
+          ORDER BY con.conname
+          SQL
+        rows.each do |(name, definition)|
+          if condition = definition.match(/\ACHECK \((.*)\)\z/m).try(&.[1])
+            table.checks << CheckInfo.new(condition, name)
+          else
+            table.notes << "check constraint #{name.dump} is not dumped: the table DSL cannot write #{definition.dump}"
+          end
+        end
+      end
+
+      # One row per key column of each index no primary key or UNIQUE constraint owns (a foreign key names the
+      # index it references, which is still an index to dump); an expression has no column (attname is NULL).
+      private def read_indexes(table : TableInfo) : Nil
+        rows = @db.query_all(<<-SQL, table.name, as: {String, Bool, Bool, Bool, Bool, String, String, String?})
+          SELECT ic.relname::text, i.indisunique, i.indpred IS NOT NULL,
+                 i.indisvalid AND i.indnatts = i.indnkeyatts AND NOT EXISTS (
+                   SELECT 1 FROM unnest(i.indclass::oid[]) AS used(oid) JOIN pg_opclass oc ON oc.oid = used.oid
+                   WHERE NOT oc.opcdefault)
+                 AND COALESCE(i.indcollation[pos.k] = a.attcollation, true),
+                 EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid AND con.contype = 'x'),
+                 am.amname::text, i.indoption::text, a.attname::text
+          FROM pg_index i
           JOIN pg_class c ON c.oid = i.indrelid
           JOIN pg_namespace n ON n.oid = c.relnamespace
-          JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
-          WHERE n.nspname = current_schema() AND c.relname = $1
-          AND i.indisunique AND i.indisvalid AND NOT i.indisprimary AND i.indnatts = 1 AND i.indpred IS NULL
+          JOIN pg_class ic ON ic.oid = i.indexrelid
+          JOIN pg_am am ON am.oid = ic.relam
+          JOIN generate_series(0, i.indnkeyatts - 1) AS pos(k) ON true
+          LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[pos.k] AND a.attnum > 0
+          WHERE n.nspname = current_schema() AND c.relname = $1 AND NOT i.indisprimary
+          AND NOT EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid AND con.contype IN ('p', 'u'))
+          ORDER BY ic.relname, pos.k
           SQL
+        rows.group_by(&.first).each do |name, columns|
+          _, unique, partial, _, exclusion, method, options, _ = columns.first
+          other = "backs an exclusion constraint" if exclusion
+          other ||= "uses #{method}" unless method == "btree"
+          other ||= "is invalid, or has INCLUDE columns, an operator class or a collation of its own" unless columns.all?(&.[3])
+          other ||= "sorts NULLs first" if options.split.any?("2")
+          names = columns.map(&.last)
+          # Bit 1 of a column's indoption is DESC, bit 2 NULLS FIRST.
+          if reason = unwritable_index(partial, names.includes?(nil), options.split.any? { |option| option.to_i.bit(0) == 1 }, other)
+            table.notes << "index #{name.dump} is not dumped: it #{reason}"
+          else
+            table.indexes << IndexInfo.new(name, names.compact, unique)
+          end
+        end
       end
 
       # `information_schema` spells types out in lower case.

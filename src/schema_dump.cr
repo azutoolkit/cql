@@ -200,8 +200,8 @@ module CQL
         str << "  table #{symbol(table.name)} do\n"
 
         primary_columns = table.columns.select(&.primary_key?)
-        if primary_columns.size == 1
-          pk = primary_columns.first
+        single_key = primary_columns.size == 1 ? primary_columns.first : nil
+        if pk = single_key
           str << "    primary #{symbol(pk.name)}, #{pk.type}"
           str << ", auto_increment: false" unless pk.auto_increment?
           str << ", sql_type: :#{pk.sql_type.to_s.downcase}" if pk.sql_type
@@ -213,7 +213,7 @@ module CQL
         timestamp_columns = table.columns.select { |column| {"created_at", "updated_at"}.includes?(column.name) }
         use_timestamps_macro = has_created_at && has_updated_at && timestamp_columns.all? { |column| column.type == "Time" && column.sql_type.nil? } && timestamp_columns.map(&.default).uniq!.size == 1
 
-        table.columns.reject(&.primary_key?).each do |column|
+        table.columns.reject { |column| column.name == single_key.try(&.name) }.each do |column|
           if use_timestamps_macro && (column.name == "created_at" || column.name == "updated_at")
             next
           end
@@ -231,6 +231,7 @@ module CQL
         end
 
         str << "    timestamps\n" if use_timestamps_macro
+        str << constraint_lines(table, composite_key: table.primary_key.size > 1 ? table.primary_key : nil)
 
         table.foreign_keys.each do |foreign_key|
           str << "    foreign_key [#{symbols(foreign_key.columns)}], "
@@ -243,6 +244,57 @@ module CQL
 
         str << "  end\n\n"
       end
+    end
+
+    # The lines after the columns: unique constraints, checks, indexes, then what the table DSL cannot say yet,
+    # as comments, so nothing the database holds is dropped in silence.
+    private def constraint_lines(table : TableInfo, composite_key : Array(String)?) : String
+      notes = table.notes.dup
+      declared = table.columns.map(&.name).to_set
+      String.build do |str|
+        if composite_key
+          str << "    unique_constraint [#{symbols(composite_key)}]\n"
+          notes << "the primary key (#{composite_key.join(", ")}) is written as a unique constraint: the table DSL has one-column primary keys"
+        end
+        table.unique_constraints.each do |unique|
+          next if undeclared_column?(unique.columns, declared, "unique constraint on", notes)
+          str << "    unique_constraint [#{symbols(unique.columns)}]#{name_option(unique.name, "unique constraint", notes)}\n"
+        end
+        table.checks.each do |check|
+          str << "    check_constraint #{check.condition.inspect}#{name_option(check.name, "check constraint", notes)}\n"
+        end
+        table.indexes.each do |index|
+          next if undeclared_column?(index.columns, declared, "index #{index.name.dump} on", notes)
+          name = index.name == "idx_#{table.name}_#{index.columns.join("_")}" ? nil : index.name
+          str << "    index [#{symbols(index.columns)}]#{", unique: true" if index.unique?}#{name_option(name, "index", notes)}\n"
+        end
+        notes.each do |note|
+          Log.warn { "Schema dump of #{table.name}: #{note}" }
+          str << "    # #{note}\n"
+        end
+      end
+    end
+
+    # A column the dump does not write (SQLite does not list a generated column) cannot be named in a line of
+    # the dump either: its name was never checked, and the table block would not declare it.
+    private def undeclared_column?(columns : Array(String), declared : Set(String), what : String, notes : Array(String)) : Bool
+      return false unless missing = columns.find { |column| !declared.includes?(column) }
+      notes << "#{what} (#{columns.join(", ").dump}) is not dumped: the dump does not write column #{missing.dump}"
+      true
+    end
+
+    # `, name: "..."` for a name the DDL can write unquoted; any other name is left out, with a note.
+    private def name_option(name : String?, kind : String, notes : Array(String)) : String
+      return "" unless name
+      return ", name: #{name.inspect}" if writable_name?(name)
+      notes << "the name #{name.dump} of #{kind == "index" ? "an" : "a"} #{kind} is not kept: CQL's DDL could not write it"
+      ""
+    end
+
+    # The DDL validates these names with CQL::Identifier and writes them unquoted, so the database folds them.
+    private def writable_name?(name : String) : Bool
+      name.valid_encoding? && CQL::Identifier.valid?(name) && name.size <= CQL::Index::MAX_NAME_LENGTH &&
+        @adapter.dialect.fold_unquoted_name(name) == name
     end
 
     # The dumped schema does not set `quote_identifiers`, so its DDL writes names unquoted: a schema built from a
@@ -327,10 +379,33 @@ module CQL
       property name : String
       property columns : Array(ColumnInfo) = [] of ColumnInfo
       property foreign_keys : Array(ForeignKeyInfo) = [] of ForeignKeyInfo
+      property indexes : Array(IndexInfo) = [] of IndexInfo
+      property unique_constraints : Array(UniqueInfo) = [] of UniqueInfo
+      property checks : Array(CheckInfo) = [] of CheckInfo
+      # The primary key's columns, in key order.
+      property primary_key : Array(String) = [] of String
+      # What the table holds that the dump cannot write (a partial index, say), one sentence each.
+      property notes : Array(String) = [] of String
 
       def initialize(@name : String)
       end
     end
+
+    # :nodoc:
+    # An index that is not a constraint's: plain columns, ascending.
+    record IndexInfo, name : String, columns : Array(String), unique : Bool do
+      def unique? : Bool
+        unique
+      end
+    end
+
+    # :nodoc:
+    # A UNIQUE constraint over several columns (one column is the column's `unique: true`).
+    record UniqueInfo, columns : Array(String), name : String? = nil
+
+    # :nodoc:
+    # A CHECK constraint, its condition as the database stores it.
+    record CheckInfo, condition : String, name : String? = nil
 
     # :nodoc:
     # Information about a database column

@@ -216,25 +216,20 @@ describe CQL::SchemaDump do
   end
 
   describe "unique constraints" do
-    it "writes unique: true for a single-column UNIQUE constraint or unique index on SQLite, and only for it" do
-      uri = spec_sqlite_uri("schema_dump_unique_#{Random::Secure.hex(4)}.db")
-      DB.open(uri) do |db|
-        db.exec("CREATE TABLE unique_rows (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, code TEXT NOT NULL, " \
-                "name TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, UNIQUE (a, b))")
-        db.exec("CREATE UNIQUE INDEX unique_rows_code ON unique_rows (code)")
-        db.exec("CREATE INDEX unique_rows_name ON unique_rows (name)")
+    it "writes unique: true for a single-column UNIQUE constraint on SQLite, and a unique index as an index" do
+      with_sqlite_dump(
+        "CREATE TABLE unique_rows (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, code TEXT NOT NULL, " \
+        "name TEXT NOT NULL, a TEXT NOT NULL, b TEXT NOT NULL, UNIQUE (a, b))",
+        "CREATE UNIQUE INDEX unique_rows_code ON unique_rows (code)",
+        "CREATE INDEX unique_rows_name ON unique_rows (name)") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:UniqueDB, :unique_db), "unique_rows")
+
+        table.should contain("    text :email, unique: true\n")
+        table.should contain("    text :code\n")
+        table.should contain("    text :name\n")
+        table.should contain("    text :a\n")
+        table.should contain(%(    index [:code], unique: true, name: "unique_rows_code"\n))
       end
-      dumper = CQL::SchemaDump.new(CQL::Adapter::SQLite, uri)
-
-      table = dumped_table(dumper.generate_schema_content(:UniqueDB, :unique_db), "unique_rows")
-
-      table.should contain("    text :email, unique: true\n")
-      table.should contain("    text :code, unique: true\n")
-      table.should contain("    primary :id, String\n")
-      {"name", "a", "b"}.each { |column| table.should contain("    text :#{column}\n") }
-    ensure
-      dumper.try(&.close)
-      uri.try { |path| File.delete?(path.lchop("sqlite3://")) }
     end
 
     it "keeps UNIQUE(version) of the migrations table CQL::Migrator creates" do
@@ -266,6 +261,263 @@ describe CQL::SchemaDump do
     ensure
       dumper.try(&.close)
       DB.open(postgres_database_url, &.exec("DROP TABLE IF EXISTS #{table_name}")) if table_name
+    end
+  end
+
+  describe "indexes, unique constraints and checks" do
+    it "writes every index, composite UNIQUE and CHECK of a SQLite table" do
+      with_sqlite_dump(
+        "CREATE TABLE items (id INTEGER PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL " \
+        "CHECK (price > 0), a INTEGER NOT NULL, b INTEGER NOT NULL, CONSTRAINT uk_a_name UNIQUE (a, name), " \
+        "UNIQUE (price, b), CONSTRAINT chk_name CHECK (name <> ')'))",
+        "CREATE UNIQUE INDEX idx_items_slug ON items (slug)",
+        "CREATE INDEX idx_items_a_b ON items (a, b)",
+        "CREATE INDEX by_name ON items (name)") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:ItemsDB, :items_db), "items")
+
+        table.should contain(%(    unique_constraint [:a, :name], name: "uk_a_name"\n))
+        table.should contain("    unique_constraint [:price, :b]\n")
+        table.should contain(%(    check_constraint "price > 0"\n))
+        table.should contain("    check_constraint \"name <> ')'\", name: \"chk_name\"\n")
+        table.should contain("    index [:slug], unique: true\n")
+        table.should contain("    index [:a, :b]\n")
+        table.should contain(%(    index [:name], name: "by_name"\n))
+      end
+    end
+
+    it "keeps the columns of a composite primary key, as a unique constraint in key order with a note" do
+      with_sqlite_dump("CREATE TABLE pairs (x INTEGER NOT NULL, y INTEGER NOT NULL, note TEXT, PRIMARY KEY (y, x))") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:PairsDB, :pairs_db), "pairs")
+
+        table.should contain("    integer :x\n    integer :y\n")
+        table.should contain("    unique_constraint [:y, :x]\n    # the primary key (y, x) is written as a unique constraint")
+        table.should_not contain("    primary ")
+      end
+    end
+
+    it "says in a comment which indexes the table DSL cannot write, and writes no index line for them" do
+      with_sqlite_dump(
+        "CREATE TABLE notes (id INTEGER PRIMARY KEY, a INTEGER NOT NULL, name TEXT NOT NULL)",
+        "CREATE INDEX part ON notes (a) WHERE a > 1",
+        "CREATE INDEX expr ON notes (lower(name))",
+        "CREATE INDEX down ON notes (a DESC)",
+        "CREATE INDEX nocase ON notes (name COLLATE NOCASE)") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:NotesDB, :notes_db), "notes")
+
+        table.should contain(%(    # index "part" is not dumped: it is partial\n))
+        table.should contain(%(    # index "expr" is not dumped: it indexes an expression\n))
+        table.should contain(%(    # index "down" is not dumped: it has a descending column\n))
+        table.should contain(%(    index [:name], name: "nocase"\n))
+        table.should contain(%(    # index "nocase" is written without its collation ("NOCASE")\n))
+        table.scan(/^    index /m).size.should eq(1)
+      end
+    end
+
+    it "writes a comment that cannot run on to a line of code, whatever the index is named" do
+      with_sqlite_dump(
+        "CREATE TABLE odd (id INTEGER PRIMARY KEY, a INTEGER NOT NULL)",
+        %(CREATE INDEX "x\n    drop_everything" ON odd (a) WHERE a > 1)) do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:OddDB, :odd_db), "odd")
+
+        table.lines.count(&.includes?("drop_everything")).should eq(1)
+        table.lines.find!(&.includes?("drop_everything")).should start_with("    # index ")
+      end
+    end
+
+    it "leaves out, with a note, an index on a generated column, which SQLite does not list as a column" do
+      with_sqlite_dump(
+        %(CREATE TABLE gen (id INTEGER PRIMARY KEY, a INTEGER, "x\n    puts 1" INTEGER GENERATED ALWAYS AS (a + 1) VIRTUAL)),
+        %(CREATE INDEX gen_x ON gen ("x\n    puts 1"))) do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:GenDB, :gen_db), "gen")
+
+        table.should_not contain("    index ")
+        table.lines.select(&.includes?("puts 1")).should eq([
+          %q(    # index "gen_x" on ("x\n    puts 1") is not dumped: the dump does not write column "x\n    puts 1"),
+        ])
+      end
+    end
+
+    it "does not keep an index name longer than the DDL takes, and says so" do
+      name = "i" * 64
+      with_sqlite_dump("CREATE TABLE long (id INTEGER PRIMARY KEY, a INTEGER)", "CREATE INDEX #{name} ON long (a)") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:LongDB, :long_db), "long")
+
+        table.should contain("    index [:a]\n")
+        table.should contain(%(    # the name "#{name}" of an index is not kept))
+      end
+    end
+
+    it "keeps a check without the comment that ends it, and a unique constraint's name whatever the case of its columns" do
+      with_sqlite_dump("CREATE TABLE trail (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER CHECK(b > 0 -- positive\n), " \
+                       "CONSTRAINT uk_trail UNIQUE (A, B))") do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:TrailDB, :trail_db), "trail")
+
+        table.should contain(%(    check_constraint "b > 0"\n))
+        table.should contain(%(    unique_constraint [:a, :b], name: "uk_trail"\n))
+      end
+    end
+
+    it "writes a check's condition as a string literal that interpolates nothing" do
+      with_sqlite_dump(%q(CREATE TABLE lit (id INTEGER PRIMARY KEY, a TEXT CHECK (a <> '#{exit 1}" \')))) do |dumper|
+        table = dumped_table(dumper.generate_schema_content(:LitDB, :lit_db), "lit")
+
+        table.should contain(%q(    check_constraint "a <> '\#{exit 1}\" \\'") + "\n")
+      end
+    end
+
+    it "dumps a schema to the same text again once that text has built a database" do
+      first = with_sqlite_dump(
+        "CREATE TABLE owners (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE)",
+        "CREATE TABLE things (id INTEGER PRIMARY KEY, owner_id BIGINT NOT NULL, slug TEXT NOT NULL, price INTEGER NOT NULL, " \
+        "a INTEGER NOT NULL, CONSTRAINT uk_things UNIQUE (a, slug), CONSTRAINT price_positive CHECK (price > 0))",
+        "CREATE INDEX idx_things_a_price ON things (a, price)",
+        "CREATE UNIQUE INDEX things_slug ON things (slug)") do |dumper|
+        dumper.generate_schema_content(:RoundDB, :round_db)
+      end
+      uri = spec_sqlite_uri("schema_dump_round_#{Random::Secure.hex(4)}.db")
+      schema = CQL::Schema.define(:round_db, adapter: CQL::Adapter::SQLite, uri: uri) do
+        table :owners do
+          primary :id, Int32
+          text :email, unique: true
+        end
+
+        table :things do
+          primary :id, Int32
+          bigint :owner_id
+          text :slug
+          integer :price
+          integer :a
+          unique_constraint [:a, :slug], name: "uk_things"
+          check_constraint "price > 0", name: "price_positive"
+          index [:a, :price]
+          index [:slug], unique: true, name: "things_slug"
+        end
+      end
+      begin
+        schema.owners.create!
+        schema.things.create!
+        second = CQL::SchemaDump.open(schema, &.generate_schema_content(:RoundDB, :round_db))
+
+        dumped_table(first, "things").should eq(<<-CRYSTAL + "\n")
+            table :things do
+              primary :id, Int32
+              bigint :owner_id
+              text :slug
+              integer :price
+              integer :a
+              unique_constraint [:a, :slug], name: "uk_things"
+              check_constraint "price > 0", name: "price_positive"
+              index [:a, :price]
+              index [:slug], unique: true, name: "things_slug"
+            end
+          CRYSTAL
+        dumped_table(second, "things").should eq(dumped_table(first, "things"))
+        dumped_table(second, "owners").should eq(dumped_table(first, "owners"))
+      ensure
+        schema.close
+        File.delete?(uri.lchop("sqlite3://"))
+      end
+    end
+
+    it "reads the checks of a SQLite CREATE TABLE: nested parentheses, quoted text, comments, names" do
+      sql = <<-SQL
+        CREATE TABLE "t" (
+          a INTEGER CHECK (a > 0), -- CHECK (never)
+          b TEXT CONSTRAINT b_len CHECK (length(b) < (10 + 1)),
+          "check" TEXT DEFAULT 'CHECK (no)',
+          CONSTRAINT "q" CHECK (b <> ')' AND b <> '('), /* CHECK (no) */
+          CONSTRAINT uk UNIQUE (a, b), UNIQUE (b, a),
+          CONSTRAINT [br k] UNIQUE (`a`, "id"), CONSTRAINT `tick``s` CHECK(a /* no ) */ < 9)
+        )
+        SQL
+      scanned = CQL::SchemaDump::SqliteTableSql.new(sql)
+
+      scanned.checks.map { |check| {check.condition, check.name} }
+        .should eq([{"a > 0", nil}, {"length(b) < (10 + 1)", "b_len"}, {"b <> ')' AND b <> '('", "q"},
+                    {"a   < 9", "tick`s"}])
+      scanned.unique_name(["A", "ID"]).should eq("br k")
+      scanned.unique_name(["a", "b"]).should eq("uk")
+      scanned.unique_name(["b", "a"]).should be_nil
+    end
+
+    it "writes them on PostgreSQL, constraints with their names and a composite key in key order" do
+      require_postgres!
+      DB.open(postgres_database_url) do |db|
+        db.exec("DROP TABLE IF EXISTS dump_ix_items, dump_ix_pairs")
+        db.exec("CREATE TABLE dump_ix_items (id SERIAL PRIMARY KEY, email TEXT NOT NULL UNIQUE, slug TEXT NOT NULL, " \
+                "name TEXT NOT NULL, price INTEGER NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL, slug_id INTEGER NOT NULL, " \
+                "CONSTRAINT dump_ix_uk UNIQUE (a, name), CONSTRAINT dump_ix_price CHECK (price > 0))")
+        db.exec("CREATE UNIQUE INDEX idx_dump_ix_items_slug ON dump_ix_items (slug)")
+        db.exec("CREATE UNIQUE INDEX referenced ON dump_ix_items (slug_id)")
+        db.exec("CREATE INDEX by_a_b ON dump_ix_items (b, a)")
+        db.exec("CREATE INDEX ix_part ON dump_ix_items (a) WHERE a > 1")
+        db.exec("CREATE INDEX ix_expr ON dump_ix_items (lower(name))")
+        db.exec("CREATE INDEX ix_down ON dump_ix_items (a DESC)")
+        db.exec("CREATE INDEX ix_hash ON dump_ix_items USING hash (name)")
+        db.exec("CREATE INDEX ix_incl ON dump_ix_items (a) INCLUDE (b)")
+        db.exec("CREATE INDEX ix_ops ON dump_ix_items (name text_pattern_ops)")
+        db.exec("CREATE INDEX ix_nulls ON dump_ix_items (a NULLS FIRST)")
+        db.exec(%(CREATE INDEX ix_coll ON dump_ix_items (name COLLATE "C")))
+        db.exec("ALTER TABLE dump_ix_items ADD CONSTRAINT ix_excl EXCLUDE USING btree (b WITH =)")
+        db.exec("CREATE TABLE dump_ix_pairs (x INTEGER NOT NULL, y INTEGER NOT NULL, r int4range, PRIMARY KEY (y, x), " \
+                "FOREIGN KEY (x) REFERENCES dump_ix_items (slug_id), EXCLUDE USING gist (r WITH &&))")
+      end
+      begin
+        dumper = CQL::SchemaDump.new(CQL::Adapter::Postgres, postgres_database_url)
+        content = dumper.generate_schema_content(:IxDB, :ix_db)
+        table = dumped_table(content, "dump_ix_items")
+
+        table.should contain("    text :email, sql_type: :text, unique: true\n")
+        table.should contain(%(    unique_constraint [:a, :name], name: "dump_ix_uk"\n))
+        table.should contain(%(    check_constraint "(price > 0)", name: "dump_ix_price"\n))
+        table.should contain("    index [:slug], unique: true\n")
+        table.should contain(%(    index [:b, :a], name: "by_a_b"\n))
+        table.should contain(%(    index [:slug_id], unique: true, name: "referenced"\n))
+        table.scan(/^    index /m).size.should eq(3)
+        table.should contain(%(    # index "ix_ops" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))
+        table.should contain(%(    # index "ix_nulls" is not dumped: it sorts NULLs first\n))
+        table.should contain(%(    # index "ix_coll" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))
+        table.should contain(%(    # index "ix_excl" is not dumped: it backs an exclusion constraint\n))
+        table.should contain(%(    # index "ix_part" is not dumped: it is partial\n))
+        table.should contain(%(    # index "ix_expr" is not dumped: it indexes an expression\n))
+        table.should contain(%(    # index "ix_down" is not dumped: it has a descending column\n))
+        table.should contain(%(    # index "ix_hash" is not dumped: it uses hash\n))
+        table.should contain(%(    # index "ix_incl" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))
+        pairs = dumped_table(content, "dump_ix_pairs")
+        pairs.should contain("    integer :x\n    integer :y\n")
+        pairs.should contain("    unique_constraint [:y, :x]\n")
+        pairs.should contain(%(    # index "dump_ix_pairs_r_excl" is not dumped: it backs an exclusion constraint\n))
+      ensure
+        dumper.try(&.close)
+        DB.open(postgres_database_url, &.exec("DROP TABLE IF EXISTS dump_ix_items, dump_ix_pairs"))
+      end
+    end
+
+    it "sorts MySQL's index rows: unique on one column, unique on several, plain, and the ones it leaves out" do
+      rows = [
+        {"PRIMARY", 0_i64, "id", 0_i64, "A", "BTREE"},
+        {"by_a_b", 1_i64, "a", 0_i64, "A", "BTREE"}, {"by_a_b", 1_i64, "b", 0_i64, "A", "BTREE"},
+        {"email", 0_i64, "email", 0_i64, "A", "BTREE"},
+        {"fk_owner", 1_i64, "owner_id", 0_i64, "A", "BTREE"},
+        {"team_id", 1_i64, "team_id", 0_i64, "A", "BTREE"},
+        {"ix_owner", 1_i64, "owner_id", 0_i64, "A", "BTREE"},
+        {"ix_down", 1_i64, "a", 0_i64, "D", "BTREE"},
+        {"ix_expr", 1_i64, nil, 0_i64, "A", "BTREE"},
+        {"ix_prefix", 1_i64, "name", 1_i64, "A", "BTREE"},
+        {"ix_text", 1_i64, "name", 0_i64, nil, "FULLTEXT"},
+        {"uk_a_name", 0_i64, "a", 0_i64, "A", "BTREE"}, {"uk_a_name", 0_i64, "name", 0_i64, "A", "BTREE"},
+      ] of CQL::SchemaDump::MysqlInspector::IndexRow
+      sorted = CQL::SchemaDump::MysqlInspector.classify(rows, {"fk_owner" => ["owner_id"], "kids_ibfk_1" => ["team_id"]})
+
+      sorted.unique_columns.should eq(["email"])
+      sorted.unique_constraints.map { |unique| {unique.columns, unique.name} }.should eq([{["a", "name"], "uk_a_name"}])
+      sorted.indexes.map { |index| {index.name, index.columns, index.unique?} }.should eq([{"by_a_b", ["a", "b"], false}, {"ix_owner", ["owner_id"], false}])
+      sorted.notes.should eq([
+        %(index "ix_down" is not dumped: it has a descending column),
+        %(index "ix_expr" is not dumped: it indexes an expression),
+        %(index "ix_prefix" is not dumped: it indexes a prefix of a column),
+        %(index "ix_text" is not dumped: it uses fulltext),
+      ])
     end
   end
 

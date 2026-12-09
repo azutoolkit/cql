@@ -10,10 +10,57 @@ module CQL
         super(db)
       end
 
+      # One row of `INFORMATION_SCHEMA.STATISTICS`: index, NON_UNIQUE, column (nil for an expression), whether
+      # only a prefix of the column is indexed, COLLATION (`D` descending) and INDEX_TYPE.
+      alias IndexRow = {String, Int64, String?, Int64, String?, String}
+
+      # What the index rows of one table say. MySQL has one object for a unique index and a UNIQUE constraint:
+      # on one column it is the column's `unique: true`, on several a unique constraint.
+      record Indexes, unique_columns = [] of String, unique_constraints = [] of UniqueInfo,
+        indexes = [] of IndexInfo, notes = [] of String
+
+      # Sorts *rows* (in index and key order) into what the dump writes, leaving out the primary key and the
+      # index MySQL creates for a foreign key in *foreign_keys* (constraint => columns): it is on the key's
+      # columns and named after the constraint or, for a constraint MySQL named, after the first column.
+      def self.classify(rows : Array(IndexRow), foreign_keys = {} of String => Array(String)) : Indexes
+        result = Indexes.new
+        rows.group_by(&.first).each do |name, parts|
+          columns = parts.map(&.[2])
+          next if name == "PRIMARY"
+          next if parts.first[1] != 0 && foreign_keys.any? { |key, key_columns| key_columns == columns && name.in?(key, key_columns.first) }
+          other = "indexes a prefix of a column" if parts.any? { |part| part[3] != 0 }
+          other ||= "uses #{parts.first[5].downcase}" unless parts.first[5].upcase == "BTREE"
+          reason = unwritable(columns.includes?(nil), parts.any? { |part| part[4] == "D" }, other)
+          if reason
+            result.notes << "index #{name.dump} is not dumped: it #{reason}"
+          elsif parts.first[1] != 0
+            result.indexes << IndexInfo.new(name, columns.compact, false)
+          elsif columns.size == 1
+            result.unique_columns << columns.compact.first
+          else
+            result.unique_constraints << UniqueInfo.new(columns.compact, name)
+          end
+        end
+        result
+      end
+
+      private def self.unwritable(expression : Bool, descending : Bool, other : String?) : String?
+        if expression
+          "indexes an expression"
+        elsif descending
+          "has a descending column"
+        else
+          other
+        end
+      end
+
       def tables : Array(TableInfo)
         table_names = @db.query_all("SHOW TABLES", as: String)
         table_names.map do |table_name|
           table_info = TableInfo.new(table_name)
+          foreign_key_rows = mysql_foreign_key_rows(table_name)
+          key_columns = foreign_key_rows.group_by(&.first).transform_values(&.map(&.[1]))
+          indexes = self.class.classify(mysql_index_rows(table_name), key_columns)
 
           # Get columns
           @db.query_each("DESCRIBE #{@dialect.quote_identifier(table_name)}") do |col_rs|
@@ -31,20 +78,26 @@ module CQL
               type: crystal_type(column_type),
               nullable: nullable,
               default: default_value,
-              primary_key: is_primary
+              primary_key: is_primary,
+              unique: indexes.unique_columns.includes?(column_name)
             )
             table_info.columns << column_info
           end
 
-          table_info.foreign_keys.concat(mysql_foreign_keys(table_name))
+          table_info.foreign_keys.concat(mysql_foreign_keys(foreign_key_rows))
+          table_info.primary_key = mysql_primary_key(table_name)
+          table_info.unique_constraints.concat(indexes.unique_constraints)
+          table_info.indexes.concat(indexes.indexes)
+          table_info.notes.concat(indexes.notes)
+          read_checks(table_info)
 
           table_info
         end
       end
 
       # The rules are in REFERENTIAL_CONSTRAINTS; KEY_COLUMN_USAGE has the columns, in key order.
-      private def mysql_foreign_keys(table_name : String) : Array(ForeignKeyInfo)
-        rows = @db.query_all(<<-SQL, table_name, as: {String, String, String, String, String, String})
+      private def mysql_foreign_key_rows(table_name : String) : Array({String, String, String, String, String, String})
+        @db.query_all(<<-SQL, table_name, as: {String, String, String, String, String, String})
           SELECT kcu.CONSTRAINT_NAME, kcu.COLUMN_NAME, kcu.REFERENCED_TABLE_NAME, kcu.REFERENCED_COLUMN_NAME,
                  rc.UPDATE_RULE, rc.DELETE_RULE
           FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu
@@ -58,9 +111,51 @@ module CQL
           AND kcu.REFERENCED_TABLE_NAME IS NOT NULL
           ORDER BY kcu.CONSTRAINT_NAME, kcu.ORDINAL_POSITION
           SQL
+      end
+
+      private def mysql_foreign_keys(rows : Array({String, String, String, String, String, String})) : Array(ForeignKeyInfo)
         group_foreign_keys(rows.map do |(name, column, referenced_table, referenced_column, on_update, on_delete)|
           {name, column, referenced_table, referenced_column, rule_name(on_update), rule_name(on_delete)}
         end)
+      end
+
+      private def mysql_index_rows(table_name : String) : Array(IndexRow)
+        @db.query_all(<<-SQL, table_name, as: {String, Int64, String?, Int64, String?, String})
+          SELECT INDEX_NAME, CAST(NON_UNIQUE AS SIGNED), COLUMN_NAME, CAST(SUB_PART IS NOT NULL AS SIGNED),
+                 COLLATION, INDEX_TYPE
+          FROM INFORMATION_SCHEMA.STATISTICS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+          ORDER BY INDEX_NAME, SEQ_IN_INDEX
+          SQL
+      end
+
+      private def mysql_primary_key(table_name : String) : Array(String)
+        @db.query_all(<<-SQL, table_name, as: String)
+          SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.STATISTICS
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = 'PRIMARY'
+          ORDER BY SEQ_IN_INDEX
+          SQL
+      end
+
+      # CQL's MySQL DDL writes no CHECK (`MySqlDialect#define_check_constraint` raises), so a check is a note in
+      # the dump, not a line that would stop the schema from building. `CHECK_CONSTRAINTS` is there from MySQL
+      # 8.0.16 and MariaDB 10.2; an older server enforces no check.
+      private def read_checks(table : TableInfo) : Nil
+        rows = @db.query_all(<<-SQL, table.name, as: {String, String})
+          SELECT cc.CONSTRAINT_NAME, cc.CHECK_CLAUSE
+          FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc
+          JOIN INFORMATION_SCHEMA.CHECK_CONSTRAINTS cc
+            ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
+          WHERE tc.TABLE_SCHEMA = DATABASE() AND tc.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'CHECK'
+          ORDER BY cc.CONSTRAINT_NAME
+          SQL
+        rows.each do |(name, clause)|
+          table.notes << "check constraint #{name.dump} (#{clause.dump}) is not dumped: CQL's MySQL DDL writes no CHECK"
+        end
+      rescue error
+        # The driver raises the server's message as a plain exception: only "no such table" is expected here.
+        raise error unless error.message.to_s.includes?("CHECK_CONSTRAINTS")
+        table.notes << "check constraints are not dumped: this server has no INFORMATION_SCHEMA.CHECK_CONSTRAINTS"
       end
 
       # `DESCRIBE` reports the type with its size.
