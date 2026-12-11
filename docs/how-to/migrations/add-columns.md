@@ -114,6 +114,18 @@ end
 
 ## Add Timestamps to an Existing Table
 
+On PostgreSQL and MySQL, `add_timestamps` adds `created_at` and `updated_at`, required and filled with the current time:
+
+```crystal
+schema.alter :posts do
+  add_timestamps
+end
+# ALTER TABLE posts ADD COLUMN created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+# ALTER TABLE posts ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+```
+
+SQLite cannot add a column whose default is the current time (`add_timestamps` raises `CQL::SQLiteUnsupportedFeatureError`). Add the columns nullable and fill them:
+
 ```crystal
 schema.alter :posts do
   add_column :created_at, Time, null: true
@@ -129,20 +141,19 @@ schema.update.table(:posts).set(created_at: now, updated_at: now).commit
 {% tab title="PostgreSQL and MySQL" %}
 ```crystal
 schema.alter :posts do
-  add_column :category_id, Int64, null: true
-  add_index :category_id
-  foreign_key [:category_id], references: :categories, references_columns: [:id], on_delete: :set_null
+  add_reference :category, on_delete: :set_null
 end
 # ALTER TABLE posts ADD COLUMN category_id BIGINT
 # CREATE INDEX idx_posts_category_id ON posts (category_id)
 # ALTER TABLE posts ADD CONSTRAINT fk_posts_category_id FOREIGN KEY (category_id) REFERENCES categories (id) ON DELETE SET NULL ON UPDATE NO ACTION
-# down: remove_foreign_key :fk_posts_category_id, remove_index :category_id, remove_column :category_id
 ```
+
+`add_reference :category` is `add_column :category_id, Int64, null: true`, `add_index :category_id` and `add_foreign_key :category_id, references: :categories` in one line; in a migration's `change`, `add_reference :posts, :category` rolls back by itself. Name the table with `to:` when the plural is irregular (`add_reference :author, to: :people`).
 {% endtab %}
 
 {% tab title="SQLite" %}
 {% hint style="warning" %}
-`foreign_key` in `schema.alter` raises `CQL::SQLiteUnsupportedFeatureError` while the block's SQL is built, so nothing in that block runs. Add the column alone, or recreate the table with the key declared.
+A foreign key in `schema.alter` raises `CQL::SQLiteUnsupportedFeatureError` while the block's SQL is built, so nothing in that block runs. Add the column and its index alone with `add_reference :category, foreign_key: false`, or recreate the table with the key declared.
 {% endhint %}
 {% endtab %}
 {% endtabs %}

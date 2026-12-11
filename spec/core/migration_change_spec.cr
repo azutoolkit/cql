@@ -194,6 +194,9 @@ class ChangeSpecEveryVerb < ChangeSpecMigration
     change_default :change_things, :price, from: 1, to: 5
     change_null :change_things, :owner_id, false
     rename_index :change_things, :idx_old, :idx_new
+    add_reference :change_things, :change_owner, column: :keeper_id, on_delete: :cascade
+    add_reference_column :change_things, :holder_id, references: :change_owners
+    add_timestamps :change_things
     reversible do |dir|
       dir.down { raise "every verb was recorded" }
     end

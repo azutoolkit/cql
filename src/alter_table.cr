@@ -71,6 +71,59 @@ module CQL
       add_column_index(@table.columns[name], unique) if index
     end
 
+    # Adds a column that points at another table, with its index and its foreign key: `references` of a
+    # table block, on an existing table. The column is `<name>_id` and the table the plural of *name*;
+    # `column:` and `to:` name them when the regular plural is wrong. SQLite cannot add a foreign key
+    # to an existing table and raises `CQL::SQLiteUnsupportedFeatureError`: pass `foreign_key: false` there.
+    #
+    # **Example**
+    # ```
+    # schema.alter :comments do
+    #   add_reference :post, on_delete: :cascade
+    #   add_reference :author, to: :users
+    # end
+    # ```
+    #
+    # Options: `type` (default `Int64`), `null` (default true, as for `add_column`), `index` (default
+    # true), `foreign_key` (default true), `on_delete`, `on_update`.
+    macro add_reference(name, *, to = nil, column = nil, **options)
+      add_reference_column(
+        {% if column %}{{ column }}{% else %}::CQL::Inflector.foreign_key({{ name }}){% end %},
+        references: {% if to %}{{ to }}{% else %}::CQL::Inflector.pluralize({{ name }}){% end %},
+        {{ options.double_splat }}
+      )
+    end
+
+    # What `add_reference` adds, with both names written out.
+    def add_reference_column(
+      name : Symbol,
+      references references_table : Symbol,
+      type : T.class = Int64,
+      null : Bool = true,
+      index : Bool = true,
+      foreign_key constrained : Bool = true,
+      on_delete : Symbol = :no_action,
+      on_update : Symbol = :no_action,
+    ) forall T
+      add_column(name, type, null: null, index: index)
+      add_foreign_key(name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
+    end
+
+    # Adds `created_at` and `updated_at`, filled with the current time, as `timestamps` declares them in
+    # a table block. SQLite cannot add a column whose default is the current time and raises
+    # `CQL::SQLiteUnsupportedFeatureError`, which says what to write instead.
+    #
+    # **Example**
+    # ```
+    # schema.alter :posts do
+    #   add_timestamps
+    # end
+    # ```
+    def add_timestamps(null : Bool = false)
+      add_column(:created_at, Time, null: null, default: "CURRENT_TIMESTAMP")
+      add_column(:updated_at, Time, null: null, default: "CURRENT_TIMESTAMP")
+    end
+
     # Like `add_index`, the index is created but not recorded in the table's declared indexes.
     private def add_column_index(column : BaseColumn, unique : Bool) : Nil
       column_index = Index.new(as_declared, [column.name], unique)

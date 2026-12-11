@@ -201,6 +201,47 @@ module CQL
       )
     end
 
+    # A column that points at another table: the column, its index and its foreign key in one line.
+    # The column is `<name>_id` and the table the plural of *name*; `column:` and `to:` name them
+    # when the regular plural is wrong.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :comments do
+    #   primary :id, Int64
+    #   references :post, on_delete: :cascade # post_id BIGINT NOT NULL, indexed, foreign key to posts
+    #   references :author, to: :users, null: true
+    #   references :person, to: :people, foreign_key: false
+    # end
+    # ```
+    #
+    # Options: `type` (default `Int64`), `null` (default false), `index` (default true), `foreign_key`
+    # (default true), `on_delete`, `on_update`.
+    macro references(name, *, to = nil, column = nil, **options)
+      reference_column(
+        {% if column %}{{ column }}{% else %}::CQL::Inflector.foreign_key({{ name }}){% end %},
+        references: {% if to %}{{ to }}{% else %}::CQL::Inflector.pluralize({{ name }}){% end %},
+        {{ options.double_splat }}
+      )
+    end
+
+    # What `references` declares, with both names written out.
+    def reference_column(
+      name : Symbol,
+      references references_table : Symbol,
+      type : T.class = Int64,
+      null : Bool = false,
+      index : Bool = true,
+      foreign_key constrained : Bool = true,
+      on_delete : Symbol = :no_action,
+      on_update : Symbol = :no_action,
+    ) forall T
+      declared = column(name, type, null: null, index: index)
+      foreign_key(name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
+      declared
+    end
+
     # The columns a foreign key to *references_table* points at: *references_columns* when given,
     # otherwise that table's primary key.
     def referenced_columns(references_table : Symbol, references_columns : (Array(Symbol) | Symbol)?) : Array(Symbol)

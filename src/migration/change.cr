@@ -93,6 +93,42 @@ module CQL
       {% end %}
     {% end %}
 
+    # `add_reference` in a `change_table` block of its own: `add_reference :comments, :post`.
+    macro add_reference(table, name, **options)
+      change_table({{ table }}) { add_reference({{ name }}, {{ options.double_splat }}) }
+    end
+
+    # Creates the table that joins two others: `posts_tags` (the names in alphabetical order) with
+    # `post_id` and `tag_id`, both required, indexed together as unique, each a foreign key. A block adds
+    # more to the table (it takes no argument: the table's methods are called bare, as in `create_table`).
+    # `table_name:` and `columns:` name what cannot be derived; `type:` is the type of both columns
+    # (`Int64` unless given). The unique index serves lookups by the first column; add `index :tag_id`
+    # in the block for lookups by the second.
+    #
+    # ```
+    # create_join_table :posts, :tags
+    # create_join_table :people, :teams, columns: {:person_id, :team_id} do
+    #   timestamps
+    # end
+    # ```
+    macro create_join_table(first, second, *, table_name = nil, columns = nil, type = nil, &block)
+      {% if !columns && first == second %}
+        {% first.raise "create_join_table #{first}, #{second} joins a table to itself: name the two columns with columns:" %}
+      {% end %}
+      {% if columns %}
+        {% keys = columns %}
+      {% else %}
+        {% keys = "{::CQL::Inflector.join_key(#{first}), ::CQL::Inflector.join_key(#{second})}".id %}
+      {% end %}
+      %keys = {{ keys }}
+      create_table({% if table_name %}{{ table_name }}{% else %}::CQL::Inflector.join_table({{ first }}, {{ second }}){% end %}) do
+        reference_column(%keys[0], references: {{ first }}, type: {{ type || "Int64".id }}, index: false)
+        reference_column(%keys[1], references: {{ second }}, type: {{ type || "Int64".id }}, index: false)
+        index [%keys[0], %keys[1]], unique: true
+        {{ block.body if block }}
+      end
+    end
+
     # Runs *sql*. It has no inverse: in a `change` that must roll back, put it in `reversible`.
     def execute(sql : String) : Nil
       if @reversal
