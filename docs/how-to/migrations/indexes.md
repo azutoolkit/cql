@@ -86,6 +86,49 @@ drops that name. It emits no `IF NOT EXISTS`, so running it again fails
 `UNIQUE constraint failed: users.email`. The table must be declared on the schema, or `schema.alter` raises
 `CQL::Schema::Error`.
 
+## Index Some Rows, or an Expression
+
+{% code title="db/migrations/006_add_live_email_index.cr" %}
+```crystal
+class AddLiveEmailIndex < CQL::Migration(6)
+  def change
+    change_table :users do
+      # one live account per email; deleted rows are not in the index
+      add_index :email, unique: true, where: "deleted_at IS NULL"
+      # serves WHERE lower(email) = ?; an expression needs a name
+      add_index "lower(email)", name: "idx_users_lower_email"
+    end
+  end
+end
+```
+{% endcode %}
+
+The same options work on `index` in a table block. A partial index (`where:`) exists on SQLite, PostgreSQL and
+CockroachDB; MySQL raises `CQL::MySqlUnsupportedFeatureError`. The condition and the expression are sent as written,
+so keep user input out of them. Rolling the migration back drops both indexes.
+
+## Build an Index Without Blocking Writes
+
+On PostgreSQL a plain `CREATE INDEX` blocks writes to the table until it is done. `concurrently: true` builds it
+while writes go on. PostgreSQL refuses that inside a transaction, so the migration opts out of its DDL transaction:
+
+{% code title="db/migrations/007_add_orders_customer_index.cr" %}
+```crystal
+class AddOrdersCustomerIndex < CQL::Migration(7)
+  disable_ddl_transaction!
+
+  def change
+    add_index :orders, :customer_id, concurrently: true
+  end
+end
+```
+{% endcode %}
+
+Without `disable_ddl_transaction!` the migration raises `CQL::DialectError` before anything is sent. Rolling back
+drops the index with `DROP INDEX CONCURRENTLY`. If the build fails (a duplicate under a unique index, a cancelled
+session), PostgreSQL leaves an invalid index: drop it with `remove_index :customer_id, concurrently: true` and run
+again. The other databases ignore the option and build the index their usual way.
+
 ## Choose What to Index
 
 | Index | For |

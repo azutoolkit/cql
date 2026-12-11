@@ -51,9 +51,11 @@ module CQL
       # `CQL::IrreversibleMigration` when one of its changes has no inverse.
       def altered(name : Symbol, alter_table : AlterTable) : Nil
         statements = alter_table.inverse_statements(@schema.new_generator)
+        outside = alter_table.outside_transaction?(@schema.dialect)
         current = follow_rename(name)
         @steps << -> do
-          @schema.ddl_transaction { statements.each { |sql| @schema.exec(sql) } }
+          # A concurrent index change takes no transaction; everything else runs as before, through `Schema#exec`.
+          outside ? @schema.run_ddl(statements, true) : @schema.ddl_transaction { statements.each { |sql| @schema.exec(sql) } }
           @schema.tables[current]?.try do |declared|
             @schema.on_rollback(&declared.declaration_snapshot)
             alter_table.undo_declaration(declared)

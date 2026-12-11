@@ -446,14 +446,18 @@ module Expression
       columns : Array(String),
       unique : Bool,
       if_not_exists : Bool = false,
+      where : String? = nil,
+      concurrently : Bool = false,
     ) : String
       build_sql(128) do |str|
         str << "CREATE "
         str << "UNIQUE " if unique
         str << "INDEX "
+        str << "CONCURRENTLY " if concurrently
         str << "IF NOT EXISTS " if if_not_exists
         str << index_name << " ON " << table_name
         str << " (" << columns.join(", ") << ")"
+        str << " WHERE " << where if where
       end
     end
   end
@@ -634,6 +638,34 @@ module Expression
       isolation.try { |level| modes << "ISOLATION LEVEL #{level.to_sql}" }
       modes << "READ ONLY" if read_only
       "SET TRANSACTION #{modes.join(", ")}" unless modes.empty?
+    end
+
+    # Whether the database builds or drops an index without blocking writes only when asked to
+    # (`CONCURRENTLY`), which it refuses inside a transaction. False where every build is what it is.
+    def concurrent_index? : Bool
+      false
+    end
+
+    # An index key that is an expression, as it stands among the keys.
+    def index_expression(expression : String) : String
+      expression
+    end
+
+    # `CREATE INDEX` with everything an index can say. *keys* are quoted columns and expressions, *where*
+    # the condition of a partial index. A plain index goes through `create_index` /
+    # `create_index_if_not_exists`, so a dialect that overrides those keeps its statement.
+    def create_index_statement(index_name : String, table_name : String, keys : Array(String), unique : Bool, *,
+                               if_not_exists : Bool = false, where : String? = nil, concurrently : Bool = false) : String
+      concurrently &&= concurrent_index?
+      unless where || concurrently
+        return if_not_exists ? create_index_if_not_exists(index_name, table_name, keys, unique) : create_index(index_name, table_name, keys, unique)
+      end
+      build_create_index(index_name, table_name, keys, unique, if_not_exists, where, concurrently)
+    end
+
+    # `DROP INDEX` that does not block writes, where the database has a word for it.
+    def drop_index_concurrently(index_name : String, table_name : String) : String
+      drop_index(index_name, table_name)
     end
 
     # Generates SQL to create an index that is skipped when it already exists.

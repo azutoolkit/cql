@@ -343,12 +343,14 @@ module Expression
   class CreateIndex < AlterAction
     getter index : CQL::Index
     getter? if_not_exists : Bool
+    # Built without blocking writes, where the database has a word for it.
+    getter? concurrently : Bool
 
-    def initialize(@index : CQL::Index, @if_not_exists : Bool = false)
+    def initialize(@index : CQL::Index, @if_not_exists : Bool = false, @concurrently : Bool = false)
     end
 
     def inverse : AlterAction?
-      DropIndex.new(@index, self)
+      DropIndex.new(@index, self, concurrently: @concurrently)
     end
 
     def accept(visitor : Visitor)
@@ -358,9 +360,10 @@ module Expression
 
   class DropIndex < AlterAction
     getter index : CQL::Index
+    getter? concurrently : Bool
 
     # *undo* creates the index again: known only when its columns were given.
-    def initialize(@index : CQL::Index, @undo : CreateIndex? = nil)
+    def initialize(@index : CQL::Index, @undo : CreateIndex? = nil, @concurrently : Bool = false)
     end
 
     def inverse : AlterAction?

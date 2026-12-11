@@ -597,13 +597,9 @@ module Expression
 
     def visit(node : CreateIndex) : String
       index = node.index
-      args = {
-        ident(validate_index_name!(index.index_name)),
-        ident(index.table),
-        index.columns.map { |column| ident(column) },
-        index.unique?,
-      }
-      @query = node.if_not_exists? ? @dialect.create_index_if_not_exists(*args) : @dialect.create_index(*args)
+      keys = index.keys.map { |key| key.is_a?(Symbol) ? ident(key) : @dialect.index_expression(key) }
+      @query = @dialect.create_index_statement(ident(validate_index_name!(index.index_name)), ident(index.table), keys,
+        index.unique?, if_not_exists: node.if_not_exists?, where: index.where, concurrently: node.concurrently?)
     end
 
     def visit(node : CreateTable) : String
@@ -712,7 +708,8 @@ module Expression
     end
 
     def visit(node : DropIndex) : String
-      @dialect.drop_index(qualified_ident(node.index.index_name.to_s, "index name"), ident(node.index.table))
+      name, table = qualified_ident(node.index.index_name.to_s, "index name"), ident(node.index.table)
+      node.concurrently? ? @dialect.drop_index_concurrently(name, table) : @dialect.drop_index(name, table)
     end
 
     def visit(node : RenameColumn) : String

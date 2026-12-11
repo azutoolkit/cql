@@ -147,16 +147,17 @@ module CQL
       end
 
       # One row per key column of each index no primary key or UNIQUE constraint owns (a foreign key names the
-      # index it references, which is still an index to dump); an expression has no column (attname is NULL).
+      # index it references, which is still an index to dump); an expression has no column (attname is NULL) and is read as text, like the predicate of a partial index.
+      # Its text leaves a collation out, so one that is not the database default (oid 100) is not dumped.
       private def read_indexes(table : TableInfo) : Nil
-        rows = @db.query_all(<<-SQL, table.name, as: {String, Bool, Bool, Bool, Bool, String, String, String?})
-          SELECT ic.relname::text, i.indisunique, i.indpred IS NOT NULL,
+        rows = @db.query_all(<<-SQL, table.name, as: {String, Bool, String?, Bool, Bool, String, String, String?, String})
+          SELECT ic.relname::text, i.indisunique, pg_get_expr(i.indpred, i.indrelid),
                  i.indisvalid AND i.indnatts = i.indnkeyatts AND NOT EXISTS (
                    SELECT 1 FROM unnest(i.indclass::oid[]) AS used(oid) JOIN pg_opclass oc ON oc.oid = used.oid
                    WHERE NOT oc.opcdefault)
-                 AND COALESCE(i.indcollation[pos.k] = a.attcollation, true),
+                 AND COALESCE(i.indcollation[pos.k] = a.attcollation, i.indcollation[pos.k] IN (0, 100)),
                  EXISTS (SELECT 1 FROM pg_constraint con WHERE con.conindid = i.indexrelid AND con.contype = 'x'),
-                 am.amname::text, i.indoption::text, a.attname::text
+                 am.amname::text, i.indoption::text, a.attname::text, pg_get_indexdef(i.indexrelid, pos.k + 1, false)
           FROM pg_index i
           JOIN pg_class c ON c.oid = i.indrelid
           JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -169,17 +170,19 @@ module CQL
           ORDER BY ic.relname, pos.k
           SQL
         rows.group_by(&.first).each do |name, columns|
-          _, unique, partial, _, exclusion, method, options, _ = columns.first
+          _, unique, predicate, _, exclusion, method, options, _, _ = columns.first
           other = "backs an exclusion constraint" if exclusion
           other ||= "uses #{method}" unless method == "btree"
           other ||= "is invalid, or has INCLUDE columns, an operator class or a collation of its own" unless columns.all?(&.[3])
           other ||= "sorts NULLs first" if options.split.any?("2")
-          names = columns.map(&.last)
           # Bit 1 of a column's indoption is DESC, bit 2 NULLS FIRST.
-          if reason = unwritable_index(partial, names.includes?(nil), options.split.any? { |option| option.to_i.bit(0) == 1 }, other)
+          if reason = unwritable_index(options.split.any? { |option| option.to_i.bit(0) == 1 }, other)
             table.notes << "index #{name.dump} is not dumped: it #{reason}"
           else
-            table.indexes << IndexInfo.new(name, names.compact, unique)
+            # A key without a column is an expression: its text, as pg_get_indexdef writes that key.
+            expressions = columns.compact_map { |column| column[8] if column[7].nil? }
+            keys = columns.map { |column| column[7] || column[8] }
+            table.indexes << IndexInfo.new(name, keys, unique, predicate, expressions)
           end
         end
       end

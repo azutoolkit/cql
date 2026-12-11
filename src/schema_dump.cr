@@ -297,9 +297,13 @@ module CQL
           str << "    check #{check.condition.inspect}#{name_option(check.name, "check constraint", notes)}\n"
         end
         table.indexes.each do |index|
-          next if undeclared_column?(index.columns, declared, "index #{index.name.dump} on", notes)
-          name = index.name == "idx_#{table.name}_#{index.columns.join("_")}" ? nil : index.name
-          str << "    index [#{symbols(index.columns)}]#{", unique: true" if index.unique?}#{name_option(name, "index", notes)}\n"
+          next if undeclared_column?(index.columns - index.expressions, declared, "index #{index.name.dump} on", notes)
+          next if unnamed_expression?(index, notes)
+          name = index.name == "idx_#{table.name}_#{index.columns.join("_")}" && !index.expression? ? nil : index.name
+          keys = index.columns.join(", ") { |key| index.expressions.includes?(key) ? key.inspect : symbol(key) }
+          str << "    index [#{keys}]#{", unique: true" if index.unique?}#{name_option(name, "index", notes)}"
+          index.where.try { |condition| str << ", where: " << condition.inspect }
+          str << '\n'
         end
         notes.each do |note|
           Log.warn { "Schema dump of #{table.name}: #{note}" }
@@ -313,6 +317,13 @@ module CQL
     private def undeclared_column?(columns : Array(String), declared : Set(String), what : String, notes : Array(String)) : Bool
       return false unless missing = columns.find { |column| !declared.includes?(column) }
       notes << "#{what} (#{columns.join(", ").dump}) is not dumped: the dump does not write column #{missing.dump}"
+      true
+    end
+
+    # An index on an expression cannot do without its name, so one whose name the DDL could not write is left out.
+    private def unnamed_expression?(index : IndexInfo, notes : Array(String)) : Bool
+      return false if !index.expression? || writable_name?(index.name)
+      notes << "index #{index.name.dump} is not dumped: it indexes an expression and CQL's DDL could not write its name"
       true
     end
 
@@ -430,10 +441,21 @@ module CQL
       end
     end
 
-    # An index that is not a constraint's: plain columns, ascending. `CQL::Database::Index` is this type.
-    record IndexInfo, name : String, columns : Array(String), unique : Bool do
+    # An index that is not a constraint's, ascending. `CQL::Database::Index` is this type.
+    # `columns` holds its keys in order: column names, and for a key that is an expression its text as the
+    # database reports it, listed again in `expressions`. `where` is the condition of a partial index.
+    record IndexInfo, name : String, columns : Array(String), unique : Bool, where : String? = nil,
+      expressions : Array(String) = [] of String do
       def unique? : Bool
         unique
+      end
+
+      def partial? : Bool
+        !where.nil?
+      end
+
+      def expression? : Bool
+        !expressions.empty?
       end
     end
 

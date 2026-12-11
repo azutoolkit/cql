@@ -512,8 +512,26 @@ module CQL
     #   add_index [:last_name, :first_name], name: "idx_users_full_name"
     # end
     # ```
-    def add_index(columns : Symbol | Array(Symbol), unique : Bool = false, name : (String | Symbol)? = nil)
-      @statements << Expression::CreateIndex.new(Index.new(as_declared, [columns].flatten, unique, name.try(&.to_s)))
+    #
+    # `where:` makes the index partial, and a `String` among the columns is an expression (the index then
+    # needs a `name:`): both are SQL you write and go into the statement as they are. MySQL has no partial
+    # indexes and raises `CQL::MySqlUnsupportedFeatureError`.
+    #
+    # `concurrently: true` builds the index without blocking writes on PostgreSQL (`CREATE INDEX
+    # CONCURRENTLY`). PostgreSQL refuses that inside a transaction, so the block then runs without one, and
+    # inside an open transaction it raises: a migration needs `disable_ddl_transaction!`. The other
+    # databases build the index as they always do.
+    #
+    # ```
+    # schema.alter :users do
+    #   add_index :email, unique: true, where: "deleted_at IS NULL"
+    #   add_index "lower(email)", name: "idx_users_lower_email", concurrently: true
+    # end
+    # ```
+    def add_index(columns : Symbol | String | Array, unique : Bool = false, name : (String | Symbol)? = nil,
+                  where : String? = nil, concurrently : Bool = false)
+      index = Index.new(as_declared, [columns].flatten, unique, name.try(&.to_s), where)
+      @statements << Expression::CreateIndex.new(index, concurrently: concurrently)
     end
 
     @[Deprecated("Use `add_index(columns, unique:, name:)` instead")]
@@ -536,9 +554,13 @@ module CQL
     # ```
     #
     # `unique:` and `name:` say what the index was, as `add_index` takes them: the inverse creates it again.
-    def remove_index(columns : Symbol | Array(Symbol), unique : Bool = false, name : (String | Symbol)? = nil)
-      index = Index.new(as_declared, [columns].flatten, unique, name.try(&.to_s))
-      @statements << Expression::DropIndex.new(index, Expression::CreateIndex.new(index))
+    # So do `where:` and `concurrently:`; with `concurrently: true` PostgreSQL also drops it without
+    # blocking writes (`DROP INDEX CONCURRENTLY`), under the rules `add_index` gives.
+    def remove_index(columns : Symbol | String | Array, unique : Bool = false, name : (String | Symbol)? = nil,
+                     where : String? = nil, concurrently : Bool = false)
+      index = Index.new(as_declared, [columns].flatten, unique, name.try(&.to_s), where)
+      undo = Expression::CreateIndex.new(index, concurrently: concurrently)
+      @statements << Expression::DropIndex.new(index, undo, concurrently: concurrently)
     end
 
     # Drops an index by name. Its columns are not known, so the change has no inverse: write
@@ -550,8 +572,16 @@ module CQL
     #   remove_index name: "idx_users_full_name"
     # end
     # ```
-    def remove_index(*, name : String | Symbol)
-      @statements << Expression::DropIndex.new(Index.new(as_declared, [] of Symbol, false, name.to_s))
+    def remove_index(*, name : String | Symbol, concurrently : Bool = false)
+      @statements << Expression::DropIndex.new(Index.new(as_declared, [] of Symbol, false, name.to_s), concurrently: concurrently)
+    end
+
+    # :nodoc:
+    # Whether the block holds a change that must run outside a transaction on *dialect*.
+    def outside_transaction?(dialect) : Bool
+      dialect.concurrent_index? && @statements.any? do |change|
+        change.is_a?(Expression::CreateIndex | Expression::DropIndex) && change.concurrently?
+      end
     end
 
     @[Deprecated("Use `remove_index(name: ...)` instead")]

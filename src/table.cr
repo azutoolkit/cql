@@ -128,7 +128,7 @@ module CQL
         copy.columns[name] = column.copy_declaration_to(copy)
       end
       @indexes.each do |index|
-        cloned = copy.index(index.columns.dup, unique: index.unique?, name: index.name)
+        cloned = copy.index(index.keys.dup, unique: index.unique?, name: index.name, where: index.where)
         @columns.each do |name, column|
           copy.columns[name].index = cloned if column.index?.try(&.same?(index))
         end
@@ -777,16 +777,29 @@ module CQL
     #   index [:email, :username], unique: true, name: "idx_accounts_login"
     # end
     # ```
-    def add_index(columns : Symbol | Array(Symbol), unique : Bool = false, name : (String | Symbol)? = nil) : Index
-      index = Index.new(self, [columns].flatten, unique, name.try(&.to_s))
+    #
+    # `where:` makes the index partial and a `String` among the columns is an expression; both are SQL
+    # you write and go into the statement as they are, so never build them from input. An index on an
+    # expression needs a `name:`. MySQL has no partial indexes and raises `CQL::MySqlUnsupportedFeatureError`.
+    #
+    # ```
+    # schema.table :accounts do
+    #   column :email, String
+    #   column :deleted_at, Time, null: true
+    #   index :email, unique: true, where: "deleted_at IS NULL"
+    #   index "lower(email)", name: "idx_accounts_lower_email"
+    # end
+    # ```
+    def add_index(columns : Symbol | String | Array, unique : Bool = false, name : (String | Symbol)? = nil, where : String? = nil) : Index
+      index = Index.new(self, [columns].flatten, unique, name.try(&.to_s), where)
       @indexes.reject! { |existing| existing.index_name == index.index_name }
       @indexes << index
       index
     end
 
     # :ditto:
-    def index(columns : Symbol | Array(Symbol), unique : Bool = false, name : (String | Symbol)? = nil) : Index
-      add_index(columns, unique, name)
+    def index(columns : Symbol | String | Array, unique : Bool = false, name : (String | Symbol)? = nil, where : String? = nil) : Index
+      add_index(columns, unique, name, where)
     end
 
     # Adds a UNIQUE constraint to the table.

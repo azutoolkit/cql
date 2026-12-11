@@ -68,6 +68,7 @@ module CQL
     end
 
     # Whether the table has an index on exactly *columns*, in that order. False for a missing table.
+    # A partial index counts: read `Index#where` when the index must cover every row.
     def index?(table : String | Symbol, columns : Array, unique : Bool? = nil) : Bool
       wanted = columns.map(&.to_s)
       matching_index?(table, unique) { |index| index.columns == wanted }

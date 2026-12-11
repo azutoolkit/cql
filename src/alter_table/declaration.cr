@@ -65,7 +65,7 @@ module CQL
         old_name = action.old_name.rpartition('.').last
         @table.indexes.map! do |index|
           next index unless index.index_name == old_name
-          renamed = Index.new(index.table, index.columns, index.unique?, action.new_name)
+          renamed = Index.new(index.table, index.keys, index.unique?, action.new_name, index.where)
           follow_index(index, renamed)
           renamed
         end

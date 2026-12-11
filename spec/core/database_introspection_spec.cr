@@ -20,6 +20,7 @@ private SHOP_DDL = {
   "CREATE UNIQUE INDEX items_slug ON items (slug)",
   "CREATE INDEX items_a_price ON items (a, price)",
   "CREATE INDEX items_part ON items (a) WHERE a > 1",
+  "CREATE INDEX items_down ON items (price DESC)",
   "CREATE TABLE pairs (x INTEGER NOT NULL, y INTEGER NOT NULL, PRIMARY KEY (y, x))",
 }
 
@@ -59,13 +60,14 @@ describe CQL::Database do
   it "reads indexes, and finds one by its columns or its name" do
     with_sqlite_database(*SHOP_DDL) do |db|
       db.indexes(:items).map { |index| {index.name, index.columns, index.unique?} }.sort_by!(&.first)
-        .should eq([{"items_a_price", ["a", "price"], false}, {"items_slug", ["slug"], true}])
+        .should eq([{"items_a_price", ["a", "price"], false}, {"items_part", ["a"], false}, {"items_slug", ["slug"], true}])
+      db.indexes(:items).find!(&.name.==("items_part")).where.should eq("a > 1")
       db.index?(:items, [:slug]).should be_true
       db.index?(:items, [:slug], unique: false).should be_false
       db.index?(:items, ["a", "price"]).should be_true
       db.index?(:items, [:price, :a]).should be_false
       db.index?(:items, name: :items_slug, unique: true).should be_true
-      db.index?(:items, name: "items_part").should be_false
+      db.index?(:items, name: "items_part").should be_true
       db.index?(:nope, [:slug]).should be_false
     end
   end
@@ -81,7 +83,7 @@ describe CQL::Database do
 
   it "says in the table's notes what CQL cannot express" do
     with_sqlite_database(*SHOP_DDL) do |db|
-      db.table(:items).notes.should eq([%(index "items_part" is not dumped: it is partial)])
+      db.table(:items).notes.should eq([%(index "items_down" is not dumped: it has a descending column)])
     end
   end
 

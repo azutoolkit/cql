@@ -66,6 +66,14 @@ module Expression
       "#{@@cached_strings["postgres_drop_index_prefix"]}#{index_name}"
     end
 
+    def concurrent_index? : Bool
+      true
+    end
+
+    def drop_index_concurrently(index_name : String, table_name : String) : String
+      "DROP INDEX CONCURRENTLY IF EXISTS #{index_name}"
+    end
+
     def drop_foreign_key(table_name : String, constraint_name : String) : String
       "DROP CONSTRAINT #{constraint_name}"
     end

@@ -83,15 +83,16 @@ end
   too.
 - A one-column `UNIQUE` constraint becomes `unique: true` on its column, one over several columns a
   `unique [...]` line, a `CHECK` a `check "..."` line, and every other index an
-  `index [...]` line (`unique: true` for a unique index). A name is kept (`name: "..."`) when CQL's DDL can write
+  `index [...]` line (`unique: true` for a unique index, `where: "..."` for a partial one, an expression as a
+  string: `index [:tenant_id, "lower(email)"], name: "..."`). A name is kept (`name: "..."`) when CQL's DDL can write
   it: a plain ASCII identifier of at most 63 characters; an index named `idx_<table>_<columns>` needs none, as
   that is the name the DSL gives it. PostgreSQL reports a check as it stores it (`(price > 0)`). MySQL has one
   object for a unique index and a `UNIQUE` constraint: on one column it is written `unique: true`, on several
   `unique`. The migrations table is dumped like any other.
 - What the table DSL cannot write is not dropped in silence; each leaves a `#` comment in the table's block and a
-  warning in the log: a partial, expression, descending, NULLS FIRST, prefix, `INCLUDE` or non-B-tree index
+  warning in the log: a descending, NULLS FIRST, prefix, `INCLUDE` or non-B-tree index
   (and any PostgreSQL exclusion constraint), one with an operator class or collation of its own, an index on a SQLite
-  generated column, a name the DDL could not keep, and every `CHECK` on MySQL, where CQL's DDL writes none.
+  generated column, an expression index on MySQL or one whose name the DDL could not keep, a name the DDL could not keep, and every `CHECK` on MySQL, where CQL's DDL writes none.
   A SQLite index with a collation is written, with a comment that the collation is not. Not reported:
   `NULLS NOT DISTINCT` and a deferrable constraint on PostgreSQL.
 - A table rebuilt from the dump of a composite primary key has a `UNIQUE` constraint, not a primary key, and

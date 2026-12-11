@@ -304,12 +304,12 @@ describe CQL::SchemaDump do
         "CREATE INDEX nocase ON notes (name COLLATE NOCASE)") do |dumper|
         table = dumped_table(dumper.generate_schema_content(:NotesDB, :notes_db), "notes")
 
-        table.should contain(%(    # index "part" is not dumped: it is partial\n))
-        table.should contain(%(    # index "expr" is not dumped: it indexes an expression\n))
+        table.should contain(%(    index [:a], name: "part", where: "a > 1"\n))
+        table.should contain(%(    index ["lower(name)"], name: "expr"\n))
         table.should contain(%(    # index "down" is not dumped: it has a descending column\n))
         table.should contain(%(    index [:name], name: "nocase"\n))
         table.should contain(%(    # index "nocase" is written without its collation ("NOCASE")\n))
-        table.scan(/^    index /m).size.should eq(1)
+        table.scan(/^    index /m).size.should eq(3)
       end
     end
 
@@ -320,7 +320,8 @@ describe CQL::SchemaDump do
         table = dumped_table(dumper.generate_schema_content(:OddDB, :odd_db), "odd")
 
         table.lines.count(&.includes?("drop_everything")).should eq(1)
-        table.lines.find!(&.includes?("drop_everything")).should start_with("    # index ")
+        table.lines.find!(&.includes?("drop_everything")).should start_with("    # the name ")
+        table.should contain(%(    index [:a], where: "a > 1"\n))
       end
     end
 
@@ -458,6 +459,7 @@ describe CQL::SchemaDump do
         db.exec("CREATE INDEX ix_ops ON dump_ix_items (name text_pattern_ops)")
         db.exec("CREATE INDEX ix_nulls ON dump_ix_items (a NULLS FIRST)")
         db.exec(%(CREATE INDEX ix_coll ON dump_ix_items (name COLLATE "C")))
+        db.exec(%(CREATE INDEX ix_coll_expr ON dump_ix_items ((lower(name) COLLATE "C"))))
         db.exec("ALTER TABLE dump_ix_items ADD CONSTRAINT ix_excl EXCLUDE USING btree (b WITH =)")
         db.exec("CREATE TABLE dump_ix_pairs (x INTEGER NOT NULL, y INTEGER NOT NULL, r int4range, PRIMARY KEY (y, x), " \
                 "FOREIGN KEY (x) REFERENCES dump_ix_items (slug_id), EXCLUDE USING gist (r WITH &&))")
@@ -473,13 +475,14 @@ describe CQL::SchemaDump do
         table.should contain("    index [:slug], unique: true\n")
         table.should contain(%(    index [:b, :a], name: "by_a_b"\n))
         table.should contain(%(    index [:slug_id], unique: true, name: "referenced"\n))
-        table.scan(/^    index /m).size.should eq(3)
+        table.scan(/^    index /m).size.should eq(5)
         table.should contain(%(    # index "ix_ops" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))
         table.should contain(%(    # index "ix_nulls" is not dumped: it sorts NULLs first\n))
         table.should contain(%(    # index "ix_coll" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))
+        table.should contain(%(    # index "ix_coll_expr" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))
         table.should contain(%(    # index "ix_excl" is not dumped: it backs an exclusion constraint\n))
-        table.should contain(%(    # index "ix_part" is not dumped: it is partial\n))
-        table.should contain(%(    # index "ix_expr" is not dumped: it indexes an expression\n))
+        table.should contain(%(    index [:a], name: "ix_part", where: "(a > 1)"\n))
+        table.should contain(%(    index ["lower(name)"], name: "ix_expr"\n))
         table.should contain(%(    # index "ix_down" is not dumped: it has a descending column\n))
         table.should contain(%(    # index "ix_hash" is not dumped: it uses hash\n))
         table.should contain(%(    # index "ix_incl" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))

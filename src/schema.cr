@@ -643,24 +643,63 @@ module CQL
     # `alter`, with the `AlterTable` handed to the block instead of being its receiver.
     def alter_with(table_name : Symbol, & : AlterTable ->)
       table = tables[table_name]? || raise Error.new("Table '#{table_name}' not found")
+      require_transactional_ddl!
 
-      ddl_transaction do
-        restore = table.declaration_snapshot
-        on_rollback(&restore)
-        statements = begin
-          alter_table = AlterTable.new(table, self)
-          yield alter_table
-          alter_table.statements(new_generator)
-        rescue ex
-          # Nothing has run yet, so the declaration goes back on every dialect, also where DDL has no transaction.
-          restore.call
-          raise ex
-        end
+      restore = table.declaration_snapshot
+      alter_table = AlterTable.new(table, self)
+      statements = begin
+        yield alter_table
+        outside = alter_table.outside_transaction?(dialect)
+        require_no_transaction!("a concurrent index change") if outside
+        alter_table.statements(new_generator)
+      rescue ex
+        # Nothing has run yet, so the declaration goes back on every dialect, also where DDL has no transaction.
+        restore.call
+        raise ex
+      end
 
+      registered = false
+      begin
+        run_ddl(statements, outside) { on_rollback(&restore); registered = true }
+      rescue ex
+        # No statement ran (the transaction never opened, or the first one outside a transaction failed), and no
+        # rollback will put the declaration back.
+        restore.call unless registered
+        raise ex
+      end
+    end
+
+    # :nodoc:
+    # Runs *statements* in a DDL transaction, or one by one without any when *outside_transaction*
+    # (an index built `CONCURRENTLY`). The block runs once: first, inside the transaction when there is one; else
+    # after the first statement has run.
+    def run_ddl(statements : Array(String), outside_transaction : Bool = false, &) : Nil
+      if outside_transaction
+        require_no_transaction!("a concurrent index change")
+        # No transaction undoes these: the block is told once one has run, since from then on the change is partly there.
         with_connection do |connection|
-          statements.each { |sql| connection.exec(sql) }
+          statements.each_with_index do |sql, position|
+            connection.exec(sql)
+            yield if position.zero?
+          end
+        end
+      else
+        ddl_transaction do
+          yield
+          with_connection { |connection| statements.each { |sql| connection.exec(sql) } }
         end
       end
+    end
+
+    # :nodoc:
+    def run_ddl(statements : Array(String), outside_transaction : Bool = false) : Nil
+      run_ddl(statements, outside_transaction) { }
+    end
+
+    private def require_no_transaction!(what : String) : Nil
+      return unless active_transaction
+      raise DialectError.new(dialect.display_name, "#{what} inside a transaction",
+        "In a migration, add disable_ddl_transaction! to the class; elsewhere run it outside schema.transaction.")
     end
 
     # Runs schema changes atomically where DDL is transactional (a SAVEPOINT inside an open

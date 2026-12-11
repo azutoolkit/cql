@@ -19,6 +19,15 @@ module Expression
       false
     end
 
+    # Every index build is online, and `CONCURRENTLY` is only accepted for compatibility: it is left out.
+    def concurrent_index? : Bool
+      false
+    end
+
+    def drop_index_concurrently(index_name : String, table_name : String) : String
+      drop_index(index_name, table_name)
+    end
+
     # No advisory locks: concurrent migrators are not serialised.
     def migration_lock_sql : String?
       nil

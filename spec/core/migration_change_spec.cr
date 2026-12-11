@@ -587,7 +587,7 @@ describe "CQL::Migration#change" do
   it "takes every change of a change_table block with the table first" do
     {% begin %}
       {% verbs = CQL::AlterTable.methods.select(&.visibility.==(:public)).reject(&.annotation(Deprecated)).map(&.name.stringify).uniq %}
-      {% verbs = verbs.reject { |verb| %w[initialize statements inverse_statements undo_declaration to_sql].includes?(verb) } %}
+      {% verbs = verbs.reject { |verb| %w[initialize statements inverse_statements undo_declaration to_sql outside_transaction?].includes?(verb) } %}
       {% migration_verbs = CQL::BaseMigration.methods.map(&.name.stringify) %}
       {{ verbs }}.reject { |verb| {{ migration_verbs }}.includes?(verb) }.should be_empty
       {{ verbs }}.should contain("rename_table")

@@ -85,7 +85,7 @@ module CQL
 
     # Every change of a `change_table` block, with the table first: `add_index :posts, :slug, unique: true`.
     {% for verb in AlterTable.methods.select(&.visibility.==(:public)).reject(&.annotation(Deprecated)).map(&.name).uniq %}
-      {% unless %w[initialize statements inverse_statements undo_declaration to_sql rename_table].includes?(verb.stringify) %}
+      {% unless %w[initialize statements inverse_statements undo_declaration to_sql rename_table outside_transaction?].includes?(verb.stringify) %}
         # `{{ verb }}` in a `change_table` block of its own.
         def {{ verb }}(table : Symbol, *arguments, **options) : Nil
           change_table(table) { {{ verb }}(*arguments, **options) }

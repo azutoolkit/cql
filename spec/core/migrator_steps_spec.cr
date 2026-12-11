@@ -37,6 +37,12 @@ class StepMigrationAlone < StepMigration
     raise "boom" if self.class.fail?
     schema.with_connection { |connection| connection.exec("BEGIN"); connection.exec("CREATE TABLE step_migration_3 (id INTEGER)"); connection.exec("COMMIT") }
   end
+
+  def down
+    raise "boom" if self.class.fail?
+    schema.with_connection { |connection| connection.exec("BEGIN"); connection.exec("DROP TABLE step_migration_3"); connection.exec("COMMIT") }
+    StepMigration.reverted << self.class.version
+  end
 end
 
 private ALONE_MIGRATIONS = [StepMigration1, StepMigration2, StepMigrationAlone, StepMigration4, StepMigration5] of CQL::BaseMigration.class
@@ -253,6 +259,38 @@ describe "CQL::Migrator steps" do
       end
     ensure
       StepMigrationAlone.fail = false
+    end
+
+    it "is rolled back alone, outside any transaction, between the migrations around it" do
+      with_step_migrator(ALONE_MIGRATIONS) do |migrator|
+        migrator.up
+        migrator.rollback(4)
+        StepMigration.reverted.should eq([5_i64, 4_i64, 3_i64, 2_i64])
+        applied_versions(migrator).should eq([1_i64])
+        migrator.schema.database.table?(:step_migration_3).should be_false
+      end
+    end
+
+    it "keeps what was rolled back before it when its down fails" do
+      with_step_migrator(ALONE_MIGRATIONS) do |migrator|
+        migrator.up
+        StepMigrationAlone.fail = true
+        expect_raises(Exception, "boom") { migrator.rollback(4) }
+        applied_versions(migrator).should eq([1_i64, 2_i64, 3_i64])
+        migrator.schema.database.table?(:step_migration_3).should be_true
+      end
+    ensure
+      StepMigrationAlone.fail = false
+    end
+
+    it "is rolled back and applied again by redo" do
+      with_step_migrator(ALONE_MIGRATIONS) do |migrator|
+        migrator.up(3)
+        migrator.redo
+        StepMigration.reverted.should eq([3_i64])
+        applied_versions(migrator).should eq([1_i64, 2_i64, 3_i64])
+        migrator.schema.database.table?(:step_migration_3).should be_true
+      end
     end
 
     it "is applied by up(steps) as one of its steps" do

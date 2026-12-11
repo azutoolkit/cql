@@ -50,17 +50,9 @@ module CQL
         keys.values
       end
 
-      # Why the table DSL cannot write an index, nil when it can: it takes plain columns, ascending.
-      private def unwritable_index(partial : Bool, expression : Bool, descending : Bool, other : String? = nil) : String?
-        if partial
-          "is partial"
-        elsif expression
-          "indexes an expression"
-        elsif descending
-          "has a descending column"
-        else
-          other
-        end
+      # Why the table DSL cannot write an index, nil when it can: its keys are ascending.
+      private def unwritable_index(descending : Bool, other : String? = nil) : String?
+        descending ? "has a descending column" : other
       end
 
       # One `UniqueInfo` per constraint from *rows* of `{constraint, column}` in key order; a constraint on one

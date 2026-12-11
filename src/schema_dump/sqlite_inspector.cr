@@ -125,12 +125,25 @@ module CQL
         end
       end
 
+      private def index_sql(name : String) : String
+        @db.query_all("SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", name, as: String?).first? || ""
+      end
+
       private def read_index(table : TableInfo, name : String, columns : Array(String?), unique : Bool, partial : Bool) : Nil
         descending = @db.query_all(%(SELECT COUNT(*) FROM pragma_index_xinfo(?) WHERE key AND "desc"), name, as: Int64).first > 0
-        if reason = unwritable_index(partial, columns.includes?(nil), descending)
+        if reason = unwritable_index(descending)
           table.notes << "index #{name.dump} is not dumped: it #{reason}"
         else
-          table.indexes << IndexInfo.new(name, columns.compact, unique)
+          # The pragmas name the columns; an expression and the predicate are only in the statement.
+          sql = SqliteTableSql.new(index_sql(name)) if partial || columns.includes?(nil)
+          written = sql.try(&.index_keys) || [] of String
+          keys = columns.map_with_index { |column, position| column || written[position]? || "" }
+          expressions = keys.zip(columns).compact_map { |key, column| key if column.nil? }
+          if expressions.any?(&.empty?) || (partial && sql.try(&.index_predicate).nil?)
+            table.notes << "index #{name.dump} is not dumped: its statement could not be read"
+            return
+          end
+          table.indexes << IndexInfo.new(name, keys, unique, partial ? sql.try(&.index_predicate) : nil, expressions)
           note_collations(table, name)
         end
       end

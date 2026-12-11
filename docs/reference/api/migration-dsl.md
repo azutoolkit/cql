@@ -50,7 +50,7 @@ end
 | `class Name < CQL::Migration(V)` | `V` is an integer literal (usually a timestamp). Defining the class registers it in `CQL::Migrator.migrations`. |
 | `def change` | The changes, written forward with the [migration verbs](#migration-verbs). Applying runs them as written; rolling back records them without touching the database, then undoes them last first. A change with no inverse raises `CQL::IrreversibleMigration` before anything runs. |
 | `def up`, `def down` | The two directions written by hand; they win over `change`. A migration with `up` and no `down` (and no `change`) raises `CQL::IrreversibleMigration` on rollback; one with neither `change` nor `up` raises `CQL::MigrationError` when applied. To refuse a rollback yourself, raise from `down`. |
-| `disable_ddl_transaction!` | Runs `up` alone, outside the DDL transaction the run's other migrations share and outside the migration lock, for statements a transaction refuses (PostgreSQL's `CREATE INDEX CONCURRENTLY`). The migrations before it stay applied when it fails, and what it did before failing stays too. Run one migrator at a time while it is pending: two at once can both run it. Inside a transaction you opened, it runs in that transaction. `down` still runs in the rollback's transaction. |
+| `disable_ddl_transaction!` | Runs `up` alone, outside the DDL transaction the run's other migrations share and outside the migration lock, for statements a transaction refuses (PostgreSQL's `CREATE INDEX CONCURRENTLY`). The migrations before it stay applied when it fails, and what it did before failing stays too. Run one migrator at a time while it is pending: two at once can both run it. Inside a transaction you opened, it runs in that transaction. `down` runs the same way: alone, outside the lock and any transaction of the rollback, and its ledger row is removed after it (an error when another migrator removed the row meanwhile). |
 | `schema` | The `CQL::Schema` the migrator runs on. |
 | `Name.version` | `V` as `Int64`. |
 
@@ -207,7 +207,7 @@ end
 
 | Method | Defaults | SQL |
 | :--- | :--- | :--- |
-| **`index(columns, unique: false, name: nil)`**, `add_index(...)` | name `idx_<t>_<columns>` | `CREATE [UNIQUE] INDEX IF NOT EXISTS ...` after the table (no `IF NOT EXISTS` on MySQL). The same name again replaces the earlier index; a name over 63 characters raises `ArgumentError`. |
+| **`index(columns, unique: false, name: nil, where: nil)`**, `add_index(...)` | name `idx_<t>_<columns>` | `CREATE [UNIQUE] INDEX IF NOT EXISTS ...` after the table (no `IF NOT EXISTS` on MySQL). The same name again replaces the earlier index; a name over 63 characters raises `ArgumentError`. `where:` and expressions: see [Index options](#index-options). |
 | **`unique(columns, name: nil)`** | unnamed | `CONSTRAINT <name> UNIQUE (...)` |
 | **`check(condition : String, name: nil)`** | unnamed | `CONSTRAINT <name> CHECK (...)`; the condition is written into the statement as it is, so it must be trusted SQL; raises `CQL::MySqlUnsupportedFeatureError` on MySQL |
 | **`foreign_key(columns : Array(Symbol), references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key (`:id` if that table is not declared) | `FOREIGN KEY (...) REFERENCES t (...) ON DELETE ... ON UPDATE ...`; unnamed unless `name:` (MySQL names it `fk_<t>_<columns>`); PostgreSQL omits `NO ACTION` clauses |
@@ -215,7 +215,7 @@ end
 | **`references(name, to: nil, column: nil, type: Int64, null: false, index: true, foreign_key: true, on_delete: :no_action, on_update: :no_action)`** | column `<name>_id`, table the plural of `name` | The column, its index and its foreign key in one line: `references :post, on_delete: :cascade` |
 | `reference_column(column, references:, ...)` | | The same with both names written out, and the form to call on a table object (`table.reference_column :post_id, references: :posts`) |
 
-`columns` is one `Symbol` or an `Array(Symbol)` (`index :email`, `unique [:a, :b]`); a `name:` is a `String` or a `Symbol`. `unique_constraint` and `check_constraint` are the earlier names of `unique` and `check`: they still work and are [deprecated](#deprecated-names).
+`columns` is one `Symbol` or an `Array(Symbol)` (`index :email`, `unique [:a, :b]`), and for an index also a `String` expression; a `name:` is a `String` or a `Symbol`. `unique_constraint` and `check_constraint` are the earlier names of `unique` and `check`: they still work and are [deprecated](#deprecated-names).
 
 `references`, `add_reference` and `create_join_table` derive names only where regular English decides them: `references :user` is `user_id` to `users`, `:category` gives `categories`, `:box` gives `boxes`, and `create_join_table :posts, :tags` gives `post_id` and `tag_id`. A word the rules could get wrong does not compile, and the error names the argument to write instead, because a wrong guess would create a wrongly named column without any error: `references :person, to: :people`, `create_join_table :courses, :people, columns: {:course_id, :person_id}` (a plural in `-ses`, `-ies`, `-ches` and the like has two possible singulars). The names are derived when the program is compiled, so they are literal symbols, `to:` and `column:` are keyword arguments only (a second positional name does not compile), and the macros work inside a table, `schema.alter` or migration block; on a table object, call `reference_column`.
 
@@ -270,8 +270,8 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | **`rename_column(old, new)`** | | Raises `KeyError` for an undeclared column. MySQL's `CHANGE` restates the column's `DEFAULT`, `NOT NULL` and a primary key's `AUTO_INCREMENT`, never `UNIQUE` or `PRIMARY KEY` (its indexes stay) |
 | **`change_column(name, type)`**, **`change_column(name, type, from: Type)`** | | `from:` is the type the column had, for the [inverse](#inverses) (with `from_size:` and `from_sql_type:` when it had a size or a verbatim type). Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite. The declaration keeps the column's `null`, `default`, `unique` and `index`, and a primary key stays the primary key; its `size` starts over and its `as:` alias is dropped. A column the schema does not declare is declared nullable. MySQL's `MODIFY COLUMN` restates what `CHANGE` does |
 | **`rename_table(new_name)`** | | Statements before it in the block use the old name, statements after it the new one |
-| **`add_index(columns, unique: false, name: nil)`** | name `idx_<t>_<columns>`, as in a table block | One `Symbol` or an `Array(Symbol)`. No `IF NOT EXISTS`. The index is created in the database, not added to the table's declared `indexes` |
-| **`remove_index(columns, unique: false, name: nil)`**, **`remove_index(name: ...)`** | | Drops `idx_<t>_<columns>`, the name `add_index` and `index` derive, or the index named. `remove_index :email` means the index on the column `email`, never an index named `email` |
+| **`add_index(columns, unique: false, name: nil, where: nil, concurrently: false)`** | name `idx_<t>_<columns>`, as in a table block | One `Symbol`, a `String` expression, or an `Array` of them. No `IF NOT EXISTS`. The index is created in the database, not added to the table's declared `indexes`. See [Index options](#index-options) |
+| **`remove_index(columns, unique: false, name: nil, where: nil, concurrently: false)`**, **`remove_index(name: ..., concurrently: false)`** | | Drops `idx_<t>_<columns>`, the name `add_index` and `index` derive, or the index named. `remove_index :email` means the index on the column `email`, never an index named `email`. `unique:` and `where:` are not sent: they say what the [inverse](#inverses) creates |
 | **`add_foreign_key(columns, references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key, name `fk_<t>_<columns>` | `foreign_key(...)` is the same method. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
 | **`remove_foreign_key(name)`**, **`remove_foreign_key(name = nil, columns:, references:, ...)`** | | The second form takes `add_foreign_key`'s arguments, for the [inverse](#inverses), and without a name drops `fk_<t>_<columns>`. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
 | **`add_reference(name, to: nil, column: nil, type: Int64, null: true, index: true, foreign_key: true, on_delete: :no_action, on_update: :no_action)`** | column `<name>_id`, table the plural of `name`, `null: true` as for `add_column` | `add_column`, `add_index` and `add_foreign_key` in one line. SQLite cannot add the foreign key and raises: pass `foreign_key: false` there. `add_reference_column(column, references:, ...)` is the same with both names written out |
@@ -283,6 +283,43 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | **`change_default(column, to:)`**, **`change_default(column, from:, to:)`** | | `to: nil` drops the default. `from:` is the default the column had (`nil` for none), for the [inverse](#inverses). Existing rows keep their values. `"CURRENT_TIMESTAMP"` on a `Time` column is the database's current time. Raises on SQLite |
 | **`change_null(column, null, default: nil)`** | | `false` refuses NULL, `true` allows it. With `default:`, rows holding NULL get that value first (`UPDATE ... WHERE <column> IS NULL`, the value written as an escaped literal; `"CURRENT_TIMESTAMP"` on a `Time` column is the current time; a `Bytes` or non-finite float raises `ArgumentError`). `true` with a `default:` raises `ArgumentError`. MySQL restates the column with `MODIFY COLUMN`, which resets what CQL does not model (see the warning below). Raises on SQLite |
 | **`rename_index(old_name, new_name)`** | | The old name may carry its schema (`"app.idx_users_phone"`); the new one is a plain name. Raises on SQLite: `remove_index`, then `add_index` |
+
+### Index options
+
+| Option | Effect | Where |
+| :--- | :--- | :--- |
+| `where: "deleted_at IS NULL"` | A partial index: `CREATE INDEX ... WHERE deleted_at IS NULL` | SQLite, PostgreSQL, CockroachDB. MySQL has none and raises `CQL::MySqlUnsupportedFeatureError` |
+| a `String` key: `index "lower(email)", name: "idx_users_lower_email"` | An index on an expression, alone or beside columns (`index [:tenant_id, "lower(email)"], name: ...`). A name is required | All four; MySQL writes the expression as a functional key part, `(lower(email))` (MySQL 8.0.13 and later) |
+| `concurrently: true` (`add_index` and `remove_index` in `schema.alter`) | `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY IF EXISTS`: writes to the table go on while the index is built | PostgreSQL. SQLite, MySQL and CockroachDB build the plain statement (CockroachDB builds every index online) |
+
+```crystal
+class AddLiveEmailIndex < CQL::Migration(20260301)
+  disable_ddl_transaction!
+
+  def change
+    add_index :users, :email, unique: true, where: "deleted_at IS NULL", concurrently: true
+  end
+end
+```
+
+The condition and the expression are SQL written as given, like a `check` condition: never build them from user input.
+An empty one, or an expression without a name, raises `ArgumentError`. PostgreSQL refuses a concurrent build inside a
+transaction, so a `schema.alter` block that holds one runs its statements without a transaction, and raises
+`CQL::DialectError` before sending anything when one is open: in a migration add `disable_ddl_transaction!`, elsewhere
+call it outside `schema.transaction`. (Rolling back a `change` checks this when the inverse runs, after the inverses of
+later steps.) A concurrent build that fails leaves an invalid index behind: drop it
+(`remove_index ..., concurrently: true`) before trying again. When a statement after the first of such a block fails,
+the earlier ones stay and so does the whole block's effect on the declaration, which then says more than the database
+holds: give a concurrent index a block of its own.
+
+Write an expression that is not a function call in parentheses of its own (`index "(price + tax)", name: ...`), as
+PostgreSQL and SQLite require. A partial index derives the same name as a full one on the same columns
+(`idx_<t>_<columns>`): give one of the two a `name:`, or the second replaces the first in the declaration and collides
+in the database.
+
+`schema.alter` evaluates its block before it opens the transaction, so a block that raises opens none. Anything else
+the block does (an `execute` or `schema.exec` inside it) therefore runs before the block's DDL and outside its
+savepoint: put such statements before or after the block.
 
 `add_check`, `add_unique`, `change_default`, `change_null` and `rename_index` also update the table's declaration (`check_constraints`, `unique_constraints`, the column, `indexes`); `change_default` and `change_null` raise `CQL::Error` for a column the schema does not declare. SQLite changes none of these in place: it raises `CQL::SQLiteUnsupportedFeatureError`, whose message describes rebuilding the table. When a statement of the block is refused before anything runs, the declaration is put back on every dialect. The CockroachDB statements are PostgreSQL's and have not been run against a CockroachDB server: older versions drop a unique constraint only with `DROP INDEX ... CASCADE`.
 
@@ -308,8 +345,8 @@ alter.inverse_statements(schema.new_generator)
 | `remove_column :age, Int32, null: true` | `add_column` with the same arguments | the type is given |
 | `rename_column`, `rename_table`, `rename_index` | the same rename, names swapped | always |
 | `change_column :age, Int64, from: Int32` | `change_column` back to `from:` | `from:` is given |
-| `add_index` | `remove_index` | always |
-| `remove_index :email` (with `unique:`, `name:`) | `add_index` | the columns are given |
+| `add_index` | `remove_index` (`CONCURRENTLY` when the index was built so) | always |
+| `remove_index :email` (with `unique:`, `name:`, `where:`, `concurrently:`) | `add_index` with the same options | the columns are given |
 | `add_foreign_key` | `remove_foreign_key` | always |
 | `remove_foreign_key columns: :team_id, references: :teams` | `add_foreign_key` | `columns:` and `references:` are given |
 | `add_check`, `add_unique` | `remove_check`, `remove_unique` | always |

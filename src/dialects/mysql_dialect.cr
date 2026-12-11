@@ -201,6 +201,21 @@ module Expression
       build_create_index(index_name, table_name, columns, unique)
     end
 
+    # A functional key part stands in parentheses of its own.
+    def index_expression(expression : String) : String
+      "(#{expression})"
+    end
+
+    # MySQL has no partial indexes.
+    def create_index_statement(index_name : String, table_name : String, keys : Array(String), unique : Bool, *,
+                               if_not_exists : Bool = false, where : String? = nil, concurrently : Bool = false) : String
+      if where
+        raise CQL::MySqlUnsupportedFeatureError.new("a partial index (#{index_name} WHERE #{where})",
+          "index the whole column, or a generated column that is NULL for the rows to leave out")
+      end
+      create_index(index_name, table_name, keys, unique)
+    end
+
     # MySQL has no `CREATE INDEX IF NOT EXISTS`.
     def create_index_if_not_exists(
       index_name : String,

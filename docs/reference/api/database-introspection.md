@@ -54,16 +54,19 @@ database has, and `#table` is the name asked for.
 | :--- | :--- |
 | **`Table`** | `name`, `columns`, `column(name)` (nil when absent), `primary_key`, `indexes`, `foreign_keys`, `unique_constraints`, `checks`, `notes` |
 | **`Column`** | `name`; `type`, the name of the Crystal type CQL reads it as (`"Int64"`; `"String"` for a type it does not know); `null?`; `default`, as the database reports it, as text; `primary?`; `unique?`, under a one-column `UNIQUE` constraint; `auto_increment?`; `collation`, the collation the column names (nil for the database's or, on MySQL, the table's own; SQLite's `BINARY` is nil); `comment` (nil when it has none; always nil on SQLite); `precision`, a timestamp's fractional digits when they are not what CQL declares by default (6 on PostgreSQL and CockroachDB, 3 on MySQL; always nil on SQLite), or the digits a decimal column (`type` is `"BigDecimal"`) keeps in all; `scale`, the digits a decimal keeps after the point (both nil for a decimal declared without a size) |
-| **`Index`** | `name`, `columns`, `unique?` |
+| **`Index`** | `name`, `columns` (every key in order; an expression's text for an expression key), `unique?`, `where` (the condition of a partial index, as the database stores it, else nil), `expressions` (the keys that are expressions), `partial?`, `expression?` |
 | **`ForeignKey`** | `columns`, `references_table`, `references_columns`, `on_delete`, `on_update` (`"cascade"`, `"restrict"`, `"set_null"`, `"set_default"`, `"no_action"`) |
 | **`UniqueConstraint`** | `columns`, `name` (nil when the database gives none) |
 | **`Check`** | `condition`, as the database stores it (`(price > 0)` on PostgreSQL); `name` |
 
 ## What is and is not reported
 
-- `indexes` holds the indexes CQL's table DSL can express: plain columns, ascending, not owned by a primary key
-  or `UNIQUE` constraint. A partial, expression, descending or non-B-tree index, a PostgreSQL exclusion constraint
-  and every MySQL `CHECK` are named in `Table#notes`, one sentence each, so `index?` is `false` for them.
+- `indexes` holds the indexes CQL's table DSL can express: columns and expressions, ascending, partial or not, not
+  owned by a primary key or `UNIQUE` constraint. PostgreSQL reports a condition and an expression as it stores them
+  (`(deleted_at IS NULL)`, `lower((email)::text)`), SQLite as they were written. A descending or non-B-tree index,
+  a PostgreSQL exclusion constraint, every MySQL `CHECK` and, on MySQL, an index on an expression are named in
+  `Table#notes`, one sentence each, so `index?` is `false` for them. `index?` is `true` for a partial index on the
+  columns asked for: read `Index#where` when the index must cover every row.
 - A `UNIQUE` constraint on one column is that column's `unique?`; on several it is in `unique_constraints`. MySQL
   has one object for a unique index and a `UNIQUE` constraint, reported the same two ways.
 - SQLite: a lone primary key declared exactly `INTEGER` (the rowid) is `Int32` and not null; any other primary

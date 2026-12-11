@@ -91,6 +91,9 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | :--- | :--- | :--- | :--- | :--- |
 | `create!` | `CREATE TABLE IF NOT EXISTS` | same | same | same |
 | Declared indexes | `CREATE INDEX IF NOT EXISTS` | same | `CREATE INDEX` | same as PostgreSQL |
+| Partial index (`where:`) | `CREATE INDEX ... WHERE` | same | raises `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| Index on an expression | `(lower(email))` as written | same | functional key part `(lower(email))`, MySQL 8.0.13+ | same as PostgreSQL |
+| `concurrently: true` | ignored | `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`; no transaction | ignored | ignored (every index build is online) |
 | `drop!` | `DROP TABLE IF EXISTS` | same | same | same |
 | `truncate!` | `DELETE FROM` | `TRUNCATE TABLE` | `TRUNCATE TABLE` | `TRUNCATE TABLE` |
 | Auto-increment key | `INTEGER PRIMARY KEY AUTOINCREMENT` | `GENERATED ALWAYS AS IDENTITY` | `AUTO_INCREMENT` | `GENERATED ALWAYS AS IDENTITY` |

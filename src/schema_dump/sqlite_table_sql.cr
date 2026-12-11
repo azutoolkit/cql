@@ -2,7 +2,7 @@ module CQL
   class SchemaDump
     # :nodoc:
     # Reads from a SQLite `CREATE TABLE` statement what its pragmas do not report: the CHECK constraints, and
-    # the names of the UNIQUE constraints. It scans tokens, so a parenthesis or the word CHECK inside a string,
+    # the names of the UNIQUE constraints; and from a `CREATE INDEX` statement its keys and its WHERE condition. It scans tokens, so a parenthesis or the word CHECK inside a string,
     # a quoted name or a comment is not taken for SQL.
     struct SqliteTableSql
       private record Token, kind : Symbol, text : String, start : Int32, stop : Int32
@@ -43,6 +43,33 @@ module CQL
           next unless keyword?(word, "COLLATE") && name.kind.in?(:word, :name)
           return name.text.compare("BINARY", case_insensitive: true).zero? ? nil : name.text
         end
+      end
+
+      # Of a `CREATE INDEX` statement: the text of each key, in order, as it is written.
+      def index_keys : Array(String)
+        open = @tokens.index { |token| token.kind == :mark && token.text == "(" } || return [] of String
+        close = closing(open) || return [] of String
+        keys = [] of String
+        start = @tokens[open].stop
+        depth = 0
+        ((open + 1)..close).each do |index|
+          token = @tokens[index]
+          next unless token.kind == :mark
+          depth += 1 if token.text == "("
+          depth -= 1 if token.text == ")" && index != close
+          next unless index == close || (depth.zero? && token.text == ",")
+          keys << text_between(start, token.start)
+          start = token.stop
+        end
+        keys
+      end
+
+      # Of a `CREATE INDEX` statement: the condition after `WHERE`, nil when the index is on every row.
+      def index_predicate : String?
+        open = @tokens.index { |token| token.kind == :mark && token.text == "(" } || return
+        close = closing(open) || return
+        where = @tokens[close + 1]? || return
+        text_between(where.stop, @sql.size).presence if keyword?(where, "WHERE")
       end
 
       private def named?(token : Token, column : String) : Bool

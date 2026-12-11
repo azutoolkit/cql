@@ -508,19 +508,58 @@ module CQL
       with_migration_lock(alone) { record_migration(migration) if still_pending.call(alone).any? }
     end
 
+    # Consecutive migrations are rolled back in one DDL transaction; one with `disable_ddl_transaction!` is rolled
+    # back alone, outside the lock and any transaction, as it was applied.
     private def migrate_down(&pick : -> Array(BaseMigration.class)) : Nil
       newest_first = pick.call.reverse
-      with_migration_lock(newest_first) do
-        require_unchanged!(newest_first, pick.call.reverse)
-        newest_first.last?.try { |oldest| require_loaded_above!(oldest) }
-        newest_first.each do |migration|
-          migration.new(schema).down
-          remove_migration_record(migration)
+      remaining = newest_first.dup
+      checked = false
+      check = -> do
+        if checked
+          require_applied!(remaining)
+        else
+          require_unchanged!(newest_first, pick.call.reverse)
+          newest_first.last?.try { |oldest| require_loaded_above!(oldest) }
+          checked = true
         end
+      end
+
+      newest_first.slice_when { |a, b| !(a.ddl_transaction? && b.ddl_transaction?) }.each do |batch|
+        if batch.first.ddl_transaction?
+          with_migration_lock(batch) do
+            check.call
+            batch.each { |migration| revert(migration) }
+          end
+        else
+          revert_alone(batch.first, check)
+        end
+        remaining -= batch
       end
 
       sync_schema_file if config.auto_sync?
       print_rolled_back_migrations(newest_first)
+    end
+
+    private def revert(migration : BaseMigration.class) : Nil
+      migration.new(schema).down
+      remove_migration_record(migration)
+    end
+
+    private def revert_alone(migration : BaseMigration.class, check : ->) : Nil
+      alone = [migration] of BaseMigration.class
+      with_migration_lock(alone) { check.call }
+      migration.new(schema).down
+      with_migration_lock(alone) { remove_migration_record(migration) }
+    end
+
+    # Between two batches of one rollback the lock is free: what is left to roll back must still be the newest
+    # applied migrations, with nothing applied above or among them meanwhile.
+    private def require_applied!(picked : Array(BaseMigration.class)) : Nil
+      return unless oldest = picked.last?
+      newest_first = applied_versions.select(&.>=(oldest.version)).sort!.reverse!
+      return if newest_first == picked.map(&.version)
+      raise Error.new("Another migrator changed the applied migrations during this rollback, between two of its " \
+                      "transactions; #{picked.map(&.name).join(", ")} were not rolled back, the newer ones were")
     end
 
     # The migrations have committed by now, so a failed dump keeps the old file instead of failing the run.
