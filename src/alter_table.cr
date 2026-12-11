@@ -1,4 +1,5 @@
 require "digest/sha256"
+require "./alter_table/declaration"
 
 module CQL
   # Collects the changes to one table inside a `Schema#alter` block, which runs them as
@@ -30,6 +31,7 @@ module CQL
     private getter table : CQL::Table
 
     def initialize(@table : CQL::Table, @schema : CQL::Schema)
+      @declaration = Declaration.new(@table)
     end
 
     # Adds a new column to the table.
@@ -63,10 +65,8 @@ module CQL
     ) forall T
       new_column = Column(T).new(name, as_name, null, default, unique, size, sql_type: sql_type)
       new_column.table = @table
-      @table.columns[name] = new_column
-      alter Expression::AddColumn.new(new_column.dup)
-      add_column_index(new_column, unique) if index
-      @table.columns_changed!
+      change Expression::AddColumn.new(new_column)
+      add_column_index(@table.columns[name], unique) if index
     end
 
     # Like `add_index`, the index is created but not recorded in the table's declared indexes.
@@ -126,9 +126,7 @@ module CQL
     end
 
     private def drop_column_action(column : Symbol, undo : Expression::AddColumn?) : Nil
-      @table.columns.delete(column)
-      alter Expression::DropColumn.new(column.to_s, undo)
-      @table.columns_changed!
+      change Expression::DropColumn.new(column.to_s, undo)
     end
 
     @[Deprecated("Use `remove_column` instead")]
@@ -151,13 +149,9 @@ module CQL
     def rename_column(old_name : Symbol, new_name : Symbol)
       column = @table.columns[old_name]? || raise CQL::Error.new("#{@table.table_name} has no column #{old_name} to rename")
       column.table = @table
-      # A renamed copy, so the declaration captured before the alter keeps the column as it was.
       renamed = column.dup
       renamed.name = new_name
-      alter Expression::RenameColumn.new(on_declared(column), new_name.to_s, on_declared(renamed))
-      @table.columns.delete(old_name)
-      @table.columns[new_name] = renamed
-      @table.columns_changed!
+      change Expression::RenameColumn.new(on_declared(column), new_name.to_s, on_declared(renamed))
     end
 
     # Changes the type of a column in the table. Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`.
@@ -202,10 +196,7 @@ module CQL
     private def retype(name : Symbol, type : T.class, sql_type : SQLType?, & : BaseColumn -> Expression::ChangeColumn) : Nil forall T
       new_column = redeclared(name, type)
       new_column.sql_type = sql_type
-      new_column.table = @table
-      alter yield on_declared(new_column)
-      @table.columns[name] = new_column
-      @table.columns_changed!
+      change yield on_declared(new_column)
     end
 
     # A copy of *column* tied to the table under its current name, so an inverse built later names the
@@ -240,11 +231,11 @@ module CQL
     # end
     # ```
     def rename_table(new_name : Symbol)
-      before = as_declared
-      schema.tables.delete(table.table_name)
-      table.table_name = new_name
-      schema.tables[new_name] = table
-      @statements << Expression::RenameTable.new(before, new_name.to_s, as_declared)
+      renamed = as_declared
+      renamed.table_name = new_name
+      rename = Expression::RenameTable.new(as_declared, new_name.to_s, renamed)
+      @statements << rename
+      @declaration.apply(rename)
     end
 
     # Adds a foreign key to the table. `foreign_key` is the same method under the name used in a table block.
@@ -434,8 +425,7 @@ module CQL
     # ```
     def add_check(condition : String, name : (String | Symbol)? = nil)
       constraint = CheckConstraint.new(condition, name.try(&.to_s) || check_name(condition))
-      @table.check_constraints << constraint
-      alter Expression::AddCheck.new(constraint)
+      change Expression::AddCheck.new(constraint)
     end
 
     # Drops the CHECK constraint `add_check` named for the same condition, or the one called `name:`.
@@ -455,11 +445,7 @@ module CQL
     end
 
     private def drop_constraint(name : String, kind : ConstraintKind, undo : (Expression::AddCheck | Expression::AddUnique)?) : Nil
-      case kind
-      in .check?  then @table.check_constraints.reject! { |check| check.name == name }
-      in .unique? then @table.unique_constraints.reject! { |unique| unique.name == name }
-      end
-      alter Expression::DropConstraint.new(name, kind, undo)
+      change Expression::DropConstraint.new(name, kind, undo)
     end
 
     # Adds a UNIQUE constraint, named `uq_<table>_<columns>` unless `name:` is given.
@@ -474,8 +460,7 @@ module CQL
     def add_unique(columns : Symbol | Array(Symbol), name : (String | Symbol)? = nil)
       listed = [columns].flatten
       constraint = UniqueConstraint.new(listed, name.try(&.to_s) || unique_name(listed))
-      @table.unique_constraints << constraint
-      alter Expression::AddUnique.new(constraint)
+      change Expression::AddUnique.new(constraint)
     end
 
     # Drops the UNIQUE constraint `add_unique` named for the same columns (`uq_<table>_<columns>`), or the
@@ -507,8 +492,7 @@ module CQL
     # ```
     def change_default(column : Symbol, to default : DB::Any)
       changed = declared(column, "change_default").with_default(literal!(default, "change_default"))
-      redeclare(changed)
-      alter Expression::ChangeDefault.new(changed)
+      change Expression::ChangeDefault.new(changed)
     end
 
     # Sets a column's default and says which one it had (`from:`, nil for none), so the change can be reversed.
@@ -521,8 +505,7 @@ module CQL
     # ```
     def change_default(column : Symbol, *, from previous : DB::Any, to default : DB::Any)
       changed = declared(column, "change_default").with_default(literal!(default, "change_default"))
-      redeclare(changed)
-      alter Expression::ChangeDefault.new(changed, literal!(previous, "change_default"), reversible: true)
+      change Expression::ChangeDefault.new(changed, literal!(previous, "change_default"), reversible: true)
     end
 
     # Allows (`true`) or refuses (`false`) NULL in a column. With `default:`, rows holding NULL are given
@@ -543,8 +526,7 @@ module CQL
       raise ArgumentError.new("change_null #{column}, true takes no default: allowing NULL fills no row") if null && !default.nil?
       changed = declared(column, "change_null").with_null(null)
       @statements << Expression::FillNulls.new(as_declared, changed, literal!(default, "change_null")) unless default.nil?
-      redeclare(changed)
-      alter Expression::ChangeNull.new(changed)
+      change Expression::ChangeNull.new(changed)
     end
 
     # Renames an index. Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`: drop the index and
@@ -557,22 +539,9 @@ module CQL
     # end
     # ```
     def rename_index(old_name : String | Symbol, new_name : String | Symbol)
-      @statements << Expression::RenameIndex.new(as_declared, old_name.to_s, new_name.to_s)
-      @table.indexes.map! do |index|
-        next index unless index.index_name == old_name.to_s
-        renamed = Index.new(index.table, index.columns, index.unique?, new_name.to_s)
-        follow_index(index, renamed)
-        renamed
-      end
-    end
-
-    # Columns declared with `index: true` point at their index: they follow it to *renamed*, as copies.
-    private def follow_index(index : Index, renamed : Index) : Nil
-      @table.columns.each_value.select(&.index?.try(&.same?(index))).to_a.each do |column|
-        copy = column.dup
-        copy.index = renamed
-        redeclare(copy)
-      end
+      rename = Expression::RenameIndex.new(as_declared, old_name.to_s, new_name.to_s)
+      @statements << rename
+      @declaration.apply(rename)
     end
 
     # A default or fill value is written into DDL as a literal; these have no portable literal.
@@ -594,14 +563,6 @@ module CQL
 
     private def declared(column : Symbol, verb : String) : BaseColumn
       @table.columns[column]? || raise CQL::Error.new("#{@table.table_name} has no column #{column} for #{verb}: declare it in the schema first")
-    end
-
-    # Replaces a column's declaration with *changed*, a copy, so the declaration captured before the
-    # alter keeps the column as it was.
-    private def redeclare(changed : BaseColumn) : Nil
-      changed.table = @table
-      @table.columns[changed.name] = changed
-      @table.columns_changed!
     end
 
     # The SQL of each statement, in declaration order. `Schema#alter` runs them one by one, so a
@@ -632,9 +593,22 @@ module CQL
       @statements.reverse.compact_map(&.inverse).map(&.accept(visitor))
     end
 
+    # :nodoc:
+    # Makes the declaration follow the block's inverses, last change first: what it must hold once
+    # `inverse_statements` have run. Raises `CQL::IrreversibleMigration` like `inverse_statements`.
+    def undo_declaration : Nil
+      @statements.reverse.compact_map(&.inverse).each { |undo| @declaration.apply(undo) }
+    end
+
     # The statements as one script, each ended by `;` and a newline.
     def to_sql(visitor : Expression::Visitor) : String
       statements(visitor).join { |statement| "#{statement};\n" }
+    end
+
+    # Queues *action* and makes the table's declaration follow it.
+    private def change(action : Expression::AlterAction) : Nil
+      alter action
+      @declaration.apply(action)
     end
 
     # Queues *action* as an `ALTER TABLE` statement on the table under its current name.

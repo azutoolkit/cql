@@ -68,6 +68,17 @@ private def live_shape(db : CQL::Database, table : Symbol)
   }
 end
 
+# What a table declares, as plain values.
+private def declared_shape(table : CQL::Table)
+  {
+    table.table_name,
+    table.columns.map { |name, column| {name.to_s, column.type.to_s, column.null?.to_s, column.default.to_s, column.table.try(&.table_name).to_s} }.sort!,
+    table.indexes.map(&.index_name),
+    table.check_constraints.map { |check| {check.name, check.condition} },
+    table.unique_constraints.map { |unique| {unique.name, unique.columns} },
+  }
+end
+
 describe "CQL::AlterTable#inverse_statements" do
   describe "each change renders the SQL of its opposite" do
     it "add_column and remove_column with a type" do
@@ -224,6 +235,52 @@ describe "CQL::AlterTable#inverse_statements" do
     alter.inverse_statements(Expression::Generator.new(CQL::Adapter::Postgres))
     table.columns.has_key?(:title).should be_true
     table.columns.has_key?(:name).should be_false
+  end
+
+  describe "#undo_declaration" do
+    it "puts the declaration back to what it was before the block, for every change" do
+      table = pg_inverse
+      table.index :price, name: "by_price"
+      table.check "price < 1000", name: "cheap"
+      before = declared_shape(table)
+
+      alter = CQL::AlterTable.new(table, table.schema)
+      alter.add_column :slug, String, null: true, index: true
+      alter.remove_column :legacy, Int32, null: true
+      alter.change_column :price, Int64, from: Int32
+      alter.change_default :price, from: 1, to: 5
+      alter.change_null :owner_id, false, default: 0_i64
+      alter.add_check "price > 0"
+      alter.remove_check "price < 1000", name: :cheap
+      alter.add_unique [:name, :price]
+      alter.rename_index :by_price, :price_lookup
+      alter.rename_column :name, :title
+      alter.rename_table :inverse_things
+      declared_shape(table).should_not eq(before)
+      table.schema.tables.has_key?(:inverse_items).should be_false
+
+      alter.undo_declaration
+      declared_shape(table).should eq(before)
+      table.schema.tables[:inverse_items].should be(table)
+      table.schema.tables.has_key?(:inverse_things).should be_false
+    end
+
+    it "follows an index renamed under its schema-qualified name, there and back" do
+      table = pg_inverse
+      table.index :price, name: "by_price"
+      alter = CQL::AlterTable.new(table, table.schema)
+      alter.rename_index "audit.by_price", :price_lookup
+      table.indexes.map(&.index_name).should eq(["price_lookup"])
+      alter.undo_declaration
+      table.indexes.map(&.index_name).should eq(["by_price"])
+    end
+
+    it "raises for a block with an irreversible change" do
+      table = pg_inverse
+      alter = CQL::AlterTable.new(table, table.schema)
+      alter.remove_column :legacy
+      expect_raises(CQL::IrreversibleMigration) { alter.undo_declaration }
+    end
   end
 
   describe "a change that was not told what it undoes" do

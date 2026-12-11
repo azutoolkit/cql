@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `rename_index` with a schema-qualified old name (`rename_index "audit.by_price", :price_lookup`) now renames the index in the table's declaration too; it renamed it only in the database.
 - `where_primary_key` (and what uses it) on a query that joins a table with a column of the same name as the model's key filters by the model's key instead of raising `ArgumentError` ("ambiguous").
 - `delete_all` on a `distinct` query with a limit or offset reads the ids from a select of the model's own columns instead of `SELECT DISTINCT id ... ORDER BY other_column`, which PostgreSQL refuses. An order by a joined table's column is still refused there (generated SQL checked; not run against a PostgreSQL server).
 - `per_page`, `after_cursor`, `before_cursor` and `paginate_by` on models, and `Repository#per_page`, raise `ArgumentError` for a limit below 1. SQLite reads a negative `LIMIT` as no limit, so `per_page(-1)` returned the whole table.

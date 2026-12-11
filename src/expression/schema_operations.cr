@@ -98,6 +98,7 @@ module Expression
     getter new_name : String
     getter old_name : String
     getter table_name : String
+    getter renamed : CQL::BaseColumn?
 
     # *renamed* is the column under its new name, which the inverse renames back.
     def initialize(@column : CQL::BaseColumn, @new_name : String, @renamed : CQL::BaseColumn? = nil)
@@ -142,6 +143,7 @@ module Expression
   class RenameTable < AlterAction
     getter table : CQL::Table
     getter new_name : String
+    getter renamed : CQL::Table?
 
     # *renamed* is the table under its new name, which the inverse renames back.
     def initialize(@table : CQL::Table, @new_name : String, @renamed : CQL::Table? = nil)

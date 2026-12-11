@@ -1,0 +1,93 @@
+module CQL
+  class AlterTable
+    # Makes a table's declaration follow a schema change: one rule per `Expression::AlterAction`, used
+    # for the changes of a `Schema#alter` block and for their inverses alike. The declaration gets
+    # copies, so a snapshot taken before the change keeps the columns as they were.
+    #
+    # Indexes and foreign keys made by `add_index` and `add_foreign_key` are not recorded in the
+    # declaration, so those changes (and `FillNulls`) leave it alone.
+    struct Declaration
+      def initialize(@table : Table)
+      end
+
+      def apply(statement : Expression::AlterTable) : Nil
+        apply(statement.action)
+      end
+
+      def apply(action : Expression::AlterAction) : Nil
+      end
+
+      def apply(action : Expression::AddColumn) : Nil
+        declare(action.column)
+      end
+
+      def apply(action : Expression::DropColumn) : Nil
+        undeclare(action.column_name)
+        @table.columns_changed!
+      end
+
+      def apply(action : Expression::RenameColumn) : Nil
+        renamed = action.renamed || return
+        undeclare(action.old_name)
+        declare(renamed)
+      end
+
+      def apply(action : Expression::ChangeColumn | Expression::ChangeDefault | Expression::ChangeNull) : Nil
+        declare(action.column)
+      end
+
+      def apply(action : Expression::RenameTable) : Nil
+        new_name = action.renamed.try(&.table_name) || return
+        tables = @table.schema.tables
+        tables.delete(@table.table_name)
+        @table.table_name = new_name
+        tables[new_name] = @table
+      end
+
+      def apply(action : Expression::AddCheck) : Nil
+        @table.check_constraints << action.constraint
+      end
+
+      def apply(action : Expression::AddUnique) : Nil
+        @table.unique_constraints << action.constraint
+      end
+
+      def apply(action : Expression::DropConstraint) : Nil
+        case action.kind
+        in .check?  then @table.check_constraints.reject! { |check| check.name == action.name }
+        in .unique? then @table.unique_constraints.reject! { |unique| unique.name == action.name }
+        end
+      end
+
+      def apply(action : Expression::RenameIndex) : Nil
+        old_name = action.old_name.rpartition('.').last
+        @table.indexes.map! do |index|
+          next index unless index.index_name == old_name
+          renamed = Index.new(index.table, index.columns, index.unique?, action.new_name)
+          follow_index(index, renamed)
+          renamed
+        end
+      end
+
+      # Columns declared with `index: true` point at their index: they follow it to *renamed*.
+      private def follow_index(index : Index, renamed : Index) : Nil
+        @table.columns.each_value.select(&.index?.try(&.same?(index))).to_a.each do |column|
+          declare(column).index = renamed
+        end
+      end
+
+      # Declares a copy of *column* under its name and returns the copy.
+      private def declare(column : BaseColumn) : BaseColumn
+        copy = column.dup
+        copy.table = @table
+        @table.columns[copy.name] = copy
+        @table.columns_changed!
+        copy
+      end
+
+      private def undeclare(column_name : String) : Nil
+        @table.columns.reject! { |name, _| name.to_s == column_name }
+      end
+    end
+  end
+end
