@@ -157,6 +157,11 @@ module CQL
       Type
     end
 
+    # The type a model property holding this column is written with, by name.
+    def model_type : String
+      strict_type.to_s
+    end
+
     def type
       adapter = @table.not_nil!.schema.adapter
       if explicit = @sql_type

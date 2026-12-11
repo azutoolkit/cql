@@ -61,6 +61,11 @@ module CQL
           raise CQL::Error.new("Record must be persisted for optimistic locking") if record.new_record?
           if record.responds_to?(:stamp_deferred_update)
             return record unless record.changed?
+            record.ensure_exact_decimals!(record.changed_columns.keys)
+          else
+            record.ensure_exact_decimals!
+          end
+          if record.responds_to?(:stamp_deferred_update)
             record.stamp_deferred_update(record.changed_columns)
           end
           lock_version_col = :{{version_column.id}}

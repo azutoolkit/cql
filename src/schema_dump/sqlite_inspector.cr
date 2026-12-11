@@ -25,6 +25,7 @@ module CQL
           integer_columns << column_name if column_type.compare("INTEGER", case_insensitive: true).zero?
           default_value = col_rs.read(String?)
           is_primary = col_rs.read(Int32) > 0
+          decimal = Inspector.decimal_size(column_type)
 
           column_info = ColumnInfo.new(
             name: column_name,
@@ -33,7 +34,9 @@ module CQL
             default: default_value,
             primary_key: is_primary,
             unique: unique_columns.includes?(column_name),
-            collation: table_sql.collation(column_name)
+            collation: table_sql.collation(column_name),
+            precision: decimal.try(&.first),
+            scale: decimal.try(&.last)
           )
           table_info.columns << column_info
           note_untyped_collation(table_info, column_info)
@@ -143,6 +146,7 @@ module CQL
 
       # SQLite keeps the declared type name.
       def crystal_type(sql_type : String) : String
+        return "BigDecimal" if Inspector.decimal_size(sql_type)
         normalized_type = sql_type.upcase.gsub(/\(\d+\)/, "").strip # without a size such as (255)
         case normalized_type
         when "INTEGER"          then "Int32"

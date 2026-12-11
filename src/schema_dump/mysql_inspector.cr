@@ -92,6 +92,7 @@ module CQL
           _extra = col_rs.read(String?)
 
           is_primary = key == "PRI"
+          decimal = Inspector.decimal_size(column_type)
 
           column_info = ColumnInfo.new(
             name: column_name,
@@ -102,7 +103,8 @@ module CQL
             unique: indexes.unique_columns.includes?(column_name),
             collation: options[column_name]?.try(&.collation),
             comment: options[column_name]?.try(&.comment),
-            precision: options[column_name]?.try(&.precision)
+            precision: decimal.try(&.first) || options[column_name]?.try(&.precision),
+            scale: decimal.try(&.last)
           )
           table_info.columns << column_info
         end
@@ -193,6 +195,7 @@ module CQL
 
       # `DESCRIBE` reports the type with its size.
       def crystal_type(sql_type : String) : String
+        return "BigDecimal" if Inspector.decimal_size(sql_type)
         normalized_type = sql_type.upcase.gsub(/\(\d+\)/, "").strip # without a size such as (255)
         case normalized_type
         when "INT"             then "Int32"

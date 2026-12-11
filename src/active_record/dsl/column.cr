@@ -105,6 +105,8 @@ module CQL
           value.as(DB::Any)
         {% elsif T < Int %}
           value.to_i64.as(DB::Any)
+        {% elsif T.stringify == "BigDecimal" %}
+          CQL::Decimal.text(value).as(DB::Any)
         {% else %}
           value.to_s.as(DB::Any)
         {% end %}

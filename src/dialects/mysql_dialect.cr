@@ -284,6 +284,10 @@ module Expression
       precision ? "DATETIME(#{precision})" : column_type
     end
 
+    def decimal_type(precision : Int32?, scale : Int32?) : String
+      "DECIMAL#{decimal_size(precision, scale)}"
+    end
+
     # MySQL refuses a default whose fractional digits differ from the column's.
     def current_timestamp(precision : Int32?) : String
       precision ? "NOW(#{precision})" : current_timestamp

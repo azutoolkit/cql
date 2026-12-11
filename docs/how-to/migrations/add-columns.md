@@ -112,6 +112,18 @@ end
 
 Write the collation as the database names it: `"C"` or `"en-US-x-icu"` on PostgreSQL, `utf8mb4_bin` on MySQL, `NOCASE` on SQLite. MySQL keeps the comment in the column definition; SQLite stores neither comments nor a timestamp precision. See [Column options](../../reference/api/migration-dsl.md#column-options).
 
+## Add a Decimal Column
+
+```crystal
+schema.alter :products do
+  add_column :price, CQL::Decimal, precision: 10, scale: 2, null: false, default: "0"
+end
+# PostgreSQL: ALTER TABLE products ADD COLUMN price NUMERIC(10, 2) DEFAULT '0' NOT NULL
+# MySQL:      ALTER TABLE products ADD COLUMN price DECIMAL(10, 2) DEFAULT '0' NOT NULL
+```
+
+`precision` is the number of digits kept in all and `scale` those after the point. Write the default as decimal text. In a table block the same column is `decimal :price, precision: 10, scale: 2`. To read it as a `BigDecimal` in a model, see [Store Exact Decimals](../models/decimals.md).
+
 ## Add an Indexed Column
 
 ```crystal

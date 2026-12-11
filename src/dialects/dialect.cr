@@ -596,6 +596,16 @@ module Expression
       precision ? "#{column_type}(#{precision})" : column_type
     end
 
+    # The type of an exact decimal column: `NUMERIC`, `NUMERIC(precision)` or `NUMERIC(precision, scale)`.
+    def decimal_type(precision : Int32?, scale : Int32?) : String
+      "NUMERIC#{decimal_size(precision, scale)}"
+    end
+
+    protected def decimal_size(precision : Int32?, scale : Int32?) : String
+      return "" unless precision
+      scale ? "(#{precision}, #{scale})" : "(#{precision})"
+    end
+
     # The current-time call for a timestamp column of *precision*; most dialects have one call for all.
     def current_timestamp(precision : Int32?) : String
       current_timestamp

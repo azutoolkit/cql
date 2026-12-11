@@ -80,6 +80,34 @@ module CQL
       add_column_index(@table.columns[name], unique) if index
     end
 
+    # Adds an exact decimal column, as `decimal` declares it in a table block.
+    #
+    # **Example**
+    # ```
+    # schema.alter :products do
+    #   add_column :price, CQL::Decimal, precision: 10, scale: 2, null: false, default: 0
+    # end
+    # ```
+    def add_column(
+      name : Symbol,
+      type : CQL::Decimal.class,
+      as as_name : String? = nil,
+      null : Bool = true,
+      default : DB::Any = nil,
+      unique : Bool = false,
+      index : Bool = false,
+      comment : String? = nil,
+      precision : Int32? = nil,
+      scale : Int32? = nil,
+    )
+      new_column = DecimalColumn(String).new(name, as_name, null, default, unique).decimal(precision, scale)
+      new_column.table = @table
+      new_column.comment = comment
+      change Expression::AddColumn.new(new_column)
+      comment_on(new_column, comment, previous: nil) if comment
+      add_column_index(@table.columns[name], unique) if index
+    end
+
     # Queues the statement that sets a column's comment; it is empty where the dialect keeps the comment
     # in the column's definition or keeps none.
     private def comment_on(column : BaseColumn, comment : String?, previous : String?) : Nil
@@ -194,6 +222,27 @@ module CQL
       removed.collation, removed.comment, removed.precision = collation, comment, precision
       remove_index(name, unique: unique) if index
       # Clearing the comment first gives the inverse the statement that sets it again after the column is back.
+      comment_on(removed, nil, previous: comment) if comment
+      drop_column_action(name, Expression::AddColumn.new(removed))
+    end
+
+    # Removes a decimal column and says what it was, so the change can be reversed.
+    def remove_column(
+      name : Symbol,
+      type : CQL::Decimal.class,
+      as as_name : String? = nil,
+      null : Bool = true,
+      default : DB::Any = nil,
+      unique : Bool = false,
+      index : Bool = false,
+      comment : String? = nil,
+      precision : Int32? = nil,
+      scale : Int32? = nil,
+    )
+      removed = DecimalColumn(String).new(name, as_name, null, default, unique).decimal(precision, scale)
+      removed.table = as_declared
+      removed.comment = comment
+      remove_index(name, unique: unique) if index
       comment_on(removed, nil, previous: comment) if comment
       drop_column_action(name, Expression::AddColumn.new(removed))
     end
@@ -315,7 +364,7 @@ module CQL
         index: declared.index?, version_number: declared.version_number?).tap do |column|
         column.comment = declared.comment
         column.collation = declared.collation if T == String
-        column.precision = declared.precision if T == Time
+        column.precision = declared.precision if T == Time && !declared.is_a?(DecimalColumn)
       end
     end
 

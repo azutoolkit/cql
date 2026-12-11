@@ -435,6 +435,14 @@ module CQL
           result || 0
         end
 
+        {% for aggregate in %w[sum avg min max] %}
+          # The {{aggregate.id}} read as *kind*, nil when it is NULL (no rows): `{{aggregate.id}}(:price, as: BigDecimal)`
+          # for a decimal column, whose aggregate does not fit the numbers the plain form reads.
+          def {{aggregate.id}}(column : Symbol, as kind : U.class) : U? forall U
+            @query.clone.{{aggregate.id}}(column).get(as: Union(U, Nil))
+          end
+        {% end %}
+
         # Merge with another QueryBuilder
         # - **@param** other [QueryBuilder(T)] The other query builder to merge
         # - **@return** [QueryBuilder(T)] A new merged query builder
@@ -827,7 +835,7 @@ module CQL
           query.columns.clear
           query.select_expressions.clear if query.select_expressions?
           query.columns.concat(@query.schema.tables[T.table].columns.values)
-          query.all(as: T).map { |record| CQL::ActiveRecord::IdChunks.bound(record.id) }.uniq
+          query.all(as: T).map { |record| CQL::ActiveRecord::IdChunks.bound(record.id) }.uniq!
         end
 
         # Get maximum value of a column

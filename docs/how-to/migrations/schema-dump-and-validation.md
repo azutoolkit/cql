@@ -66,6 +66,8 @@ end
 - A text column's `collation:`, a timestamp's `precision:` (when it is not the default CQL declares) and a column's
   `comment:` are written. SQLite keeps no comment and no precision, and a collation on a SQLite column that is not
   text leaves a `#` comment instead.
+- A `NUMERIC` or `DECIMAL` column becomes `decimal`, with its `precision:` and `scale:` when it declares them. MySQL's
+  `UNSIGNED` and `ZEROFILL` on one are not written: the table DSL has no word for them.
 - `created_at` plus `updated_at` become `timestamps`. Defaults are copied as the database reports them, as strings.
 - Foreign keys are written without their `no_action` rules; a composite key is one `foreign_key` line. On SQLite a
   key declared without a column list points at the parent's primary key.

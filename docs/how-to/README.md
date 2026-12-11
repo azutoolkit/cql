@@ -33,6 +33,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Add Optimistic Locking](models/optimistic-locking.md)
 - [Track Changes and Update Only Changed Columns](models/dirty-tracking.md)
 - [Use UUID and ULID Primary Keys](models/uuid-ulid-primary-keys.md)
+- [Store Exact Decimals](models/decimals.md)
 
 ## Relationships
 

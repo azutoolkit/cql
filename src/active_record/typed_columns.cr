@@ -12,7 +12,7 @@ module CQL
     # Columns are discovered from typed getters, so an accessor exists exactly
     # when the model declares a scalar getter of that name.
     module TypedColumns
-      SCALAR_TYPES     = %w[String Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64 Float32 Float64 Bool Time UUID JSON::Any]
+      SCALAR_TYPES     = %w[String Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64 Float32 Float64 Bool Time UUID JSON::Any BigDecimal]
       INTERNAL_GETTERS = %w[destroyed run_destroy_callbacks run_after_destroy_callbacks]
 
       macro included

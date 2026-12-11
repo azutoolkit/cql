@@ -36,7 +36,7 @@ module CQL
         # Get columns
         @db.query_each(<<-SQL, table_name) do |col_rs|
             SELECT column_name, data_type, is_nullable, column_default, is_identity,
-                   collation_name, datetime_precision,
+                   collation_name, datetime_precision, numeric_precision, numeric_scale,
                    (SELECT col_description(att.attrelid, att.attnum) FROM pg_attribute att
                     WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
                       AND att.attname = column_name AND NOT att.attisdropped)
@@ -51,6 +51,9 @@ module CQL
           identity = col_rs.read(String) == "YES"
           collation = col_rs.read(String?)
           digits = col_rs.read(Int32?)
+          numeric_precision = col_rs.read(Int32?)
+          numeric_scale = col_rs.read(Int32?)
+          decimal = column_type == "numeric"
           comment = col_rs.read(String?)
 
           column_info = ColumnInfo.new(
@@ -64,7 +67,8 @@ module CQL
             auto_increment: identity || !!default_value.try(&.starts_with?("nextval(")),
             collation: collation,
             comment: comment,
-            precision: self.class.timestamp_precision(column_type, digits)
+            precision: decimal ? numeric_precision : self.class.timestamp_precision(column_type, digits),
+            scale: decimal && numeric_precision ? numeric_scale : nil
           )
           table_info.columns << column_info
         end
@@ -196,6 +200,7 @@ module CQL
         when "interval"                                                             then "Time::Span"
         when "bytea"                                                                then "Slice(UInt8)"
         when "jsonb", "json"                                                        then "JSON::Any"
+        when "numeric"                                                              then "BigDecimal"
         else                                                                             "String"
         end
       end

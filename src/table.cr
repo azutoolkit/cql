@@ -53,7 +53,7 @@ module CQL
       end
     {% end %}
 
-    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp date json interval blob] %}
+    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp date json interval blob decimal] %}
       def {{helper.id}}(*args, comment : String, **options)
         {{helper.id}}(*args, **options).tap(&.comment=(comment))
       end
@@ -721,6 +721,28 @@ module CQL
     # - **@return** [Array(Column)] an array of version columns
     def version_columns
       @columns.values.select(&.version_number?)
+    end
+
+    # Adds an exact decimal column: `NUMERIC(precision, scale)` (`DECIMAL` on MySQL). Without `precision:`
+    # the database's own default applies: unbounded on PostgreSQL, `DECIMAL(10, 0)` on MySQL. SQLite keeps
+    # 15 significant digits exactly. Query values are decimal text (`"19.99"`); a model reads the column as
+    # `BigDecimal` with `require "cql/decimal"`.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :products do
+    #   decimal :price, precision: 10, scale: 2
+    #   decimal :discount, precision: 5, scale: 4, null: true, default: 0
+    # end
+    # ```
+    def decimal(name : Symbol, precision : Int32? = nil, scale : Int32? = nil, as as_name : String? = nil, null : Bool = false,
+                default : DB::Any = nil, unique : Bool = false, index : Bool = false)
+      col = DecimalColumn(String).new(name, as_name, null, default, unique).decimal(precision, scale)
+      col.table = self
+      @columns[name] = col
+      col.index = index ? add_index(columns: [name], unique: unique) : nil
+      col
     end
 
     # Adds a new column to the table.

@@ -190,6 +190,7 @@ module CQL
       when "Time::Span"   then "interval"
       when "Slice(UInt8)" then "blob"
       when "JSON::Any"    then "json"
+      when "BigDecimal"   then "decimal"
       else                     "text" # Default fallback
       end
     end
@@ -197,7 +198,8 @@ module CQL
     # The options a column carries beyond its type: a collation on text, a precision on a timestamp, a comment.
     private def column_options(table : TableInfo, column : ColumnInfo) : String
       String.build do |str|
-        column.precision.try { |digits| str << ", precision: " << digits } if column.type == "Time"
+        column.precision.try { |digits| str << ", precision: " << digits } if column.type.in?("Time", "BigDecimal")
+        column.scale.try { |digits| str << ", scale: " << digits } if column.type == "BigDecimal"
         str << ", collation: " << column.collation.inspect if writable_collation?(table, column)
         column.comment.try { |text| str << ", comment: " << text.inspect }
       end
@@ -462,10 +464,13 @@ module CQL
       # The fractional seconds digits of a timestamp when they are not what CQL declares by default
       # (6 on PostgreSQL and CockroachDB, 3 on MySQL); SQLite keeps none.
       property precision : Int32?
+      # The digits a decimal column (`type` is `"BigDecimal"`) keeps after the point; its `precision` is
+      # the digits it keeps in all. Both are nil for a decimal declared without them.
+      property scale : Int32?
 
       def initialize(@name : String, @type : String, @nullable : Bool = false, @default : String? = nil,
                      @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true,
-                     @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil)
+                     @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil, @scale : Int32? = nil)
       end
 
       def null? : Bool

@@ -29,7 +29,7 @@ module CQL
 
           next unless getter_type
 
-          expected_type = normalize_type(column.strict_type.to_s)
+          expected_type = normalize_type(column.model_type)
           actual_type = normalize_type(getter_type)
 
           unless compatible_type?(expected_type, actual_type)

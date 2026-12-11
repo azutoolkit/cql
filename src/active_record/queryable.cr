@@ -255,6 +255,14 @@ module CQL
           result || 0
         end
 
+        {% for aggregate in %w[sum avg min max] %}
+          # The {{aggregate.id}} read as *kind*, nil when it is NULL (no rows): `{{aggregate.id}}(:price, as: BigDecimal)`
+          # for a decimal column, whose aggregate does not fit the numbers the plain form reads.
+          def self.{{aggregate.id}}(column : Symbol, as kind : U.class) : U? forall U
+            query.{{aggregate.id}}(column, as: kind)
+          end
+        {% end %}
+
         # Execute sum aggregate
         # - **@param** column [Symbol] The column to sum
         # - **@return** [Float64 | Int64] The sum result

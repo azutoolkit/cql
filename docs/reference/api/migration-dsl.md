@@ -126,6 +126,7 @@ Methods available inside `schema.table :name do ... end` (and on a `CQL::Table`)
 | `json(name, ...)` | `JSON::Any` | |
 | `blob(name, ..., size: nil)` | `Slice(UInt8)` | |
 | `interval(name, ...)` | `Time::Span` | |
+| **`decimal(name, precision = nil, scale = nil, as: nil, null: false, default: nil, unique: false, index: false, comment: nil)`** | decimal text (`"19.99"`); `BigDecimal` in a model with `require "cql/decimal"` | An exact number: `NUMERIC(precision, scale)`, `DECIMAL` on MySQL. See [Store Exact Decimals](../../how-to/models/decimals.md). |
 | **`lock_version(name = :version, as: nil, null: false, default: 1, index: false)`** | `Int32` | Marked as a version column (`version_columns`) for optimistic locking. |
 | **`timestamps(precision: nil)`** | `Time` | `created_at` and `updated_at`, `NOT NULL`, defaulting to the database's current time. |
 
@@ -149,6 +150,7 @@ schema.table :posts do
   json :meta, null: true
   blob :cover, null: true
   interval :read_time, null: true
+  decimal :price, precision: 10, scale: 2 # price NUMERIC(10, 2) NOT NULL
   lock_version
   timestamps
 end
@@ -166,7 +168,8 @@ end
 | `size` | `Int32?` | `nil` | `VARCHAR(size)` for a `String` column on PostgreSQL, CockroachDB and MySQL; SQLite's `TEXT` and other types ignore it |
 | `collation` | `String` or `Symbol` | none | `COLLATE <name>` after the type of a `String` column (`column`, `text`, `varchar`, `add_column`). PostgreSQL and CockroachDB get the name double-quoted, so write it as the database lists it (`"C"`, `"en-US-x-icu"`); MySQL and SQLite get it bare (`utf8mb4_bin`, `NOCASE`). The name may hold letters, digits, `_`, `.`, `@` and `-`; anything else, or a column that is not a `String`, raises `ArgumentError`. A schema-qualified collation (`pg_catalog."C"`) cannot be written |
 | `comment` | `String` | none | Kept with the column: `COMMENT ON COLUMN t.c IS '...'` after the table on PostgreSQL and CockroachDB, `COMMENT '...'` in the definition on MySQL. SQLite has no column comments, so there it stays in the declaration only. On `column`, the typed helpers of the table above (not `primary`, `lock_version` or `timestamps`), `references`, `reference_column`, `add_column` and `add_reference`. An empty comment is no comment: PostgreSQL removes it |
-| `precision` | `Int32` | none | Fractional seconds digits of a timestamp, 0 to 6 (`timestamp`, `timestamps`, `column ..., Time`, `add_column`, `add_timestamps`): `TIMESTAMP(p)` on PostgreSQL and CockroachDB (their default keeps 6), `DATETIME(p)` on MySQL (CQL's default is 3), with a current-time default written `NOW(p)` there. SQLite keeps what it is given and the type stays `TIMESTAMP`. Another type or a value outside 0 to 6 raises `ArgumentError` |
+| `precision` | `Int32` | none | Fractional seconds digits of a timestamp, 0 to 6 (`timestamp`, `timestamps`, `column ..., Time`, `add_column`, `add_timestamps`): `TIMESTAMP(p)` on PostgreSQL and CockroachDB (their default keeps 6), `DATETIME(p)` on MySQL (CQL's default is 3), with a current-time default written `NOW(p)` there. SQLite keeps what it is given and the type stays `TIMESTAMP`. Another type or a value outside 0 to 6 raises `ArgumentError`. On a `decimal` it is the number of digits kept in all (1 or more) |
+| `scale` | `Int32` | none | Digits a `decimal` keeps after the point, 0 to its `precision` (which it needs): `decimal :price, precision: 10, scale: 2` is `NUMERIC(10, 2)`. Without `precision` the column is a bare `NUMERIC` / `DECIMAL`: any size on PostgreSQL and SQLite, `DECIMAL(10, 0)` on MySQL |
 
 ```crystal
 schema.table :people do
@@ -193,6 +196,7 @@ end
 | `Time` via `date` | `DATE` | `DATE` | `DATE` | `DATE` |
 | `Time::Span` | `INTERVAL` | `INTERVAL` | `TIME` | `INTERVAL` |
 | `Slice(UInt8)` | `BLOB` | `BYTEA` | `BLOB` | `BYTEA` |
+| `decimal` (`CQL::Decimal` in `add_column`) | `NUMERIC(p, s)` | `NUMERIC(p, s)` | `DECIMAL(p, s)` | `NUMERIC(p, s)` |
 | `JSON::Any` | `TEXT` | `JSONB` | `JSON` | `JSONB` |
 | auto-increment primary key | `INTEGER PRIMARY KEY AUTOINCREMENT` | `<type> GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | `<type> PRIMARY KEY AUTO_INCREMENT` | as PostgreSQL |
 | `timestamps` default | `DEFAULT (datetime('now'))` | `DEFAULT CURRENT_TIMESTAMP` | `DEFAULT NOW(3)` | `DEFAULT CURRENT_TIMESTAMP` |
@@ -281,6 +285,8 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | **`rename_index(old_name, new_name)`** | | The old name may carry its schema (`"app.idx_users_phone"`); the new one is a plain name. Raises on SQLite: `remove_index`, then `add_index` |
 
 `add_check`, `add_unique`, `change_default`, `change_null` and `rename_index` also update the table's declaration (`check_constraints`, `unique_constraints`, the column, `indexes`); `change_default` and `change_null` raise `CQL::Error` for a column the schema does not declare. SQLite changes none of these in place: it raises `CQL::SQLiteUnsupportedFeatureError`, whose message describes rebuilding the table. When a statement of the block is refused before anything runs, the declaration is put back on every dialect. The CockroachDB statements are PostgreSQL's and have not been run against a CockroachDB server: older versions drop a unique constraint only with `DROP INDEX ... CASCADE`.
+
+A decimal column names `CQL::Decimal` as its type and takes `precision:` and `scale:` (the one `add_column` form with `scale:`): `add_column :price, CQL::Decimal, precision: 10, scale: 2, null: false, default: "0"`, undone by `remove_column :price, CQL::Decimal, precision: 10, scale: 2, null: false, default: "0"`. With `require "cql/decimal"` the type can be written `BigDecimal`. `change_column` does not turn a column into a decimal.
 
 `add_column` defaults to `null: true` while `column` in a table block defaults to `null: false`. Write `null:` on every `add_column`: its default becomes `false` in the next major version.
 

@@ -1,6 +1,23 @@
 module CQL
   module ActiveRecord
     module Attributes
+      # :nodoc:
+      # Raises where the record's database would not hand one of its decimals back as written; *only*
+      # narrows the check to those columns. Called before a record is inserted or updated, never when
+      # one is read.
+      def ensure_exact_decimals!(only : Enumerable(Symbol)? = nil) : Nil
+        {% for ivar in @type.instance_vars %}
+          {% ivar_type = ivar.type.resolve %}
+          {% if ivar_type.stringify == "BigDecimal" || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type.stringify == "BigDecimal" }) %}
+            {% if !ivar.annotation(DB::Field) || !ivar.annotation(DB::Field).named_args[:ignore] %}
+              if only.nil? || only.includes?(attribute_key({{ ivar.id }}))
+                @{{ ivar.id }}.try { |decimal| persistence_schema.dialect.bind_decimal(decimal) }
+              end
+            {% end %}
+          {% end %}
+        {% end %}
+      end
+
       # The record's attributes, keyed by column name
       # - **@return** [Hash(Symbol, DB::Any)] The attributes
       #
@@ -15,10 +32,18 @@ module CQL
           {% if !ivar.annotation(DB::Field) || !ivar.annotation(DB::Field).named_args[:ignore] %}
             {% ivar_type = ivar.type.resolve %}
             {% is_uuid = ivar_type == UUID || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type == UUID }) %}
+            {% is_decimal = ivar_type.stringify == "BigDecimal" || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type.stringify == "BigDecimal" }) %}
             {% if is_uuid %}
               # Convert UUID to String for DB::Any compatibility
               _val = @{{ ivar.id }}
               hash[attribute_key({{ ivar.id }})] = _val.nil? ? nil : _val.to_s
+            {% elsif is_decimal %}
+              {% unless CQL.has_constant?(:Decimal) && CQL::Decimal.class.has_method?(:text) %}
+                {% raise "#{@type}##{ivar.name} is a BigDecimal: add `require \"cql/decimal\"` to read and write exact decimals" %}
+              {% end %}
+              # A decimal travels as the dialect binds it: its text, a number on SQLite
+              _val = @{{ ivar.id }}
+              hash[attribute_key({{ ivar.id }})] = _val.nil? ? nil : persistence_schema.dialect.decimal_parameter(_val)
             {% else %}
               hash[attribute_key({{ ivar.id }})] = @{{ ivar.id }}
             {% end %}
@@ -79,6 +104,10 @@ module CQL
           @{{ivar}} = {{kind}}.new(value) if value.is_a?(Int)
         {% elsif kind == Float64 %}
           @{{ivar}} = value.to_f64 if value.is_a?(Int) || value.is_a?(Float32)
+        {% elsif kind.stringify == "BigDecimal" %}
+          if value.is_a?(String) || value.is_a?(Int) || value.is_a?(Float)
+            CQL::Decimal.read(value).try { |decimal| @{{ivar}} = decimal }
+          end
         {% end %}
       end
 

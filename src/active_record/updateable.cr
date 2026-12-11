@@ -106,6 +106,7 @@ module CQL
         # User.update!(bob)
         # ```
         def self.update!(record : {{@type.id}})
+          record.ensure_exact_decimals!
           attrs = record.attributes
 
           # Remove the ID from the attributes

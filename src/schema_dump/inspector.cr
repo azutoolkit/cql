@@ -26,6 +26,14 @@ module CQL
         read_table(table_name) if table_names.includes?(table_name)
       end
 
+      # The precision and scale of a declared decimal type (`NUMERIC(10, 2)`, `decimal(8)`), nil for
+      # another type; each is nil where the declaration leaves it out. MySQL's `unsigned` and `zerofill`
+      # after it are read past: the table DSL has no word for them.
+      def self.decimal_size(declared : String) : {Int32?, Int32?}?
+        match = declared.match(/\A\s*(?:NUMERIC|DECIMAL)\s*(?:\(\s*(\d+)\s*(?:,\s*(\d+)\s*)?\))?(?:\s+(?:UNSIGNED|ZEROFILL))*\s*\z/i) || return
+        {match[1]?.try(&.to_i), match[2]?.try(&.to_i)}
+      end
+
       # The name of the Crystal type a column of *sql_type* is read as; `String` for a type it does not know.
       abstract def crystal_type(sql_type : String) : String
 

@@ -94,7 +94,7 @@ jobs:
       - name: Update package list and install SQLite and development files
         run: |
           apt-get update
-          apt-get install -y sqlite3 libsqlite3-dev
+          apt-get install -y sqlite3 libsqlite3-dev libgmp-dev
           apt-get install -y postgresql-client mysql-client
       - name: Verify SQLite installation
         run: sqlite3 --version
@@ -139,7 +139,7 @@ jobs:
       - name: Install SQLite and the database clients
         run: |
           apt-get update
-          apt-get install -y sqlite3 libsqlite3-dev postgresql-client mysql-client
+          apt-get install -y sqlite3 libsqlite3-dev libgmp-dev postgresql-client mysql-client
       - name: Create SQLite databases
         run: |
           for db in northwind data billing tabledb; do
@@ -185,7 +185,7 @@ jobs:
       - name: Install Python and SQLite (tutorial steps marked run are executed)
         run: |
           apt-get update
-          apt-get install -y python3 libsqlite3-dev
+          apt-get install -y python3 libsqlite3-dev libgmp-dev
       - name: Install shards
         run: shards install --ignore-crystal-version
       - name: Compile the programs in the docs

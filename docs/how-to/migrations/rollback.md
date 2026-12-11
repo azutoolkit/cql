@@ -55,7 +55,7 @@ crystal src/migrate.cr version   # 4
 
 A `down` that runs in a new process needs the tables it touches, and the columns `rename_column` renames, declared on
 the schema; `remove_column` emits its `DROP COLUMN` either way. See
-[Create a Migration](create-migration.md#write-a-migration).
+[Create a Migration](create-migration.md#write-a-migration-with-up-and-down).
 
 The rollback of a `change` reads the schema the same way, as the migration left it: see
 [Migration verbs](../../reference/api/migration-dsl.md#migration-verbs) for the one case it cannot resolve.

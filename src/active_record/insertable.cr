@@ -166,11 +166,12 @@ module CQL
         # ```
         def self.create!(record : {{@type.id}}) : {{@type.id}}
           undo_insert = record.persistence_snapshot
+          schema = record.persistence_schema
+          record.ensure_exact_decimals!
           attrs = record.attributes
           attrs.delete(primary_key_column)
 
           # Filter out ignored fields (fields not in the database schema)
-          schema = record.persistence_schema
           table = {{@type.id}}.table
           table_columns = schema.tables[table].columns.keys
           filtered_attrs = attrs.select { |key, _| table_columns.includes?(key) }
