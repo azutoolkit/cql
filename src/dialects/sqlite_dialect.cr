@@ -75,6 +75,36 @@ module Expression
       "ALTER TABLE #{old_name} RENAME TO #{new_name}"
     end
 
+    REBUILD_WORKAROUND = <<-MSG
+      SQLite changes a table's constraints, defaults and nullability only by rebuilding it:
+
+        1. Create a new table with the desired schema.
+        2. Copy data from the old table to the new table.
+        3. Drop the old table.
+        4. Rename the new table to the original table name.
+      MSG
+
+    def add_constraint(definition : String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("adding a constraint to an existing table",
+        "For uniqueness, use add_index with unique: true.\n#{REBUILD_WORKAROUND}")
+    end
+
+    def drop_constraint(name : String, kind : CQL::ConstraintKind) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("dropping a constraint", REBUILD_WORKAROUND)
+    end
+
+    def change_default(column_name : String, default : DB::Any, expression : String? = nil) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("changing a column's default", REBUILD_WORKAROUND)
+    end
+
+    def change_null(column_name : String, null : Bool, & : -> String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("changing whether a column allows NULL", REBUILD_WORKAROUND)
+    end
+
+    def rename_index(table_name : String, old_name : String, new_name : String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("renaming an index", "Drop the index and add it under the new name: remove_index, then add_index.")
+    end
+
     # Table operations using cached strings
     def truncate_table(table_name : String) : String
       # SQLite doesn't have TRUNCATE, so we use DELETE FROM

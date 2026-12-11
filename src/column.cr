@@ -67,6 +67,25 @@ module CQL
     )
     end
 
+    # :nodoc:
+    # A copy that allows or refuses NULL; the original is left as declared.
+    def with_null(null : Bool) : self
+      copy = dup
+      copy.null = null
+      copy
+    end
+
+    # :nodoc:
+    # A copy with another default; the original is left as declared.
+    def with_default(default : DB::Any) : self
+      copy = dup
+      copy.default = default
+      copy
+    end
+
+    protected setter null : Bool
+    protected setter default : DB::Any
+
     # Expressions for this column
     # - **@return** [Expression::BaseColumn] the column expression builder
     #

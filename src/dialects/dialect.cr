@@ -545,6 +545,40 @@ module Expression
       "ADD COLUMN #{column_definition}#{" PRIMARY KEY" if primary_key}"
     end
 
+    # The ALTER TABLE action that adds a constraint from its `define_*_constraint` definition.
+    def add_constraint(definition : String) : String
+      "ADD #{definition}"
+    end
+
+    # The ALTER TABLE action that drops a check or unique constraint.
+    def drop_constraint(name : String, kind : CQL::ConstraintKind) : String
+      "DROP CONSTRAINT #{name}"
+    end
+
+    # The ALTER TABLE action that sets a column's default, or drops it when *default* is nil.
+    # *expression* is SQL to use in place of the literal (the dialect's current-time call).
+    def change_default(column_name : String, default : DB::Any, expression : String? = nil) : String
+      value = expression || format_default_value(default)
+      value ? "ALTER COLUMN #{column_name} SET DEFAULT #{value}" : "ALTER COLUMN #{column_name} DROP DEFAULT"
+    end
+
+    # The ALTER TABLE action that allows (*null*) or refuses NULL. The block gives the column's whole
+    # definition, for a dialect whose statement restates it.
+    def change_null(column_name : String, null : Bool, & : -> String) : String
+      "ALTER COLUMN #{column_name} #{null ? "DROP" : "SET"} NOT NULL"
+    end
+
+    # The statement that renames an index. *old_name* may carry its schema; an index keeps its schema.
+    def rename_index(table_name : String, old_name : String, new_name : String) : String
+      "ALTER INDEX #{old_name} RENAME TO #{new_name}"
+    end
+
+    # The statement that gives *value* to the rows whose column is NULL. *value* is written as a literal,
+    # escaped like a column default, because DDL scripts carry no parameters.
+    def fill_nulls(table_name : String, column_name : String, value : DB::Any, expression : String? = nil) : String
+      "UPDATE #{table_name} SET #{column_name} = #{expression || format_default_value(value) || "NULL"} WHERE #{column_name} IS NULL"
+    end
+
     # What `rename_column` and `modify_column` take after the column name: its *type*, as they change only that.
     # A dialect whose statement replaces the whole column takes its *definition* (type, DEFAULT, NOT NULL) instead.
     def column_redefinition(type : String, definition : String, auto_increment : Bool) : String

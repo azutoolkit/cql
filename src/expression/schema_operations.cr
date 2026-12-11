@@ -139,6 +139,94 @@ module Expression
     end
   end
 
+  # ALTER TABLE ... ADD CONSTRAINT ... CHECK (...)
+  class AddCheck < AlterAction
+    getter constraint : CQL::CheckConstraint
+
+    def initialize(@constraint : CQL::CheckConstraint)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # ALTER TABLE ... ADD CONSTRAINT ... UNIQUE (...)
+  class AddUnique < AlterAction
+    getter constraint : CQL::UniqueConstraint
+
+    def initialize(@constraint : CQL::UniqueConstraint)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # Drops a check or unique constraint by name.
+  class DropConstraint < AlterAction
+    getter name : String
+    getter kind : CQL::ConstraintKind
+
+    def initialize(@name : String, @kind : CQL::ConstraintKind)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # Sets or drops a column's default: *column* is the column as it is declared after the change.
+  class ChangeDefault < AlterAction
+    getter column : CQL::BaseColumn
+
+    def initialize(@column : CQL::BaseColumn)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # Allows or refuses NULL in a column: *column* is the column as it is declared after the change.
+  class ChangeNull < AlterAction
+    getter column : CQL::BaseColumn
+
+    def initialize(@column : CQL::BaseColumn)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # Gives the rows whose *column* is NULL a value, so the column can then refuse NULL.
+  class FillNulls < AlterAction
+    getter table : CQL::Table
+    getter column : CQL::BaseColumn
+    getter value : DB::Any
+
+    def initialize(@table : CQL::Table, @column : CQL::BaseColumn, @value : DB::Any)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  class RenameIndex < AlterAction
+    getter table : CQL::Table
+    getter old_name : String
+    getter new_name : String
+
+    def initialize(@table : CQL::Table, @old_name : String, @new_name : String)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
   alias AddIndex = CreateIndex
 
   class CreateIndex < AlterAction

@@ -1,4 +1,10 @@
 module CQL
+  # The constraints `schema.alter` adds and drops by name; a dialect may drop each kind its own way.
+  enum ConstraintKind
+    Check
+    Unique
+  end
+
   # Represents a UNIQUE constraint on one or more columns.
   struct UniqueConstraint
     property columns : Array(Symbol)

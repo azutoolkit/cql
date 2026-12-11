@@ -1,3 +1,5 @@
+require "digest/sha256"
+
 module CQL
   # Collects the changes to one table inside a `Schema#alter` block, which runs them as
   # `ALTER TABLE` (and index) statements and updates the table's declaration.
@@ -310,6 +312,164 @@ module CQL
     @[Deprecated("Use `remove_index(name: ...)` instead")]
     def drop_index(name : Symbol)
       remove_index(name: name)
+    end
+
+    # Adds a CHECK constraint. *condition* is SQL you write and goes into the statement as it is, so never
+    # build it from input. Without `name:` the constraint is named `chk_<table>_<8 hex digits>`, derived from
+    # the condition, which is the name `remove_check` with the same condition drops.
+    # Not on SQLite or MySQL, which raise `CQL::SQLiteUnsupportedFeatureError` / `CQL::MySqlUnsupportedFeatureError`.
+    #
+    # **Example**
+    # ```
+    # schema.alter :products do
+    #   add_check "price > 0"
+    #   add_check "stock >= 0", name: :stock_not_negative
+    # end
+    # ```
+    def add_check(condition : String, name : (String | Symbol)? = nil)
+      constraint = CheckConstraint.new(condition, name.try(&.to_s) || check_name(condition))
+      @table.check_constraints << constraint
+      alter Expression::AddCheck.new(constraint)
+    end
+
+    # Drops the CHECK constraint `add_check` named for the same condition. A check declared without a name
+    # in a table block was named by the database: drop it with `remove_check name: ...`.
+    def remove_check(condition : String)
+      if @table.check_constraints.any? { |check| check.name.nil? && check.condition == condition }
+        raise CQL::Error.new("#{@table.table_name} declares CHECK (#{condition}) without a name, so the database named it: use remove_check name: ...")
+      end
+      remove_check(name: check_name(condition))
+    end
+
+    # Drops a CHECK constraint by name.
+    def remove_check(*, name : String | Symbol)
+      @table.check_constraints.reject! { |check| check.name == name.to_s }
+      alter Expression::DropConstraint.new(name.to_s, ConstraintKind::Check)
+    end
+
+    # Adds a UNIQUE constraint, named `uq_<table>_<columns>` unless `name:` is given.
+    # Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`: use `add_index ..., unique: true` there.
+    #
+    # **Example**
+    # ```
+    # schema.alter :members do
+    #   add_unique [:team_id, :email]
+    # end
+    # ```
+    def add_unique(columns : Symbol | Array(Symbol), name : (String | Symbol)? = nil)
+      listed = [columns].flatten
+      constraint = UniqueConstraint.new(listed, name.try(&.to_s) || unique_name(listed))
+      @table.unique_constraints << constraint
+      alter Expression::AddUnique.new(constraint)
+    end
+
+    # Drops the UNIQUE constraint `add_unique` named for the same columns (`uq_<table>_<columns>`).
+    # A unique constraint declared without a name in a table block was named by the database: drop it with
+    # `remove_unique name: ...`.
+    def remove_unique(columns : Symbol | Array(Symbol))
+      listed = [columns].flatten
+      if @table.unique_constraints.any? { |unique| unique.name.nil? && unique.columns == listed }
+        raise CQL::Error.new("#{@table.table_name} declares UNIQUE (#{listed.join(", ")}) without a name, so the database named it: use remove_unique name: ...")
+      end
+      remove_unique(name: unique_name(listed))
+    end
+
+    # Drops a UNIQUE constraint by name.
+    def remove_unique(*, name : String | Symbol)
+      @table.unique_constraints.reject! { |unique| unique.name == name.to_s }
+      alter Expression::DropConstraint.new(name.to_s, ConstraintKind::Unique)
+    end
+
+    # Sets a column's default, or drops it with `to: nil`. Existing rows keep their values.
+    # Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`.
+    #
+    # **Example**
+    # ```
+    # schema.alter :posts do
+    #   change_default :status, to: "draft"
+    #   change_default :views, to: nil
+    # end
+    # ```
+    def change_default(column : Symbol, to default : DB::Any)
+      changed = declared(column, "change_default").with_default(literal!(default, "change_default"))
+      redeclare(changed)
+      alter Expression::ChangeDefault.new(changed)
+    end
+
+    # Allows (`true`) or refuses (`false`) NULL in a column. With `default:`, rows holding NULL are given
+    # that value first, so the column can refuse NULL; the value is written into the statement as an escaped
+    # literal. Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`.
+    #
+    # **Example**
+    # ```
+    # schema.alter :posts do
+    #   change_null :subtitle, true
+    #   change_null :status, false, default: "draft"
+    # end
+    # ```
+    def change_null(column : Symbol, null : Bool, default : DB::Any = nil)
+      raise ArgumentError.new("change_null #{column}, true takes no default: allowing NULL fills no row") if null && !default.nil?
+      changed = declared(column, "change_null").with_null(null)
+      @statements << Expression::FillNulls.new(as_declared, changed, literal!(default, "change_null")) unless default.nil?
+      redeclare(changed)
+      alter Expression::ChangeNull.new(changed)
+    end
+
+    # Renames an index. Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`: drop the index and
+    # add it under the new name there.
+    #
+    # **Example**
+    # ```
+    # schema.alter :users do
+    #   rename_index :idx_users_mail, :idx_users_email
+    # end
+    # ```
+    def rename_index(old_name : String | Symbol, new_name : String | Symbol)
+      @statements << Expression::RenameIndex.new(as_declared, old_name.to_s, new_name.to_s)
+      @table.indexes.map! do |index|
+        next index unless index.index_name == old_name.to_s
+        renamed = Index.new(index.table, index.columns, index.unique?, new_name.to_s)
+        follow_index(index, renamed)
+        renamed
+      end
+    end
+
+    # Columns declared with `index: true` point at their index: they follow it to *renamed*, as copies.
+    private def follow_index(index : Index, renamed : Index) : Nil
+      @table.columns.each_value.select(&.index?.try(&.same?(index))).to_a.each do |column|
+        copy = column.dup
+        copy.index = renamed
+        redeclare(copy)
+      end
+    end
+
+    # A default or fill value is written into DDL as a literal; these have no portable literal.
+    private def literal!(value : DB::Any, verb : String) : DB::Any
+      case value
+      when Bytes            then raise ArgumentError.new("#{verb} cannot write a Bytes value as a literal: set it with schema.exec")
+      when Float32, Float64 then raise ArgumentError.new("#{verb} cannot write #{value} as a literal") unless value.finite?
+      end
+      value
+    end
+
+    private def check_name(condition : String) : String
+      "chk_#{@table.table_name}_#{Digest::SHA256.hexdigest(condition)[0, 8]}"
+    end
+
+    private def unique_name(columns : Array(Symbol)) : String
+      "uq_#{@table.table_name}_#{columns.join("_")}"
+    end
+
+    private def declared(column : Symbol, verb : String) : BaseColumn
+      @table.columns[column]? || raise CQL::Error.new("#{@table.table_name} has no column #{column} for #{verb}: declare it in the schema first")
+    end
+
+    # Replaces a column's declaration with *changed*, a copy, so the declaration captured before the
+    # alter keeps the column as it was.
+    private def redeclare(changed : BaseColumn) : Nil
+      changed.table = @table
+      @table.columns[changed.name] = changed
+      @table.columns_changed!
     end
 
     # The SQL of each statement, in declaration order. `Schema#alter` runs them one by one, so a

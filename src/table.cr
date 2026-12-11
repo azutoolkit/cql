@@ -58,10 +58,14 @@ module CQL
     end
 
     # :nodoc:
-    # Captures the name and columns that `Schema#alter` may change; the returned proc puts them back.
+    # Captures the name, columns, indexes and constraints that `Schema#alter` may change; the returned proc puts them back.
     def declaration_snapshot : ->
       name, columns = @table_name, @columns.dup
-      -> { restore_declaration(name, columns) }
+      indexes, uniques, checks = @indexes.dup, @unique_constraints.dup, @check_constraints.dup
+      -> do
+        @indexes, @unique_constraints, @check_constraints = indexes, uniques, checks
+        restore_declaration(name, columns)
+      end
     end
 
     private def restore_declaration(name : Symbol, columns : Hash(Symbol, BaseColumn)) : Nil

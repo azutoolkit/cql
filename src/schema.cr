@@ -639,10 +639,17 @@ module CQL
       table = tables[table_name]? || raise Error.new("Table '#{table_name}' not found")
 
       ddl_transaction do
-        on_rollback(&table.declaration_snapshot)
-        alter_table = AlterTable.new(table, self)
-        with alter_table yield
-        statements = alter_table.statements(new_generator)
+        restore = table.declaration_snapshot
+        on_rollback(&restore)
+        statements = begin
+          alter_table = AlterTable.new(table, self)
+          with alter_table yield
+          alter_table.statements(new_generator)
+        rescue ex
+          # Nothing has run yet, so the declaration goes back on every dialect, also where DDL has no transaction.
+          restore.call
+          raise ex
+        end
 
         with_connection do |connection|
           statements.each { |sql| connection.exec(sql) }

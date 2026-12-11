@@ -144,6 +144,22 @@ module Expression
       "RENAME TABLE #{old_name} TO #{new_name}"
     end
 
+    # MySQL keeps a unique constraint as an index. Checks are not written by CQL on MySQL (see
+    # `define_check_constraint`), so none is dropped either.
+    def drop_constraint(name : String, kind : CQL::ConstraintKind) : String
+      return "DROP INDEX #{name}" if kind.unique?
+      raise CQL::MySqlUnsupportedFeatureError.new("CHECK constraints (Note: Supported in MySQL >= 8.0.16, but CQL avoids for broader compatibility)")
+    end
+
+    # MODIFY COLUMN restates the whole column.
+    def change_null(column_name : String, null : Bool, & : -> String) : String
+      modify_column("", column_name, yield)
+    end
+
+    def rename_index(table_name : String, old_name : String, new_name : String) : String
+      "ALTER TABLE #{table_name} RENAME INDEX #{old_name} TO #{new_name}"
+    end
+
     # Table operations using cached strings
     def truncate_table(table_name : String) : String
       "TRUNCATE TABLE #{table_name}"

@@ -147,6 +147,26 @@ end
 {% endtab %}
 {% endtabs %}
 
+## Change a Default, Nullability or Constraint
+
+On PostgreSQL, CockroachDB and MySQL, `schema.alter` changes these in place:
+
+```crystal
+schema.alter :posts do
+  change_default :status, to: "draft"            # ALTER COLUMN status SET DEFAULT 'draft'; to: nil drops it
+  change_null :status, false, default: "draft"   # fills NULL rows with 'draft', then SET NOT NULL
+  add_unique [:author_id, :slug]                 # CONSTRAINT uq_posts_author_id_slug UNIQUE (author_id, slug)
+  add_check "views >= 0", name: :views_positive  # not on MySQL
+end
+# down: remove_check name: :views_positive, remove_unique [:author_id, :slug],
+#       change_null :status, true, change_default :status, to: nil
+```
+
+`remove_unique` and `remove_check` with the arguments you added them with drop the same names. SQLite changes
+none of these on an existing table: each raises `CQL::SQLiteUnsupportedFeatureError`. Use
+`add_index ..., unique: true` for uniqueness there, and rebuild the table for the rest. The condition of
+`add_check` is SQL you write: never build it from input.
+
 ## Use the Column in the Model
 
 ```crystal

@@ -685,8 +685,11 @@ module Expression
 
     # The portable spelling "CURRENT_TIMESTAMP" (any case) on a Time column is the database's current time.
     private def current_time_default?(column : CQL::BaseColumn) : Bool
-      default = column.default
-      time_column?(column) && default.is_a?(String) && default.compare("CURRENT_TIMESTAMP", case_insensitive: true).zero?
+      current_time?(column, column.default)
+    end
+
+    private def current_time?(column : CQL::BaseColumn, value : DB::Any) : Bool
+      time_column?(column) && value.is_a?(String) && value.compare("CURRENT_TIMESTAMP", case_insensitive: true).zero?
     end
 
     # `CQL::Date` is `Time`, so a date column is told apart by its class; it keeps its defaults quoted.
@@ -787,6 +790,52 @@ module Expression
 
     def visit(node : DropForeignKey) : String
       @dialect.drop_foreign_key(node.table, ident(CQL::Identifier.validate!(node.fk, "foreign key name")))
+    end
+
+    def visit(node : AddCheck) : String
+      validate_constraint_name!(node.constraint.name)
+      @dialect.add_constraint(@dialect.define_check_constraint(node.constraint, @quote_identifiers))
+    end
+
+    def visit(node : AddUnique) : String
+      validate_constraint_name!(node.constraint.name)
+      node.constraint.columns.each { |column| validate_column!(column) }
+      @dialect.add_constraint(@dialect.define_unique_constraint(node.constraint, @quote_identifiers))
+    end
+
+    def visit(node : DropConstraint) : String
+      @dialect.drop_constraint(ident(validate_constraint_name!(node.name)), node.kind)
+    end
+
+    def visit(node : ChangeDefault) : String
+      column = node.column
+      expression = @dialect.current_timestamp if current_time_default?(column)
+      @dialect.change_default(column_ident(column.name), column.default, expression)
+    end
+
+    def visit(node : ChangeNull) : String
+      column = node.column
+      @dialect.change_null(column_ident(column.name), column.null?) { redefined_column_type(column) }
+    end
+
+    def visit(node : FillNulls) : String
+      expression = @dialect.current_timestamp if current_time?(node.column, node.value)
+      @query = @dialect.fill_nulls(ident(node.table), column_ident(node.column.name), node.value, expression)
+    end
+
+    def visit(node : RenameIndex) : String
+      @query = @dialect.rename_index(
+        ident(node.table),
+        qualified_ident(node.old_name, "index name"),
+        ident(validate_index_name!(node.new_name)),
+      )
+    end
+
+    # Constraint names share the limit of index names: PostgreSQL truncates longer ones, MySQL rejects them.
+    private def validate_constraint_name!(name : String?) : String
+      name = CQL::Identifier.validate!(name || raise(ArgumentError.new("A constraint changed by schema.alter needs a name")), "constraint name")
+      return name if name.size <= CQL::Index::MAX_NAME_LENGTH
+      raise ArgumentError.new("Constraint name #{name.inspect} is longer than #{CQL::Index::MAX_NAME_LENGTH} characters; give the constraint a shorter name")
     end
   end
 end

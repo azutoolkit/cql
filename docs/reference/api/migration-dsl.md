@@ -194,6 +194,15 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | **`remove_index(columns)`**, **`remove_index(name: ...)`** | | Drops `idx_<t>_<columns>`, the name `add_index` and `index` derive, or the index named. `remove_index :email` means the index on the column `email`, never an index named `email` |
 | **`add_foreign_key(columns, references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key, name `fk_<t>_<columns>` | `foreign_key(...)` is the same method. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
 | **`remove_foreign_key(name)`** | | Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
+| **`add_check(condition, name: nil)`** | name `chk_<t>_<8 hex digits>`, derived from the condition | The condition is written into the statement as it is, so it must be trusted SQL. Raises on SQLite and on MySQL (`CQL::MySqlUnsupportedFeatureError`, as `check` in a table block does) |
+| **`remove_check(condition)`**, **`remove_check(name: ...)`** | | Drops the name `add_check` derives for the same condition, or the constraint named. A check declared without a name in a table block was named by the database: drop it by `name:` (the condition form raises `CQL::Error` for it) |
+| **`add_unique(columns, name: nil)`** | name `uq_<t>_<columns>` | Raises on SQLite: use `add_index ..., unique: true` there |
+| **`remove_unique(columns)`**, **`remove_unique(name: ...)`** | | Drops `uq_<t>_<columns>` or the constraint named (`DROP INDEX` on MySQL). A unique constraint declared without a name in a table block is dropped by `name:` |
+| **`change_default(column, to:)`** | | `to: nil` drops the default. Existing rows keep their values. `"CURRENT_TIMESTAMP"` on a `Time` column is the database's current time. Raises on SQLite |
+| **`change_null(column, null, default: nil)`** | | `false` refuses NULL, `true` allows it. With `default:`, rows holding NULL get that value first (`UPDATE ... WHERE <column> IS NULL`, the value written as an escaped literal; `"CURRENT_TIMESTAMP"` on a `Time` column is the current time; a `Bytes` or non-finite float raises `ArgumentError`). `true` with a `default:` raises `ArgumentError`. MySQL restates the column with `MODIFY COLUMN`, which resets what CQL does not model (see the warning below). Raises on SQLite |
+| **`rename_index(old_name, new_name)`** | | The old name may carry its schema (`"app.idx_users_phone"`); the new one is a plain name. Raises on SQLite: `remove_index`, then `add_index` |
+
+`add_check`, `add_unique`, `change_default`, `change_null` and `rename_index` also update the table's declaration (`check_constraints`, `unique_constraints`, the column, `indexes`); `change_default` and `change_null` raise `CQL::Error` for a column the schema does not declare. SQLite changes none of these in place: it raises `CQL::SQLiteUnsupportedFeatureError`, whose message describes rebuilding the table. When a statement of the block is refused before anything runs, the declaration is put back on every dialect. The CockroachDB statements are PostgreSQL's and have not been run against a CockroachDB server: older versions drop a unique constraint only with `DROP INDEX ... CASCADE`.
 
 `add_column` defaults to `null: true` while `column` in a table block defaults to `null: false`. Write `null:` on every `add_column`: its default becomes `false` in the next major version.
 
@@ -250,6 +259,14 @@ end
 | `remove_index :phone` | `DROP INDEX IF EXISTS idx_users_phone` | same | `DROP INDEX idx_users_phone ON users` |
 | `add_foreign_key :team_id, references: :teams` | raises | `... ADD CONSTRAINT fk_users_team_id FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE NO ACTION ON UPDATE NO ACTION` | same |
 | `remove_foreign_key :fk_users_team_id` | raises | `... DROP CONSTRAINT fk_users_team_id` | `... DROP FOREIGN KEY fk_users_team_id` |
+| `add_check "age >= 0", name: :age_positive` | raises | `... ADD CONSTRAINT age_positive CHECK (age >= 0)` | raises |
+| `remove_check name: :age_positive` | raises | `... DROP CONSTRAINT age_positive` | raises |
+| `add_unique [:team_id, :phone]` | raises | `... ADD CONSTRAINT uq_users_team_id_phone UNIQUE (team_id, phone)` | same |
+| `remove_unique [:team_id, :phone]` | raises | `... DROP CONSTRAINT uq_users_team_id_phone` | `... DROP INDEX uq_users_team_id_phone` |
+| `change_default :level, to: 2` | raises | `... ALTER COLUMN level SET DEFAULT 2` | same |
+| `change_default :level, to: nil` | raises | `... ALTER COLUMN level DROP DEFAULT` | same |
+| `change_null :phone, false, default: ""` | raises | `UPDATE users SET phone = '' WHERE phone IS NULL`, then `... ALTER COLUMN phone SET NOT NULL` | the same `UPDATE`, then `... MODIFY COLUMN phone VARCHAR(255) NOT NULL` |
+| `rename_index :idx_users_phone, :users_by_phone` | raises | `ALTER INDEX idx_users_phone RENAME TO users_by_phone` | `ALTER TABLE users RENAME INDEX idx_users_phone TO users_by_phone` |
 | `rename_table :members` | `ALTER TABLE users RENAME TO members` | same | `RENAME TABLE users TO members` |
 
 </details>

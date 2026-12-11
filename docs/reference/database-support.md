@@ -104,6 +104,11 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | `foreign_key` in `schema.alter` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT` | `ADD CONSTRAINT` | `ADD CONSTRAINT` |
 | `remove_foreign_key` | raises `SQLiteUnsupportedFeatureError` | `DROP CONSTRAINT` | `DROP FOREIGN KEY` | `DROP CONSTRAINT` |
 | `remove_index` | `DROP INDEX IF EXISTS` | `DROP INDEX IF EXISTS` | `DROP INDEX ... ON <t>` | `DROP INDEX IF EXISTS` |
+| `add_check`, `remove_check` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT ... CHECK` / `DROP CONSTRAINT` | raises `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| `add_unique`, `remove_unique` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT ... UNIQUE` / `DROP CONSTRAINT` | `ADD CONSTRAINT ... UNIQUE` / `DROP INDEX` | same as PostgreSQL |
+| `change_default` | raises `SQLiteUnsupportedFeatureError` | `ALTER COLUMN ... SET DEFAULT` / `DROP DEFAULT` | same | same |
+| `change_null` | raises `SQLiteUnsupportedFeatureError` | `ALTER COLUMN ... SET NOT NULL` / `DROP NOT NULL` | `MODIFY COLUMN <name> <type> [DEFAULT ...] [NOT NULL]` | same as PostgreSQL |
+| `rename_index` | raises `SQLiteUnsupportedFeatureError` | `ALTER INDEX ... RENAME TO` | `ALTER TABLE ... RENAME INDEX ... TO` | same as PostgreSQL |
 | `rename_table` | `ALTER TABLE ... RENAME TO` | same | `RENAME TABLE ... TO` | same as PostgreSQL |
 | Schema change inside an open transaction | SAVEPOINT | SAVEPOINT | raises | raises |
 | Failed migration run | rolled back | rolled back | earlier statements stay | earlier statements stay |

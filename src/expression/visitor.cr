@@ -63,5 +63,12 @@ module Expression
     abstract def visit(node : RenameTable) : String
     abstract def visit(node : AddForeignKey) : String
     abstract def visit(node : DropForeignKey) : String
+    abstract def visit(node : AddCheck) : String
+    abstract def visit(node : AddUnique) : String
+    abstract def visit(node : DropConstraint) : String
+    abstract def visit(node : ChangeDefault) : String
+    abstract def visit(node : ChangeNull) : String
+    abstract def visit(node : FillNulls) : String
+    abstract def visit(node : RenameIndex) : String
   end
 end

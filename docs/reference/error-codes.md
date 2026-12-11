@@ -27,8 +27,8 @@ end
 | **`CQL::RecordNotFound`** | `save`, `save!` and `update!` of a saved record, `Model.update!(record)` and `Model.update!(id, ...)`, when the `UPDATE` matched no row and a lookup by primary key finds none; not when `DirtyTracking` sends no `UPDATE` | `"User: the UPDATE matched no row (it was deleted, or its insert rolled back)"`; never the id |
 | **`CQL::OptimisticLockError`** | `update!` and `delete!` on a model with `optimistic_locking`, and `Update#with_optimistic_lock(...).commit`, when no row matched the version | `"Record has been modified by another process"`; `model_class`, `id`, `expected_version`, `actual_version` (`update!` and `delete!` set `model_class`, `id` and `expected_version`; `with_optimistic_lock(...).commit` sets `expected_version`). The message names the model and versions, never the id |
 | **`CQL::DialectError`** | SQL generation for a feature the adapter lacks; see [Dialect errors](#dialect-errors) | `"SQLite does not support DISTINCT ON\n\nWorkaround:\n..."`; `dialect`, `feature`, `workaround` |
-| **`CQL::SQLiteUnsupportedFeatureError`** < `DialectError` | SQLite: `back(...)` on insert, update or delete; `change_column`; `add_foreign_key` and `remove_foreign_key` in `schema.alter`; `add_column` with a `"CURRENT_TIMESTAMP"` default on a `Time` column | `"SQLite does not support ALTER COLUMN syntax"` |
-| **`CQL::MySqlUnsupportedFeatureError`** < `DialectError` | MySQL: a table with `check` | `"MySQL does not support CHECK constraints (...)"` |
+| **`CQL::SQLiteUnsupportedFeatureError`** < `DialectError` | SQLite: `back(...)` on insert, update or delete; `change_column`; `add_foreign_key`, `remove_foreign_key`, `add_check`, `remove_check`, `add_unique`, `remove_unique`, `change_default`, `change_null` and `rename_index` in `schema.alter`; `add_column` with a `"CURRENT_TIMESTAMP"` default on a `Time` column | `"SQLite does not support ALTER COLUMN syntax"` |
+| **`CQL::MySqlUnsupportedFeatureError`** < `DialectError` | MySQL: a table with `check`; `add_check` and `remove_check` in `schema.alter` | `"MySQL does not support CHECK constraints (...)"` |
 
 `CQL::Error` messages raised directly:
 
@@ -60,8 +60,8 @@ end
 | `dialect.structure_dump` | CockroachDB | `DialectError` |
 | `schema.alter`, `schema.build`, a table's `create!` / `drop!` / `truncate!`, `Migrator.new` inside an open transaction; `up`, `up_to`, `down`, `down_to`, `rollback` there only when they have a migration to run (with nothing to do they return) | MySQL, CockroachDB | `DialectError` (`"MySQL does not support schema changes inside a transaction"`), raised before any DDL runs |
 | `back(...)` on insert, update, delete | SQLite | `SQLiteUnsupportedFeatureError` |
-| `change_column`, `add_foreign_key`, `remove_foreign_key` in `schema.alter`; `add_column` with a `"CURRENT_TIMESTAMP"` default on a `Time` column | SQLite | `SQLiteUnsupportedFeatureError` |
-| `check` | MySQL | `MySqlUnsupportedFeatureError` |
+| `change_column`, `add_foreign_key`, `remove_foreign_key`, `add_check`, `remove_check`, `add_unique`, `remove_unique`, `change_default`, `change_null`, `rename_index` in `schema.alter`; `add_column` with a `"CURRENT_TIMESTAMP"` default on a `Time` column | SQLite | `SQLiteUnsupportedFeatureError` |
+| `check`; `add_check`, `remove_check` in `schema.alter` | MySQL | `MySqlUnsupportedFeatureError` |
 
 ## Active Record errors
 
