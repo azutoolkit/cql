@@ -636,6 +636,12 @@ module CQL
     # The restore puts back the whole declaration as it was before this `alter`, so it also undoes another fiber's
     # uncommitted `alter` of the same table.
     def alter(table_name : Symbol, &)
+      alter_with(table_name) { |alter_table| with alter_table yield }
+    end
+
+    # :nodoc:
+    # `alter`, with the `AlterTable` handed to the block instead of being its receiver.
+    def alter_with(table_name : Symbol, & : AlterTable ->)
       table = tables[table_name]? || raise Error.new("Table '#{table_name}' not found")
 
       ddl_transaction do
@@ -643,7 +649,7 @@ module CQL
         on_rollback(&restore)
         statements = begin
           alter_table = AlterTable.new(table, self)
-          with alter_table yield
+          yield alter_table
           alter_table.statements(new_generator)
         rescue ex
           # Nothing has run yet, so the declaration goes back on every dialect, also where DDL has no transaction.

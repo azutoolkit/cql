@@ -1894,10 +1894,12 @@
   - spec/core/migration_spec.cr
   - spec/core/migrator_steps_spec.cr
   - spec/core/alter_inverse_spec.cr
+  - spec/core/migration_change_spec.cr
   source:
   - src/migrations.cr
+  - src/migration/change.cr
   - src/alter_table.cr
-  gap: every schema.alter change has an inverse (AlterTable#inverse_statements), but migrations are still explicit up/down; no auto-reversing change, reversible or revert yet
+  gap: change with create_table, drop_table, change_table, reversible and execute rolls back by itself; no revert of another migration yet
   phase: Schema S1-S13
 - id: migrations.migration-cli-amber-database-migrate-rollback-status-seed-cr
   area: Migrations & schema

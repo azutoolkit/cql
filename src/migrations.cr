@@ -33,9 +33,6 @@ module CQL
     # migration class exists.
     def initialize(@schema : CQL::Schema); end
 
-    abstract def up
-    abstract def down
-
     # Runs this migration alone, outside the DDL transaction the others share and outside the migration lock, for
     # statements a transaction refuses (PostgreSQL's `CREATE INDEX CONCURRENTLY`). Make it safe to run again: a
     # failure keeps what it did, and two migrators starting at once can both run it.
@@ -59,7 +56,18 @@ module CQL
   end
 
   # Migrations are used to manage changes to the database schema over time.
-  # Each migration is a subclass of `Migration(V)`, where `V` is its version, and implements `up` and `down`.
+  # Each migration is a subclass of `Migration(V)`, where `V` is its version, and implements `change`
+  # (CQL works out the rollback) or `up` and `down`.
+  #
+  # **Example** A migration that knows how to roll back
+  #
+  # ```
+  # class AddPhoneToUsers < CQL::Migration(1)
+  #   def change
+  #     add_column :users, :phone, String, null: true
+  #   end
+  # end
+  # ```
   #
   # The `up` method applies the migration, while the `down` method rolls it back.
   # Migrations run in version order. Defining the class registers it with `Migrator`, which applies,
@@ -578,3 +586,5 @@ module CQL
     private alias PendingCheck = Array(BaseMigration.class) -> Array(BaseMigration.class)
   end
 end
+
+require "./migration/change"

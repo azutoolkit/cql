@@ -6,6 +6,25 @@ description: "Every method of the migration class, the table builder, the alter-
 
 ## Migration class
 
+A migration describes itself once in `change`, or in both directions with `up` and `down`.
+
+```crystal
+class CreateUsers < CQL::Migration(20250125001401)
+  def change
+    create_table :users do
+      primary :id, Int64, auto_increment: true
+      column :name, String
+      column :email, String
+      column :active, Bool, default: true
+      timestamps
+      index :email, unique: true
+    end
+  end
+end
+```
+
+The same migration with both directions written out:
+
 ```crystal
 class CreateUsers < CQL::Migration(20250125001401)
   def up
@@ -29,10 +48,47 @@ end
 | Member | Meaning |
 | :--- | :--- |
 | `class Name < CQL::Migration(V)` | `V` is an integer literal (usually a timestamp). Defining the class registers it in `CQL::Migrator.migrations`. |
-| `def up`, `def down` | Required. Apply and revert the change. There is no irreversible marker: raise from `down`. |
+| `def change` | The changes, written forward with the [migration verbs](#migration-verbs). Applying runs them as written; rolling back records them without touching the database, then undoes them last first. A change with no inverse raises `CQL::IrreversibleMigration` before anything runs. |
+| `def up`, `def down` | The two directions written by hand; they win over `change`. A migration with `up` and no `down` (and no `change`) raises `CQL::IrreversibleMigration` on rollback; one with neither `change` nor `up` raises `CQL::MigrationError` when applied. To refuse a rollback yourself, raise from `down`. |
 | `disable_ddl_transaction!` | Runs `up` alone, outside the DDL transaction the run's other migrations share and outside the migration lock, for statements a transaction refuses (PostgreSQL's `CREATE INDEX CONCURRENTLY`). The migrations before it stay applied when it fails, and what it did before failing stays too. Run one migrator at a time while it is pending: two at once can both run it. Inside a transaction you opened, it runs in that transaction. `down` still runs in the rollback's transaction. |
 | `schema` | The `CQL::Schema` the migrator runs on. |
 | `Name.version` | `V` as `Int64`. |
+
+### Migration verbs
+
+Methods of the migration itself, for `change` (they also work in `up` and `down`, where they run as written).
+
+| Verb | Applying | Rolling back |
+| :--- | :--- | :--- |
+| **`create_table(name) { ... }`** | Declares the table with the [table builder](#table-builder) and creates it with its indexes | Drops it and forgets the declaration |
+| **`drop_table(name) { ... }`** | Drops the table and forgets the declaration | Declares the table the block defines and creates it |
+| **`drop_table(name)`** | The same, for a table the schema need not declare | Raises `CQL::IrreversibleMigration`: give the definition in a block |
+| **`change_table(name) { ... }`** | `schema.alter(name) { ... }`: the [alter-table builder](#schemaalter) | The [inverse](#inverses) of each change, last first; raises when one was not told what it undoes |
+| **`add_column(table, ...)`**, `add_index(table, ...)`, `rename_table(old, new)` and every other alter-table method, table first | A `change_table` block with that one change | As `change_table` |
+| **`reversible { \|dir\| dir.up { ... }; dir.down { ... } }`** | Runs the `dir.up` block | Runs the `dir.down` block, in the place the `reversible` has among the other changes |
+| **`execute(sql)`** | `schema.exec(sql)` | Raises `CQL::IrreversibleMigration` outside a `dir.up` / `dir.down` block |
+
+```crystal
+class AddSlugToPosts < CQL::Migration(20250126090000)
+  def change
+    change_table :posts do
+      add_column :slug, String, null: true
+      remove_column :legacy_title, String, null: true # the type makes it reversible
+    end
+    reversible do |dir|
+      dir.up { execute "UPDATE posts SET slug = lower(title)" }
+      dir.down { } # the column goes, so there is nothing to undo
+    end
+    add_index :posts, :slug, unique: true
+  end
+end
+```
+
+Rolling back runs `change` once to record it, so code in `change` that is not one of these verbs (a direct `schema.exec`, a model call) runs in both directions: put it in `reversible`. Verbs inside a `dir.up` or `dir.down` block run as written. Recording touches neither the database nor the schema: it works on copies of the table declarations, and a later verb sees a column or table an earlier one made. A change with no inverse raises `CQL::IrreversibleMigration` before anything runs.
+
+A rollback reads the schema as the migration left it, which is what it holds after `up` in the same process and what an application's schema file declares: `rename_column :posts, :title, :headline` rolls back from a schema that declares `headline`, `rename_table :posts, :articles` from one that declares `articles`. The schema has to declare the table, as for `schema.alter`; `add_column` and a `remove_column` that gives the type do not need the column declared, the other verbs read it from the declaration. One case cannot be resolved and raises before anything runs: a verb that names a table or column which a later change of the same `change` renames or removes (`add_column :posts, ...` followed by `rename_table :posts, :articles`). Split the migration in two, or write `up` and `down`. The same goes for `rename_table` inside a `change_table` block: rename with `rename_table :posts, :articles` on its own. And since the declarations are read as they stand, a newer migration rolled back in the same run has to leave them right: a hand-written `down` that changes tables with `schema.exec` leaves them stale for the `change` rolled back after it.
+
+As each inverse runs, the declaration of its table follows it; when the surrounding transaction rolls back, the declarations go back with it. Where DDL is not transactional (MySQL, CockroachDB), an undo that fails halfway leaves the database partly rolled back, as a hand-written `down` does, and the declarations follow the steps that ran whole (a `change_table` block is one step: when its undo fails between two statements, its table's declaration is not updated). `create_table` replaces a table the schema already declares under that name, as `schema.table` does, and rolling it back removes the declaration (`schema.posts` then raises `KeyError` until the table is declared again). `schema.alter` and `schema.table` remain the schema-level calls and work in `up` / `down` as before; they are not recorded, so do not call them from `change`.
 
 ## Schema methods used in migrations
 
@@ -208,7 +264,7 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 
 ### Inverses
 
-Every change in a `schema.alter` block knows the change that undoes it, when it was told enough. `CQL::AlterTable#inverse_statements(generator)` returns the SQL that undoes a block, last change first. Nothing runs it for you yet, `up` and `down` behave as before, and asking for it does not change the table's declaration.
+Every change in a `schema.alter` block knows the change that undoes it, when it was told enough. `CQL::AlterTable#inverse_statements(generator)` returns the SQL that undoes a block, last change first. A migration's `change` runs it when it is rolled back (see [Migration verbs](#migration-verbs)); `schema.alter` itself never does, `up` and `down` behave as before, and asking for it does not change the table's declaration.
 
 ```crystal
 alter = CQL::AlterTable.new(schema.users, schema)

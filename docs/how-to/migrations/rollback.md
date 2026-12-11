@@ -57,7 +57,14 @@ A `down` that runs in a new process needs the tables it touches, and the columns
 the schema; `remove_column` emits its `DROP COLUMN` either way. See
 [Create a Migration](create-migration.md#write-a-migration).
 
+The rollback of a `change` reads the schema the same way, as the migration left it: see
+[Migration verbs](../../reference/api/migration-dsl.md#migration-verbs) for the one case it cannot resolve.
+
 ## Handle Irreversible Migrations
+
+A migration written with `change` raises `CQL::IrreversibleMigration` on rollback when one of its changes cannot be
+undone (see [Inverses](../../reference/api/migration-dsl.md#inverses)); nothing has run at that point. With `up` and
+`down`, the `down` raises:
 
 {% code title="db/migrations/006_drop_legacy_users.cr" %}
 ```crystal

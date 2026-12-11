@@ -1,10 +1,52 @@
 ---
-description: "Write a CQL::Migration(version) subclass with up and down; defining the class registers it with CQL::Migrator."
+description: "Write a CQL::Migration(version) subclass with change, or with up and down; defining the class registers it with CQL::Migrator."
 ---
 
 # Create a Migration
 
-## Write a Migration
+## Write a Migration With `change`
+
+{% code title="db/migrations/001_create_users.cr" %}
+```crystal
+class CreateUsers < CQL::Migration(1)
+  def change
+    create_table :users do
+      primary :id, Int64, auto_increment: true
+      column :name, String
+      column :email, String
+      timestamps
+    end
+  end
+end
+```
+{% endcode %}
+
+`migrator.up` creates the table; `migrator.rollback` drops it. `change` says what the migration does, and CQL works
+out the rollback: `create_table` is undone by dropping the table, `change_table` by the inverse of each change in
+it. The [verbs](../../reference/api/migration-dsl.md#migration-verbs) are `create_table`, `drop_table`,
+`change_table`, every `schema.alter` method with the table first (`add_index :users, :email`), `reversible` and
+`execute`.
+
+```crystal
+class AddPhoneToUsers < CQL::Migration(2)
+  def change
+    change_table :users do
+      add_column :phone, String, null: true
+      remove_column :fax, String, null: true # say the type, so the rollback can add it back
+    end
+    reversible do |dir|
+      dir.up { execute "UPDATE users SET phone = '' WHERE phone IS NULL" }
+      dir.down { }
+    end
+  end
+end
+```
+
+A change that does not say enough to be undone (`remove_column :fax`, `drop_table :users` without a block, an
+`execute` outside `reversible`) raises `CQL::IrreversibleMigration` when you roll back, before anything runs; the
+message names what to add. Write `up` and `down` yourself, as below, when the two directions are not mirror images.
+
+## Write a Migration With `up` and `down`
 
 {% code title="db/migrations/001_create_users.cr" %}
 ```crystal
@@ -122,6 +164,9 @@ ALTER TABLE posts ALTER COLUMN title TYPE BIGINT
 On SQLite, declare foreign keys in the `schema.table` block and recreate the table to change a column type.
 
 ## Make a Migration Irreversible
+
+A `change` with `drop_table :legacy` (no block) or `remove_column :users, :legacy_field` (no type) already refuses
+to roll back, with `CQL::IrreversibleMigration`. With `up` and `down`, raise from `down`:
 
 {% code title="db/migrations/004_drop_legacy_field.cr" %}
 ```crystal

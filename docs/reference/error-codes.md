@@ -96,7 +96,7 @@ end
 | `is not an ASCII identifier, which CQL's foreign key DDL requires, so the dumped schema would not build. Rename it first` | A foreign key column, referenced table or referenced column outside `CQL::Identifier::PATTERN` | `Cannot dump table "posts": foreign key column "caf\u00E9_id" is not an ASCII identifier, ...` |
 | `is not one of cascade, restrict, set_null, set_default, no_action` | An `on_delete` / `on_update` rule CQL does not model | `Cannot dump table "posts": foreign key rule "weird" is not one of ...` |
 
-A failing statement inside `up` or `down` raises the driver's own exception. On SQLite and PostgreSQL the whole `up` / `down` run rolls back; on MySQL and CockroachDB each statement commits on its own. To refuse a rollback, raise any exception from `down`. `CQL::IrreversibleMigration` (a `CQL::MigrationError`) is raised by `CQL::AlterTable#inverse_statements` for a change that was not told what it undoes; its message names the argument to add (see [Inverses](api/migration-dsl.md#inverses)).
+A failing statement inside `up` or `down` raises the driver's own exception. On SQLite and PostgreSQL the whole `up` / `down` run rolls back; on MySQL and CockroachDB each statement commits on its own. To refuse a rollback, raise any exception from `down`. `CQL::IrreversibleMigration` (a `CQL::MigrationError`) is raised when a migration written with `change` is rolled back and one of its changes was not told what it undoes (also by `CQL::AlterTable#inverse_statements`), and for a migration with `up` and neither `down` nor `change`; its message names what to add (see [Inverses](api/migration-dsl.md#inverses)). A migration with neither `change` nor `up` raises `CQL::MigrationError` when applied.
 
 ## Native PostgreSQL driver errors
 

@@ -30,7 +30,9 @@ module CQL
     private getter schema : CQL::Schema
     private getter table : CQL::Table
 
-    def initialize(@table : CQL::Table, @schema : CQL::Schema)
+    # *reverting* is set by a migration that records its `change` to roll it back: the table is then
+    # declared as the migration left it, so `rename_column` also takes a column already under its new name.
+    def initialize(@table : CQL::Table, @schema : CQL::Schema, @reverting : Bool = false)
       @declaration = Declaration.new(@table)
     end
 
@@ -147,7 +149,8 @@ module CQL
     # end
     # ```
     def rename_column(old_name : Symbol, new_name : Symbol)
-      column = @table.columns[old_name]? || raise CQL::Error.new("#{@table.table_name} has no column #{old_name} to rename")
+      column = @table.columns[old_name]? || renamed_already(old_name, new_name) ||
+               raise CQL::Error.new("#{@table.table_name} has no column #{old_name} to rename#{rollback_hint}")
       column.table = @table
       renamed = column.dup
       renamed.name = new_name
@@ -197,6 +200,22 @@ module CQL
       new_column = redeclared(name, type)
       new_column.sql_type = sql_type
       change yield on_declared(new_column)
+    end
+
+    # While reverting, the column a rollback finds under *new_name*, as it was called before.
+    private def renamed_already(old_name : Symbol, new_name : Symbol) : BaseColumn?
+      return unless @reverting
+      @table.columns[new_name]?.try do |column|
+        previous = column.dup
+        previous.name = old_name
+        previous
+      end
+    end
+
+    private def rollback_hint : String
+      return "" unless @reverting
+      ". A rollback reads the schema as the migration left it, and cannot find what a later change of the " \
+      "same migration renames or removes: split the migration, or define up and down"
     end
 
     # A copy of *column* tied to the table under its current name, so an inverse built later names the
@@ -562,7 +581,7 @@ module CQL
     end
 
     private def declared(column : Symbol, verb : String) : BaseColumn
-      @table.columns[column]? || raise CQL::Error.new("#{@table.table_name} has no column #{column} for #{verb}: declare it in the schema first")
+      @table.columns[column]? || raise CQL::Error.new("#{@table.table_name} has no column #{column} for #{verb}: declare it in the schema first#{rollback_hint}")
     end
 
     # The SQL of each statement, in declaration order. `Schema#alter` runs them one by one, so a
@@ -580,7 +599,8 @@ module CQL
 
     # The SQL that undoes the block: the inverse of each change, last change first. A change that was not
     # given what its inverse needs raises `CQL::IrreversibleMigration`, which names the missing argument.
-    # Rows filled by `change_null ..., default:` keep their value. Nothing runs these statements for you,
+    # Rows filled by `change_null ..., default:` keep their value. A migration's `change` runs them when
+    # it is rolled back; `Schema#alter` never does,
     # and the table's declaration is not changed by asking for them.
     #
     # **Example**
@@ -596,8 +616,10 @@ module CQL
     # :nodoc:
     # Makes the declaration follow the block's inverses, last change first: what it must hold once
     # `inverse_statements` have run. Raises `CQL::IrreversibleMigration` like `inverse_statements`.
-    def undo_declaration : Nil
-      @statements.reverse.compact_map(&.inverse).each { |undo| @declaration.apply(undo) }
+    # *target* is another declaration of the table to undo them on, when the block was built on a copy.
+    def undo_declaration(target : CQL::Table = @table) : Nil
+      declaration = Declaration.new(target)
+      @statements.reverse.compact_map(&.inverse).each { |undo| declaration.apply(undo) }
     end
 
     # The statements as one script, each ended by `;` and a newline.

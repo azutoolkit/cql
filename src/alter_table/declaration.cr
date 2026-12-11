@@ -39,9 +39,11 @@ module CQL
       def apply(action : Expression::RenameTable) : Nil
         new_name = action.renamed.try(&.table_name) || return
         tables = @table.schema.tables
-        tables.delete(@table.table_name)
+        # A copy of a declaration is renamed without taking the place of the table the schema holds.
+        registered = tables[@table.table_name]?.try(&.same?(@table))
+        tables.delete(@table.table_name) if registered
         @table.table_name = new_name
-        tables[new_name] = @table
+        tables[new_name] = @table if registered
       end
 
       def apply(action : Expression::AddCheck) : Nil
