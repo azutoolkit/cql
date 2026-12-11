@@ -186,25 +186,54 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | Method | Defaults | Notes |
 | :--- | :--- | :--- |
 | **`add_column(name, type, as: nil, null: true, default: nil, unique: false, size: nil, index: false)`** | `null: true` | The same column definition as `CREATE TABLE`: `default` emits `DEFAULT`, which fills existing rows, and `size` follows [Column options](#column-options). `index: true` then runs `CREATE INDEX idx_<t>_<column>`. On SQLite, a `"CURRENT_TIMESTAMP"` default on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError` (SQLite takes it only on an empty table): add the column without a default and backfill it with `exec`, or rebuild the table. |
-| **`remove_column(name)`** | | Emits `DROP COLUMN` whether or not the schema declares the column; the name must be an identifier |
+| **`remove_column(name)`**, **`remove_column(name, type, ...)`** | | Emits `DROP COLUMN` whether or not the schema declares the column; the name must be an identifier. The second form takes `add_column`'s arguments and says what the column was, for the [inverse](#inverses); with `index: true` it drops `idx_<t>_<column>` first |
 | **`rename_column(old, new)`** | | Raises `KeyError` for an undeclared column. MySQL's `CHANGE` restates the column's `DEFAULT`, `NOT NULL` and a primary key's `AUTO_INCREMENT`, never `UNIQUE` or `PRIMARY KEY` (its indexes stay) |
-| **`change_column(name, type)`** | | Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite. The declaration keeps the column's `null`, `default`, `unique` and `index`, and a primary key stays the primary key; its `size` starts over and its `as:` alias is dropped. A column the schema does not declare is declared nullable. MySQL's `MODIFY COLUMN` restates what `CHANGE` does |
+| **`change_column(name, type)`**, **`change_column(name, type, from: Type)`** | | `from:` is the type the column had, for the [inverse](#inverses) (with `from_size:` and `from_sql_type:` when it had a size or a verbatim type). Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite. The declaration keeps the column's `null`, `default`, `unique` and `index`, and a primary key stays the primary key; its `size` starts over and its `as:` alias is dropped. A column the schema does not declare is declared nullable. MySQL's `MODIFY COLUMN` restates what `CHANGE` does |
 | **`rename_table(new_name)`** | | Statements before it in the block use the old name, statements after it the new one |
 | **`add_index(columns, unique: false, name: nil)`** | name `idx_<t>_<columns>`, as in a table block | One `Symbol` or an `Array(Symbol)`. No `IF NOT EXISTS`. The index is created in the database, not added to the table's declared `indexes` |
-| **`remove_index(columns)`**, **`remove_index(name: ...)`** | | Drops `idx_<t>_<columns>`, the name `add_index` and `index` derive, or the index named. `remove_index :email` means the index on the column `email`, never an index named `email` |
+| **`remove_index(columns, unique: false, name: nil)`**, **`remove_index(name: ...)`** | | Drops `idx_<t>_<columns>`, the name `add_index` and `index` derive, or the index named. `remove_index :email` means the index on the column `email`, never an index named `email` |
 | **`add_foreign_key(columns, references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key, name `fk_<t>_<columns>` | `foreign_key(...)` is the same method. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
-| **`remove_foreign_key(name)`** | | Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
+| **`remove_foreign_key(name)`**, **`remove_foreign_key(name = nil, columns:, references:, ...)`** | | The second form takes `add_foreign_key`'s arguments, for the [inverse](#inverses), and without a name drops `fk_<t>_<columns>`. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
 | **`add_check(condition, name: nil)`** | name `chk_<t>_<8 hex digits>`, derived from the condition | The condition is written into the statement as it is, so it must be trusted SQL. Raises on SQLite and on MySQL (`CQL::MySqlUnsupportedFeatureError`, as `check` in a table block does) |
-| **`remove_check(condition)`**, **`remove_check(name: ...)`** | | Drops the name `add_check` derives for the same condition, or the constraint named. A check declared without a name in a table block was named by the database: drop it by `name:` (the condition form raises `CQL::Error` for it) |
+| **`remove_check(condition, name: nil)`**, **`remove_check(name: ...)`** | | Drops the name `add_check` derives for the same condition, or the constraint named. A check declared without a name in a table block was named by the database: drop it by `name:` (the condition form raises `CQL::Error` for it) |
 | **`add_unique(columns, name: nil)`** | name `uq_<t>_<columns>` | Raises on SQLite: use `add_index ..., unique: true` there |
-| **`remove_unique(columns)`**, **`remove_unique(name: ...)`** | | Drops `uq_<t>_<columns>` or the constraint named (`DROP INDEX` on MySQL). A unique constraint declared without a name in a table block is dropped by `name:` |
-| **`change_default(column, to:)`** | | `to: nil` drops the default. Existing rows keep their values. `"CURRENT_TIMESTAMP"` on a `Time` column is the database's current time. Raises on SQLite |
+| **`remove_unique(columns, name: nil)`**, **`remove_unique(name: ...)`** | | Drops `uq_<t>_<columns>` or the constraint named (`DROP INDEX` on MySQL). A unique constraint declared without a name in a table block is dropped by `name:` |
+| **`change_default(column, to:)`**, **`change_default(column, from:, to:)`** | | `to: nil` drops the default. `from:` is the default the column had (`nil` for none), for the [inverse](#inverses). Existing rows keep their values. `"CURRENT_TIMESTAMP"` on a `Time` column is the database's current time. Raises on SQLite |
 | **`change_null(column, null, default: nil)`** | | `false` refuses NULL, `true` allows it. With `default:`, rows holding NULL get that value first (`UPDATE ... WHERE <column> IS NULL`, the value written as an escaped literal; `"CURRENT_TIMESTAMP"` on a `Time` column is the current time; a `Bytes` or non-finite float raises `ArgumentError`). `true` with a `default:` raises `ArgumentError`. MySQL restates the column with `MODIFY COLUMN`, which resets what CQL does not model (see the warning below). Raises on SQLite |
 | **`rename_index(old_name, new_name)`** | | The old name may carry its schema (`"app.idx_users_phone"`); the new one is a plain name. Raises on SQLite: `remove_index`, then `add_index` |
 
 `add_check`, `add_unique`, `change_default`, `change_null` and `rename_index` also update the table's declaration (`check_constraints`, `unique_constraints`, the column, `indexes`); `change_default` and `change_null` raise `CQL::Error` for a column the schema does not declare. SQLite changes none of these in place: it raises `CQL::SQLiteUnsupportedFeatureError`, whose message describes rebuilding the table. When a statement of the block is refused before anything runs, the declaration is put back on every dialect. The CockroachDB statements are PostgreSQL's and have not been run against a CockroachDB server: older versions drop a unique constraint only with `DROP INDEX ... CASCADE`.
 
 `add_column` defaults to `null: true` while `column` in a table block defaults to `null: false`. Write `null:` on every `add_column`: its default becomes `false` in the next major version.
+
+### Inverses
+
+Every change in a `schema.alter` block knows the change that undoes it, when it was told enough. `CQL::AlterTable#inverse_statements(generator)` returns the SQL that undoes a block, last change first. Nothing runs it for you yet, `up` and `down` behave as before, and asking for it does not change the table's declaration.
+
+```crystal
+alter = CQL::AlterTable.new(schema.users, schema)
+alter.add_column :phone, String, null: true
+alter.rename_column :name, :full_name
+alter.inverse_statements(schema.new_generator)
+# => ["ALTER TABLE users RENAME COLUMN full_name TO name", "ALTER TABLE users DROP COLUMN phone"]
+```
+
+| Change | Undone by | Reversible when |
+| :--- | :--- | :--- |
+| `add_column` | `remove_column` (its `index: true` index first) | always |
+| `remove_column :age, Int32, null: true` | `add_column` with the same arguments | the type is given |
+| `rename_column`, `rename_table`, `rename_index` | the same rename, names swapped | always |
+| `change_column :age, Int64, from: Int32` | `change_column` back to `from:` | `from:` is given |
+| `add_index` | `remove_index` | always |
+| `remove_index :email` (with `unique:`, `name:`) | `add_index` | the columns are given |
+| `add_foreign_key` | `remove_foreign_key` | always |
+| `remove_foreign_key columns: :team_id, references: :teams` | `add_foreign_key` | `columns:` and `references:` are given |
+| `add_check`, `add_unique` | `remove_check`, `remove_unique` | always |
+| `remove_check "price > 0"`, `remove_unique [:a, :b]` (with `name:`) | `add_check`, `add_unique` | the condition or the columns are given |
+| `change_default :status, from: nil, to: "draft"` | `change_default` back to `from:` | `from:` is given |
+| `change_null :bio, true` | `change_null :bio, false` | always; rows filled by `default:` keep the value. The inverse is the opposite call whatever the column was, so do not write a `change_null` that changes nothing |
+
+A change that was not told enough raises `CQL::IrreversibleMigration` (a `CQL::MigrationError`) when its inverse is asked for, and the message names the argument to add, for example `Migration error: remove_column :age cannot be reversed: give the column's type and options, as in remove_column :age, String, null: true`. The arguments that describe what is removed (`remove_column`'s type, `from:`, a removed index's `unique:`) are not compared with the database: they are what the inverse writes. An inverse runs the same statement its verb does, so it fails where that verb does: going back from `Int64` to `Int32` fails on values that do not fit, and `change_null ..., false` on rows holding NULL. An index removed under a schema-qualified `name:` cannot be created again by its inverse (`add_index` takes a plain name, and raises `ArgumentError`). A custom `Expression::AlterAction` must implement `inverse` (return `nil` when there is nothing to undo).
 
 ### Deprecated names
 

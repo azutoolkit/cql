@@ -45,11 +45,20 @@ module Expression
     def accept(visitor : Visitor)
       visitor.visit(self)
     end
+
+    # The statement that undoes this one, nil when there is nothing to undo.
+    def inverse : AlterTable?
+      @action.inverse.try { |undo| AlterTable.new(@table, undo) }
+    end
   end
 
   # Schema alteration actions
   abstract class AlterAction
     abstract def accept(visitor : Visitor)
+
+    # The action that undoes this one, nil when there is nothing to undo. Raises
+    # `CQL::IrreversibleMigration` when the action was not given what its inverse needs.
+    abstract def inverse : AlterAction?
   end
 
   class AddColumn < AlterAction
@@ -61,12 +70,22 @@ module Expression
     def accept(visitor : Visitor)
       visitor.visit(self)
     end
+
+    def inverse : AlterAction?
+      DropColumn.new(@column.name.to_s, self)
+    end
   end
 
   class DropColumn < AlterAction
     getter column_name : String
 
-    def initialize(@column_name : String)
+    # *undo* adds the column back: known only when the column's type was given.
+    def initialize(@column_name : String, @undo : AddColumn? = nil)
+    end
+
+    def inverse : AlterAction?
+      @undo || raise CQL::IrreversibleMigration.new("remove_column :#{@column_name}",
+        "give the column's type and options, as in remove_column :#{@column_name}, String, null: true")
     end
 
     def accept(visitor : Visitor)
@@ -80,9 +99,15 @@ module Expression
     getter old_name : String
     getter table_name : String
 
-    def initialize(@column : CQL::BaseColumn, @new_name : String)
+    # *renamed* is the column under its new name, which the inverse renames back.
+    def initialize(@column : CQL::BaseColumn, @new_name : String, @renamed : CQL::BaseColumn? = nil)
       @old_name = @column.name.to_s
       @table_name = @column.table.not_nil!.table_name.to_s
+    end
+
+    def inverse : AlterAction?
+      renamed = @renamed || raise CQL::IrreversibleMigration.new("rename_column :#{@old_name}, :#{@new_name}", "the renamed column is not known")
+      RenameColumn.new(renamed, @old_name, @column)
     end
 
     def accept(visitor : Visitor)
@@ -95,8 +120,18 @@ module Expression
     getter type : CQL::Any
     getter table_name : String
 
-    def initialize(@column : CQL::BaseColumn, @type : CQL::Any)
+    # *previous* and *previous_type* are the column before the change, known only when `from:` was given.
+    def initialize(@column : CQL::BaseColumn, @type : CQL::Any, @previous : CQL::BaseColumn? = nil, @previous_type : CQL::Any? = nil)
       @table_name = @column.table.not_nil!.table_name.to_s
+    end
+
+    def inverse : AlterAction?
+      previous, previous_type = @previous, @previous_type
+      unless previous && previous_type
+        raise CQL::IrreversibleMigration.new("change_column :#{@column.name}",
+          "give the type it had, as in change_column :#{@column.name}, #{@type}, from: Int32")
+      end
+      ChangeColumn.new(previous, previous_type, @column, @type)
     end
 
     def accept(visitor : Visitor)
@@ -108,7 +143,13 @@ module Expression
     getter table : CQL::Table
     getter new_name : String
 
-    def initialize(@table : CQL::Table, @new_name : String)
+    # *renamed* is the table under its new name, which the inverse renames back.
+    def initialize(@table : CQL::Table, @new_name : String, @renamed : CQL::Table? = nil)
+    end
+
+    def inverse : AlterAction?
+      renamed = @renamed || raise CQL::IrreversibleMigration.new("rename_table :#{@new_name}", "the renamed table is not known")
+      RenameTable.new(renamed, @table.table_name.to_s, @table)
     end
 
     def accept(visitor : Visitor)
@@ -122,6 +163,10 @@ module Expression
     def initialize(@fk : CQL::ForeignKey)
     end
 
+    def inverse : AlterAction?
+      DropForeignKey.new(@fk.constraint_name, @fk.table.table_name.to_s, self)
+    end
+
     def accept(visitor : Visitor)
       visitor.visit(self)
     end
@@ -131,7 +176,13 @@ module Expression
     getter fk : String
     getter table : String
 
-    def initialize(@fk : String, @table : String)
+    # *undo* adds the key back: known only when its columns and referenced table were given.
+    def initialize(@fk : String, @table : String, @undo : AddForeignKey? = nil)
+    end
+
+    def inverse : AlterAction?
+      @undo || raise CQL::IrreversibleMigration.new("remove_foreign_key :#{@fk}",
+        "give its columns and the table it references, as in remove_foreign_key :#{@fk}, columns: :user_id, references: :users")
     end
 
     def accept(visitor : Visitor)
@@ -146,6 +197,10 @@ module Expression
     def initialize(@constraint : CQL::CheckConstraint)
     end
 
+    def inverse : AlterAction?
+      DropConstraint.new(@constraint.name.to_s, CQL::ConstraintKind::Check, self)
+    end
+
     def accept(visitor : Visitor)
       visitor.visit(self)
     end
@@ -158,6 +213,10 @@ module Expression
     def initialize(@constraint : CQL::UniqueConstraint)
     end
 
+    def inverse : AlterAction?
+      DropConstraint.new(@constraint.name.to_s, CQL::ConstraintKind::Unique, self)
+    end
+
     def accept(visitor : Visitor)
       visitor.visit(self)
     end
@@ -168,7 +227,14 @@ module Expression
     getter name : String
     getter kind : CQL::ConstraintKind
 
-    def initialize(@name : String, @kind : CQL::ConstraintKind)
+    # *undo* adds the constraint back: known only when its condition or columns were given.
+    def initialize(@name : String, @kind : CQL::ConstraintKind, @undo : (AddCheck | AddUnique)? = nil)
+    end
+
+    def inverse : AlterAction?
+      return @undo if @undo
+      verb, needs = @kind.check? ? {"remove_check", "its condition, as in remove_check \"price > 0\", name: :#{@name}"} : {"remove_unique", "its columns, as in remove_unique [:a, :b], name: :#{@name}"}
+      raise CQL::IrreversibleMigration.new("#{verb} name: :#{@name}", "give #{needs}")
     end
 
     def accept(visitor : Visitor)
@@ -180,7 +246,16 @@ module Expression
   class ChangeDefault < AlterAction
     getter column : CQL::BaseColumn
 
-    def initialize(@column : CQL::BaseColumn)
+    # *previous* is the default before the change, known only when *reversible* (`from:` was given).
+    def initialize(@column : CQL::BaseColumn, @previous : DB::Any = nil, @reversible : Bool = false)
+    end
+
+    def inverse : AlterAction?
+      unless @reversible
+        raise CQL::IrreversibleMigration.new("change_default :#{@column.name}",
+          "give the default it had, as in change_default :#{@column.name}, from: nil, to: #{@column.default.inspect}")
+      end
+      ChangeDefault.new(@column.with_default(@previous), @column.default, true)
     end
 
     def accept(visitor : Visitor)
@@ -193,6 +268,10 @@ module Expression
     getter column : CQL::BaseColumn
 
     def initialize(@column : CQL::BaseColumn)
+    end
+
+    def inverse : AlterAction?
+      ChangeNull.new(@column.with_null(!@column.null?))
     end
 
     def accept(visitor : Visitor)
@@ -209,6 +288,11 @@ module Expression
     def initialize(@table : CQL::Table, @column : CQL::BaseColumn, @value : DB::Any)
     end
 
+    # The rows that were filled are not told apart afterwards, so they keep the value.
+    def inverse : AlterAction?
+      nil
+    end
+
     def accept(visitor : Visitor)
       visitor.visit(self)
     end
@@ -220,6 +304,12 @@ module Expression
     getter new_name : String
 
     def initialize(@table : CQL::Table, @old_name : String, @new_name : String)
+    end
+
+    # The index keeps its schema: the inverse renames `schema.new_name` back to the bare old name.
+    def inverse : AlterAction?
+      qualifier, dot, bare = @old_name.rpartition('.')
+      RenameIndex.new(@table, "#{qualifier}#{dot}#{@new_name}", bare)
     end
 
     def accept(visitor : Visitor)
@@ -236,6 +326,10 @@ module Expression
     def initialize(@index : CQL::Index, @if_not_exists : Bool = false)
     end
 
+    def inverse : AlterAction?
+      DropIndex.new(@index, self)
+    end
+
     def accept(visitor : Visitor)
       visitor.visit(self)
     end
@@ -244,7 +338,13 @@ module Expression
   class DropIndex < AlterAction
     getter index : CQL::Index
 
-    def initialize(@index : CQL::Index)
+    # *undo* creates the index again: known only when its columns were given.
+    def initialize(@index : CQL::Index, @undo : CreateIndex? = nil)
+    end
+
+    def inverse : AlterAction?
+      @undo || raise CQL::IrreversibleMigration.new("remove_index name: #{@index.index_name.inspect}",
+        "give its columns, as in remove_index :email, name: #{@index.index_name.inspect}")
     end
 
     def accept(visitor : Visitor)

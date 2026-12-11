@@ -232,7 +232,7 @@ module Expression
     end
 
     def define_foreign_key(fk : CQL::ForeignKey, quote : Bool = false) : String
-      constraint_name = fk.name || "fk_#{fk.table.table_name}_#{fk.columns.join("_")}"
+      constraint_name = fk.constraint_name
 
       build_sql(256) do |str|
         str << "CONSTRAINT " << ddl_name(constraint_name, quote)

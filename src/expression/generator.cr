@@ -743,7 +743,7 @@ module Expression
 
       validate_foreign_key!(node.fk)
       @dialect.add_foreign_key(
-        ident(CQL::Identifier.validate!(node.fk.name || "fk_#{node.fk.table.table_name}_#{node.fk.columns.join("_")}", "foreign key name")),
+        ident(CQL::Identifier.validate!(node.fk.constraint_name, "foreign key name")),
         ident(node.fk.table),
         node.fk.columns.map { |column| ident(column) },
         ident(node.fk.references_table),

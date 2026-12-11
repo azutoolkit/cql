@@ -1893,9 +1893,11 @@
   evidence:
   - spec/core/migration_spec.cr
   - spec/core/migrator_steps_spec.cr
+  - spec/core/alter_inverse_spec.cr
   source:
   - src/migrations.cr
-  gap: explicit up/down only; no auto-reversing change, reversible or revert
+  - src/alter_table.cr
+  gap: every schema.alter change has an inverse (AlterTable#inverse_statements), but migrations are still explicit up/down; no auto-reversing change, reversible or revert yet
   phase: Schema S1-S13
 - id: migrations.migration-cli-amber-database-migrate-rollback-status-seed-cr
   area: Migrations & schema

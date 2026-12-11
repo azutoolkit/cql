@@ -37,6 +37,11 @@ module CQL
     # Action to perform on update (e.g., :cascade, :restrict, :set_null, :no_action).
     getter on_update : Symbol
 
+    # The name `schema.alter` gives the constraint: its own, or `fk_<table>_<columns>`.
+    def constraint_name : String
+      name || "fk_#{table.table_name}_#{columns.join("_")}"
+    end
+
     def initialize(
       @table : CQL::Table,
       @columns : Array(Symbol),

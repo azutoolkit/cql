@@ -214,4 +214,12 @@ module CQL
       super(full_message)
     end
   end
+
+  # Raised when a schema change is asked for its inverse and was not given what the inverse needs.
+  # The message names the change and the argument that makes it reversible.
+  class IrreversibleMigration < MigrationError
+    def initialize(change : String, needs : String)
+      super("#{change} cannot be reversed: #{needs}")
+    end
+  end
 end
