@@ -81,15 +81,15 @@ CQL::SQLiteUnsupportedFeatureError: SQLite does not support dropping foreign key
 
 ```crystal
 schema.alter :posts do
-  drop_foreign_key :fk_posts_user_id # name CQL gives a key added with alter; a key declared in a
+  remove_foreign_key :fk_posts_user_id # name CQL gives a key added with alter; a key declared in a
                                      # table block is named by the database (PostgreSQL: posts_user_id_fkey)
-  drop_index :idx_posts_user_id      # the default name for index [:user_id] on posts
-  drop_column :user_id
+  remove_index :user_id              # drops idx_posts_user_id, the default name for an index on user_id
+  remove_column :user_id
 end
 # ALTER TABLE posts DROP CONSTRAINT fk_posts_user_id; DROP INDEX IF EXISTS idx_posts_user_id; ALTER TABLE posts DROP COLUMN user_id;
 ```
 
-`drop_column` emits `DROP COLUMN` whether or not the schema declares the column; the database raises if the table has no such column. SQLite cannot drop foreign keys or change column types (`SQLite does not support ALTER COLUMN syntax`), so rebuild the table:
+`remove_column` emits `DROP COLUMN` whether or not the schema declares the column; the database raises if the table has no such column. SQLite cannot drop foreign keys or change column types (`SQLite does not support ALTER COLUMN syntax`), so rebuild the table:
 
 ```crystal
 # SQLite, in a migration: rebuild posts without user_id (or with a new column type)

@@ -133,11 +133,13 @@ end
 
 | Method | Defaults | SQL |
 | :--- | :--- | :--- |
-| **`index(columns : Array(Symbol), unique: false, name: nil)`**, `add_index(...)` | name `idx_<t>_<columns>` | `CREATE [UNIQUE] INDEX IF NOT EXISTS ...` after the table (no `IF NOT EXISTS` on MySQL). The same name again replaces the earlier index; a name over 63 characters raises `ArgumentError`. |
-| **`unique_constraint(columns : Array(Symbol), name: nil)`** | unnamed | `CONSTRAINT <name> UNIQUE (...)` |
-| **`check_constraint(condition : String, name: nil)`** | unnamed | `CONSTRAINT <name> CHECK (...)`; the condition is written into the statement as it is, so it must be trusted SQL; raises `CQL::MySqlUnsupportedFeatureError` on MySQL |
+| **`index(columns, unique: false, name: nil)`**, `add_index(...)` | name `idx_<t>_<columns>` | `CREATE [UNIQUE] INDEX IF NOT EXISTS ...` after the table (no `IF NOT EXISTS` on MySQL). The same name again replaces the earlier index; a name over 63 characters raises `ArgumentError`. |
+| **`unique(columns, name: nil)`** | unnamed | `CONSTRAINT <name> UNIQUE (...)` |
+| **`check(condition : String, name: nil)`** | unnamed | `CONSTRAINT <name> CHECK (...)`; the condition is written into the statement as it is, so it must be trusted SQL; raises `CQL::MySqlUnsupportedFeatureError` on MySQL |
 | **`foreign_key(columns : Array(Symbol), references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key (`:id` if that table is not declared) | `FOREIGN KEY (...) REFERENCES t (...) ON DELETE ... ON UPDATE ...`; unnamed unless `name:` (MySQL names it `fk_<t>_<columns>`); PostgreSQL omits `NO ACTION` clauses |
 | `foreign_key(column : Symbol, references:, ...)` | | single-column form |
+
+`columns` is one `Symbol` or an `Array(Symbol)` (`index :email`, `unique [:a, :b]`); a `name:` is a `String` or a `Symbol`. `unique_constraint` and `check_constraint` are the earlier names of `unique` and `check`: they still work and are [deprecated](#deprecated-names).
 
 `on_delete` / `on_update`: `:cascade`, `:restrict`, `:set_null`, `:no_action`. `references_columns` takes a `Symbol` or an `Array(Symbol)`.
 
@@ -149,9 +151,10 @@ schema.table :comments do
   column :rating, Int32, default: 0
   foreign_key [:post_id], references: :posts, on_delete: :cascade
   foreign_key :user_id, references: :users, references_columns: :id, name: "fk_comments_user", on_delete: :set_null
-  unique_constraint [:post_id, :user_id], name: "uq_comment_author"
-  check_constraint "rating >= 0", name: "chk_rating"
+  unique [:post_id, :user_id], name: "uq_comment_author"
+  check "rating >= 0", name: "chk_rating"
   index [:post_id, :rating], name: "idx_comments_post_rating"
+  index :rating
 end
 ```
 
@@ -183,31 +186,46 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | Method | Defaults | Notes |
 | :--- | :--- | :--- |
 | **`add_column(name, type, as: nil, null: true, default: nil, unique: false, size: nil, index: false)`** | `null: true` | The same column definition as `CREATE TABLE`: `default` emits `DEFAULT`, which fills existing rows, and `size` follows [Column options](#column-options). `index: true` then runs `CREATE INDEX idx_<t>_<column>`. On SQLite, a `"CURRENT_TIMESTAMP"` default on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError` (SQLite takes it only on an empty table): add the column without a default and backfill it with `exec`, or rebuild the table. |
-| **`drop_column(name)`** | | Emits `DROP COLUMN` whether or not the schema declares the column; the name must be an identifier |
+| **`remove_column(name)`** | | Emits `DROP COLUMN` whether or not the schema declares the column; the name must be an identifier |
 | **`rename_column(old, new)`** | | Raises `KeyError` for an undeclared column. MySQL's `CHANGE` restates the column's `DEFAULT`, `NOT NULL` and a primary key's `AUTO_INCREMENT`, never `UNIQUE` or `PRIMARY KEY` (its indexes stay) |
 | **`change_column(name, type)`** | | Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite. The declaration keeps the column's `null`, `default`, `unique` and `index`, and a primary key stays the primary key; its `size` starts over and its `as:` alias is dropped. A column the schema does not declare is declared nullable. MySQL's `MODIFY COLUMN` restates what `CHANGE` does |
 | **`rename_table(new_name)`** | | Statements before it in the block use the old name, statements after it the new one |
-| **`create_index(name : Symbol, columns : Array(Symbol), unique: false)`** | | No `IF NOT EXISTS` |
-| **`drop_index(name : Symbol)`** | | |
-| **`foreign_key(columns or column, references:, references_columns: nil, name : Symbol? = nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key, name `fk_<t>_<columns>` | Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
-| **`drop_foreign_key(name : Symbol)`** | | Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
+| **`add_index(columns, unique: false, name: nil)`** | name `idx_<t>_<columns>`, as in a table block | One `Symbol` or an `Array(Symbol)`. No `IF NOT EXISTS`. The index is created in the database, not added to the table's declared `indexes` |
+| **`remove_index(columns)`**, **`remove_index(name: ...)`** | | Drops `idx_<t>_<columns>`, the name `add_index` and `index` derive, or the index named. `remove_index :email` means the index on the column `email`, never an index named `email` |
+| **`add_foreign_key(columns, references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key, name `fk_<t>_<columns>` | `foreign_key(...)` is the same method. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
+| **`remove_foreign_key(name)`** | | Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
+
+`add_column` defaults to `null: true` while `column` in a table block defaults to `null: false`. Write `null:` on every `add_column`: its default becomes `false` in the next major version.
+
+### Deprecated names
+
+The verbs are the same in a table block and in `schema.alter`, in pairs (`add_`/`remove_`). The earlier names still work and warn at compile time; they go in the next major version.
+
+| Earlier name | Use |
+| :--- | :--- |
+| `create_index :idx_users_email, [:email], unique: true` | `add_index :email, unique: true` (add `name:` to keep a name that is not `idx_<t>_<columns>`) |
+| `drop_index :idx_users_email` | `remove_index :email`, or `remove_index name: "idx_users_email"` |
+| `drop_column :bio` | `remove_column :bio` |
+| `drop_foreign_key :fk_users_team_id` | `remove_foreign_key :fk_users_team_id` |
+| `unique_constraint [:a, :b]` | `unique [:a, :b]` |
+| `check_constraint "price > 0"` | `check "price > 0"` |
 
 {% hint style="warning" %}
 MySQL's `CHANGE` and `MODIFY COLUMN` still reset what CQL does not model: `COMMENT`, character set and collation, `ON UPDATE CURRENT_TIMESTAMP` and generated columns. The restated `NOT NULL` fails over existing `NULL` rows in strict mode and turns them into the type's zero value otherwise, so backfill them first; the declared `default` must be valid for the new type.
 {% endhint %}
 
 ```crystal
-# PostgreSQL. On SQLite, change_column, foreign_key and drop_foreign_key raise.
+# PostgreSQL. On SQLite, change_column, foreign_key and remove_foreign_key raise.
 schema.alter :users do
-  add_column :phone, String
+  add_column :phone, String, null: true
   add_column :age, Int32, null: true
   rename_column :name, :full_name
   change_column :age, Int64
-  create_index :idx_users_phone, [:phone], unique: true
-  foreign_key [:team_id], references: :teams, on_delete: :cascade
-  drop_foreign_key :fk_users_team_id
-  drop_index :idx_users_phone
-  drop_column :phone
+  add_index :phone, unique: true
+  add_foreign_key :team_id, references: :teams, on_delete: :cascade
+  remove_foreign_key :fk_users_team_id
+  remove_index :phone
+  remove_column :phone
 end
 
 schema.alter :users do
@@ -225,13 +243,13 @@ end
 | `add_column :age, Int32, null: false, unique: true` | `... ADD COLUMN age INTEGER NOT NULL UNIQUE` | `... age INTEGER NOT NULL UNIQUE` (`INT4` on CockroachDB) | `... age INT NOT NULL UNIQUE` |
 | `add_column :level, Int32, default: 1, null: false, index: true` | `... ADD COLUMN level INTEGER DEFAULT 1 NOT NULL`, then `CREATE INDEX idx_users_level ON users (level)` | `... level INTEGER DEFAULT 1 NOT NULL` (`INT4` on CockroachDB), same index | `... level INT DEFAULT 1 NOT NULL`, same index |
 | `add_column :code, String, size: 12` | `... ADD COLUMN code TEXT` | `... code VARCHAR(12)` | `... code VARCHAR(12)` |
-| `drop_column :bio` | `... DROP COLUMN bio` (SQLite 3.35+) | `... DROP COLUMN bio` | `... DROP COLUMN bio` |
+| `remove_column :bio` | `... DROP COLUMN bio` (SQLite 3.35+) | `... DROP COLUMN bio` | `... DROP COLUMN bio` |
 | `rename_column :nick, :handle` | `... RENAME COLUMN nick TO handle` | same | `... CHANGE nick handle VARCHAR(255) NOT NULL` (`VARCHAR(n)` for a sized column, `DEFAULT` when declared, `AUTO_INCREMENT` on such a key) |
 | `change_column :score, Int64` | raises | `... ALTER COLUMN score TYPE BIGINT` | `... MODIFY COLUMN score BIGINT NOT NULL` (`DEFAULT` when declared, `AUTO_INCREMENT` on such a key) |
-| `create_index :idx_users_phone, [:phone], unique: true` | `CREATE UNIQUE INDEX idx_users_phone ON users (phone)` | same | same |
-| `drop_index :idx_users_phone` | `DROP INDEX IF EXISTS idx_users_phone` | same | `DROP INDEX idx_users_phone ON users` |
-| `foreign_key [:team_id], references: :teams` | raises | `... ADD CONSTRAINT fk_users_team_id FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE NO ACTION ON UPDATE NO ACTION` | same |
-| `drop_foreign_key :fk_users_team_id` | raises | `... DROP CONSTRAINT fk_users_team_id` | `... DROP FOREIGN KEY fk_users_team_id` |
+| `add_index :phone, unique: true` | `CREATE UNIQUE INDEX idx_users_phone ON users (phone)` | same | same |
+| `remove_index :phone` | `DROP INDEX IF EXISTS idx_users_phone` | same | `DROP INDEX idx_users_phone ON users` |
+| `add_foreign_key :team_id, references: :teams` | raises | `... ADD CONSTRAINT fk_users_team_id FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE NO ACTION ON UPDATE NO ACTION` | same |
+| `remove_foreign_key :fk_users_team_id` | raises | `... DROP CONSTRAINT fk_users_team_id` | `... DROP FOREIGN KEY fk_users_team_id` |
 | `rename_table :members` | `ALTER TABLE users RENAME TO members` | same | `RENAME TABLE users TO members` |
 
 </details>

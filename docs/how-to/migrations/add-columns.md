@@ -11,15 +11,15 @@ description: "Add columns to an existing table with schema.alter, with defaults,
 class AddProfileFieldsToUsers < CQL::Migration(5)
   def up
     schema.alter :users do
-      add_column :avatar_url, String   # ALTER TABLE users ADD COLUMN avatar_url TEXT
-      add_column :bio, String
+      add_column :avatar_url, String, null: true   # ALTER TABLE users ADD COLUMN avatar_url TEXT
+      add_column :bio, String, null: true
     end
   end
 
   def down
     schema.alter :users do
-      drop_column :avatar_url
-      drop_column :bio
+      remove_column :avatar_url
+      remove_column :bio
     end
   end
 end
@@ -33,7 +33,7 @@ block.
 | :--- | :--- |
 | `null: false` | adds `NOT NULL` |
 | `default:` | adds `DEFAULT <value>`, which also fills the existing rows; on SQLite `"CURRENT_TIMESTAMP"` on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError`, so backfill it with `exec` instead |
-| `unique: true` | adds `UNIQUE`; SQLite rejects it ("Cannot add a UNIQUE column"), so use `create_index ..., unique: true` |
+| `unique: true` | adds `UNIQUE`; SQLite rejects it ("Cannot add a UNIQUE column"), so use `add_index ..., unique: true` |
 | `index: true` | runs `CREATE INDEX idx_<table>_<column>` after the column (`UNIQUE` with `unique: true`) |
 | `size:` | `VARCHAR(size)` for a `String` column on PostgreSQL, CockroachDB and MySQL; SQLite's `TEXT` has no length |
 | `as:` | none: it names the column in selects |
@@ -52,7 +52,7 @@ class AddActiveToUsers < CQL::Migration(6)
 
   def down
     schema.alter :users do
-      drop_column :active
+      remove_column :active
     end
   end
 end
@@ -102,22 +102,22 @@ transaction. If `email` is unique, addresses that differ only in case collide; f
 ```crystal
 schema.alter :users do
   # ADD COLUMN deleted_at TIMESTAMP, for SoftDeletable, then CREATE INDEX idx_users_deleted_at ON users (deleted_at)
-  add_column :deleted_at, Time, index: true
+  add_column :deleted_at, Time, null: true, index: true
 end
 
 schema.alter :posts do
-  add_column :slug, String
-  create_index :idx_posts_slug, [:slug], unique: true  # CREATE UNIQUE INDEX idx_posts_slug ON posts (slug)
+  add_column :slug, String, null: true
+  add_index :slug, unique: true  # CREATE UNIQUE INDEX idx_posts_slug ON posts (slug)
 end
-# down: drop_index :idx_posts_slug, then drop_column :slug
+# down: remove_index :slug, then remove_column :slug
 ```
 
 ## Add Timestamps to an Existing Table
 
 ```crystal
 schema.alter :posts do
-  add_column :created_at, Time
-  add_column :updated_at, Time
+  add_column :created_at, Time, null: true
+  add_column :updated_at, Time, null: true
 end
 now = Time.utc
 schema.update.table(:posts).set(created_at: now, updated_at: now).commit
@@ -129,14 +129,14 @@ schema.update.table(:posts).set(created_at: now, updated_at: now).commit
 {% tab title="PostgreSQL and MySQL" %}
 ```crystal
 schema.alter :posts do
-  add_column :category_id, Int64
-  create_index :idx_posts_category_id, [:category_id]
+  add_column :category_id, Int64, null: true
+  add_index :category_id
   foreign_key [:category_id], references: :categories, references_columns: [:id], on_delete: :set_null
 end
 # ALTER TABLE posts ADD COLUMN category_id BIGINT
 # CREATE INDEX idx_posts_category_id ON posts (category_id)
 # ALTER TABLE posts ADD CONSTRAINT fk_posts_category_id FOREIGN KEY (category_id) REFERENCES categories (id) ON DELETE SET NULL ON UPDATE NO ACTION
-# down: drop_foreign_key :fk_posts_category_id, drop_index, drop_column
+# down: remove_foreign_key :fk_posts_category_id, remove_index :category_id, remove_column :category_id
 ```
 {% endtab %}
 
@@ -179,9 +179,9 @@ The default String and Time mappings are unchanged. Opt in to PostgreSQL TEXT an
 
 ```crystal
 schema.alter :events do
-  add_column :payload, String, sql_type: :text
+  add_column :payload, String, null: true, sql_type: :text
   change_column :observed_at, Time, sql_type: :timestamptz
-  add_column :correlation_id, UUID
+  add_column :correlation_id, UUID, null: true
 end
 ```
 

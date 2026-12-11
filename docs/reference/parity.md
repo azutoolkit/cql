@@ -257,7 +257,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | Schema dump / schema.rb equivalent | Partial | `spec/core/schema_dump_spec.cr`, `spec/core/migrator_schema_file_spec.cr` | dump writes tables, columns, foreign keys, indexes, unique and check constraints; a composite primary key is written as a unique constraint, and partial, expression and descending indexes, views, enums and extensions are left as comments or not read | Schema S1-S13 |
 | Indexes — creation in migrations | Done | `spec/core/table_spec.cr`, `spec/core/alter_table_spec.cr` | — | — |
 | Foreign keys — DDL support | Done | `spec/core/table_spec.cr`, `spec/core/alter_table_spec.cr` | — | — |
-| Check constraints | Partial | `spec/core/table_spec.cr` | check_constraint in CREATE TABLE only; no add/remove check constraint in Schema#alter | Schema S1-S13 |
+| Check constraints | Partial | `spec/core/table_spec.cr` | check in CREATE TABLE only; schema.alter cannot add or remove a check constraint | Schema S1-S13 |
 | Column defaults in CREATE TABLE | Done | `spec/core/column_types_spec.cr`, `spec/integration/dialects/dialect_spec.cr`, `spec/core/alter_table_spec.cr` | — | — |
 | Seeds | Missing | — | no seed loader or seed task in src/ | Schema S1-S13 |
 | Migration versioning / schema_migrations table tracking | Done | `spec/core/migration_spec.cr`, `spec/core/migration_duplicate_version_spec.cr`, `spec/core/migration_namespace_spec.cr` | — | — |
@@ -279,7 +279,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | Migration output and helpers: say, say_with_time, announce, suppress_messages | Partial | `spec/core/migration_spec.cr` | only print_applied/pending/rolled_back tables and Log lines; no say, say_with_time or suppress_messages | Schema S1-S13 |
 | Pending-migration check and maintain_test_schema | Partial | `spec/core/migration_spec.cr`, `spec/core/migration_namespace_spec.cr` | pending_migrations and Migrator.ready? exist; nothing raises on pending migrations, no maintain_test_schema | Schema S1-S13 |
 | ar_internal_metadata environment protection | Missing | — | no stored environment and no protected-environment check before destructive operations | Schema S1-S13 |
-| Unique constraints and exclusion constraints | Partial | `spec/core/table_spec.cr` | unique_constraint in CREATE TABLE only; no exclusion constraints, no add/remove in Schema#alter | Schema S1-S13 |
+| Unique constraints and exclusion constraints | Partial | `spec/core/table_spec.cr` | unique in CREATE TABLE only; no exclusion constraints, no add/remove in Schema#alter | Schema S1-S13 |
 | Composite primary keys and primary key options in table creation | Partial | `spec/core/table_spec.cr`, `spec/patterns/active_record/custom_primary_key_spec.cr` | primary takes name, type, auto_increment, sql_type; no composite primary key, no id: false | Schema S1-S13 |
 | Views (create_view/drop_view) and materialized views | Missing | — | no view or materialized view DDL | Schema S1-S13 |
 | PostgreSQL enum types, extensions, and custom column types (create_enum, enable_extension, hstore, citext, jsonb, inet, ltree, money) | Partial | `spec/core/table_spec.cr`, `spec/core/native_sql_types_spec.cr` | jsonb/interval/uuid columns only; no create_enum, enable_extension, citext/hstore/inet/ltree/money (SQLType has only Text, Timestamptz) | Schema S1-S13 |

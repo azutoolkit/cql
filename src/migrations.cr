@@ -77,7 +77,7 @@ module CQL
   #
   #   def down
   #     schema.alter :users do
-  #       drop_column :phone
+  #       remove_column :phone
   #     end
   #   end
   # end

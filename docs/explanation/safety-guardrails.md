@@ -62,13 +62,13 @@ CQL::Identifier.validate!("a b", "alias")
 
 - aliases: aggregates (`count(:id, as: :n)`), subqueries (`from(subquery, as: :recent)`) and window functions;
 - CTE names;
-- DDL names: index, foreign key, unique and check constraint names, rename targets, the column `drop_column` drops, and the table and column names a foreign key references, in `CREATE`/`DROP INDEX`, `ADD`/`DROP FOREIGN KEY`, `RENAME TABLE`/`COLUMN`, `DROP COLUMN` and the constraints of `CREATE TABLE`. `DROP INDEX` also accepts a schema qualifier.
+- DDL names: index, foreign key, unique and check constraint names, rename targets, the column `remove_column` drops, and the table and column names a foreign key references, in `CREATE`/`DROP INDEX`, `ADD`/`DROP FOREIGN KEY`, `RENAME TABLE`/`COLUMN`, `DROP COLUMN` and the constraints of `CREATE TABLE`. `DROP INDEX` also accepts a schema qualifier.
 
 A name with a hyphen, dot, space or non-ASCII character fails early with a message instead of producing broken SQL; create such an object with a plain name and rename it in the database by hand.
 
 ### Quoted, When You Opt In
 
-With `quote_identifiers: true`, table, column and alias names in queries, DML and DDL (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, indexes and constraints) are wrapped by the dialect's `quote_identifier`, which doubles any embedded quote character. A table or column named after a reserved word, or a column whose name holds a space, can then be created, altered and dropped through CQL. Index and constraint names must still be plain identifiers; they are checked first and then quoted, so an index or foreign key on a column like `"line item"` needs an explicit `name:`. The condition of a `check_constraint` is SQL you write and goes into the statement as it is, so never build it from input:
+With `quote_identifiers: true`, table, column and alias names in queries, DML and DDL (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, indexes and constraints) are wrapped by the dialect's `quote_identifier`, which doubles any embedded quote character. A table or column named after a reserved word, or a column whose name holds a space, can then be created, altered and dropped through CQL. Index and constraint names must still be plain identifiers; they are checked first and then quoted, so an index or foreign key on a column like `"line item"` needs an explicit `name:`. The condition of a `check` is SQL you write and goes into the statement as it is, so never build it from input:
 
 ```crystal
 AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::MySql, uri: ENV["DATABASE_URL"], quote_identifiers: true) do

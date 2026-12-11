@@ -281,7 +281,7 @@ describe "CQL::AlterTable" do
       with_widgets do |schema|
         alter_sql(schema.widgets, CQL::Adapter::SQLite) do
           add_column :sku, String, null: true
-          create_index :idx_sku, [:sku]
+          add_index :sku, name: "idx_sku"
           rename_table :gadgets
           add_column :weight, Int32, null: true
         end.should eq("ALTER TABLE widgets ADD COLUMN sku TEXT;\nCREATE INDEX idx_sku ON widgets (sku);\n" \
@@ -299,11 +299,11 @@ describe "CQL::AlterTable" do
   describe "statement order" do
     it "renders index, foreign key and column statements on each side of a rename under that side's name" do
       alter_sql(mysql_widgets, CQL::Adapter::MySql) do
-        drop_index :idx_widgets_name
-        drop_foreign_key :fk_widgets_owner
+        remove_index name: "idx_widgets_name"
+        remove_foreign_key :fk_widgets_owner
         rename_table :gadgets
-        drop_index :idx_gadgets_name
-        drop_column :name
+        remove_index name: "idx_gadgets_name"
+        remove_column :name
       end.should eq("DROP INDEX idx_widgets_name ON widgets;\nALTER TABLE widgets DROP FOREIGN KEY fk_widgets_owner;\n" \
                     "RENAME TABLE widgets TO gadgets;\nDROP INDEX idx_gadgets_name ON gadgets;\nALTER TABLE gadgets DROP COLUMN name;\n")
     end
@@ -412,7 +412,7 @@ describe "CQL::AlterTable" do
         schema.exec("ALTER TABLE widgets ADD COLUMN legacy TEXT")
 
         schema.alter :widgets do
-          drop_column :legacy
+          remove_column :legacy
         end
 
         query_all_strings(schema, "SELECT name FROM pragma_table_info('widgets')").should eq(["id", "name"])
@@ -421,7 +421,7 @@ describe "CQL::AlterTable" do
 
     it "rejects a column name that is not an identifier" do
       expect_raises(ArgumentError, /Invalid column name/) do
-        alter_sql(postgres_widgets, CQL::Adapter::Postgres) { drop_column :"name; DROP TABLE widgets" }
+        alter_sql(postgres_widgets, CQL::Adapter::Postgres) { remove_column :"name; DROP TABLE widgets" }
       end
     end
   end
@@ -446,5 +446,156 @@ describe "CQL::AlterTable" do
       alter_sql(widgets, CQL::Adapter::Postgres) { foreign_key [:name], references: :labels }
         .should contain("REFERENCES labels (label_no)")
     end
+  end
+end
+
+private ALTER_ADAPTERS = {CQL::Adapter::SQLite, CQL::Adapter::Postgres, CQL::Adapter::MySql}
+
+private def deprecated_methods(type : T.class) : Array(String) forall T
+  {{ T.methods.select(&.annotation(Deprecated)).map(&.name.stringify).uniq.sort }}
+end
+
+describe "CQL::AlterTable vocabulary" do
+  describe "#add_index" do
+    it "derives the name a table block's index derives" do
+      declared = postgres_widgets.index(:name).index_name
+      declared.should eq("idx_widgets_name")
+      alter_sql(postgres_widgets, CQL::Adapter::Postgres) { add_index :name }
+        .should eq("CREATE INDEX #{declared} ON widgets (name);\n")
+    end
+
+    it "takes one column or several, unique and a name" do
+      alter_sql(postgres_widgets, CQL::Adapter::Postgres) do
+        add_index [:id, :name], unique: true
+        add_index :name, name: :by_name
+        add_index [:name], name: "by_name_again"
+      end.should eq("CREATE UNIQUE INDEX idx_widgets_id_name ON widgets (id, name);\n" \
+                    "CREATE INDEX by_name ON widgets (name);\nCREATE INDEX by_name_again ON widgets (name);\n")
+    end
+
+    it "does not record the index in the table's declaration" do
+      table = postgres_widgets
+      alter_sql(table, CQL::Adapter::Postgres) { add_index :name }
+      table.indexes.should be_empty
+    end
+  end
+
+  describe "#remove_index" do
+    it "drops the derived name of its columns on each dialect" do
+      alter_sql(postgres_widgets, CQL::Adapter::Postgres) { remove_index :name }
+        .should eq("DROP INDEX IF EXISTS idx_widgets_name;\n")
+      alter_sql(postgres_widgets, CQL::Adapter::SQLite) { remove_index [:id, :name] }
+        .should eq("DROP INDEX IF EXISTS idx_widgets_id_name;\n")
+      alter_sql(mysql_widgets, CQL::Adapter::MySql) { remove_index :name }
+        .should eq("DROP INDEX idx_widgets_name ON widgets;\n")
+    end
+
+    it "drops an index by name" do
+      alter_sql(postgres_widgets, CQL::Adapter::Postgres) { remove_index name: "by_name" }
+        .should eq("DROP INDEX IF EXISTS by_name;\n")
+      alter_sql(mysql_widgets, CQL::Adapter::MySql) { remove_index name: :by_name }
+        .should eq("DROP INDEX by_name ON widgets;\n")
+    end
+
+    it "removes on SQLite the index add_index created" do
+      with_widgets do |schema|
+        schema.alter(:widgets) { add_index :name, unique: true }
+        schema.database.index?(:widgets, [:name], unique: true).should be_true
+        schema.alter(:widgets) { remove_index :name }
+        schema.database.indexes(:widgets).should be_empty
+      end
+    end
+  end
+
+  describe "#remove_column" do
+    it "drops the column and its declaration" do
+      with_widgets do |schema|
+        schema.alter(:widgets) { add_column :sku, String, null: true }
+        schema.alter(:widgets) { remove_column :sku }
+        schema.widgets.columns.has_key?(:sku).should be_false
+        schema.database.column?(:widgets, :sku).should be_false
+      end
+    end
+  end
+
+  describe "#add_foreign_key and #remove_foreign_key" do
+    it "takes one column or a list and is what foreign_key runs" do
+      expected = "ALTER TABLE widgets ADD CONSTRAINT fk_widgets_id FOREIGN KEY (id) REFERENCES owners (id) ON DELETE CASCADE ON UPDATE NO ACTION;\n"
+      alter_sql(mysql_widgets, CQL::Adapter::MySql) { add_foreign_key :id, references: :owners, on_delete: :cascade }.should eq(expected)
+      alter_sql(mysql_widgets, CQL::Adapter::MySql) { add_foreign_key [:id], references: :owners, on_delete: :cascade }.should eq(expected)
+      alter_sql(mysql_widgets, CQL::Adapter::MySql) { foreign_key :id, references: :owners, on_delete: :cascade }.should eq(expected)
+    end
+
+    it "keeps foreign_key's column: and columns: keywords and takes a String name" do
+      expected = "ALTER TABLE widgets ADD CONSTRAINT fk_owner FOREIGN KEY (id) REFERENCES owners (id) ON DELETE NO ACTION ON UPDATE NO ACTION;\n"
+      alter_sql(mysql_widgets, CQL::Adapter::MySql) { foreign_key column: :id, references: :owners, name: "fk_owner" }.should eq(expected)
+      alter_sql(mysql_widgets, CQL::Adapter::MySql) { foreign_key columns: [:id], references: :owners, name: :fk_owner }.should eq(expected)
+    end
+
+    it "drops nothing when remove_index is given the name of an index instead of its column" do
+      alter_sql(postgres_widgets, CQL::Adapter::Postgres) { remove_index :by_name }
+        .should eq("DROP INDEX IF EXISTS idx_widgets_by_name;\n")
+    end
+
+    it "removes a foreign key by name" do
+      alter_sql(postgres_widgets, CQL::Adapter::Postgres) { remove_foreign_key :fk_widgets_id }
+        .should eq("ALTER TABLE widgets DROP CONSTRAINT fk_widgets_id;\n")
+      alter_sql(mysql_widgets, CQL::Adapter::MySql) { remove_foreign_key "fk_widgets_id" }
+        .should eq("ALTER TABLE widgets DROP FOREIGN KEY fk_widgets_id;\n")
+    end
+  end
+
+  describe "deprecated names" do
+    it "generate what the names that replace them generate" do
+      ALTER_ADAPTERS.each do |adapter|
+        table = adapter.my_sql? ? mysql_widgets : postgres_widgets
+        old = alter_sql(table, adapter) do
+          create_index :by_name, [:name], unique: true
+          drop_index :by_name
+          drop_column :name
+        end
+        table = adapter.my_sql? ? mysql_widgets : postgres_widgets
+        new = alter_sql(table, adapter) do
+          add_index :name, unique: true, name: :by_name
+          remove_index name: :by_name
+          remove_column :name
+        end
+        old.should eq(new)
+      end
+
+      alter_sql(postgres_widgets, CQL::Adapter::Postgres) { drop_foreign_key :fk_widgets_id }
+        .should eq(alter_sql(postgres_widgets, CQL::Adapter::Postgres) { remove_foreign_key :fk_widgets_id })
+    end
+
+    it "are the annotated ones, and only they" do
+      deprecated_methods(CQL::AlterTable).should eq(%w[create_index drop_column drop_foreign_key drop_index])
+      deprecated_methods(CQL::Table).should eq(%w[check_constraint unique_constraint])
+    end
+  end
+end
+
+describe "CQL::Table vocabulary" do
+  it "declares indexes, unique and check constraints by one column or a list" do
+    table = postgres_widgets
+    table.index :name, unique: true
+    table.index [:id, :name], name: :by_both
+    table.unique :name
+    table.unique [:id, :name], name: :uk_both
+    table.check "id > 0", name: :positive_id
+
+    table.indexes.map(&.index_name).should eq(["idx_widgets_name", "by_both"])
+    table.create_sql.should contain("UNIQUE (name)")
+    table.create_sql.should contain("CONSTRAINT uk_both UNIQUE (id, name)")
+    table.create_sql.should contain("CONSTRAINT positive_id CHECK (id > 0)")
+  end
+
+  it "keeps the earlier constraint names working" do
+    old = postgres_widgets
+    old.unique_constraint [:id, :name], name: "uk_both"
+    old.check_constraint "id > 0", name: "positive_id"
+    new = postgres_widgets
+    new.unique [:id, :name], name: "uk_both"
+    new.check "id > 0", name: "positive_id"
+    old.create_sql.should eq(new.create_sql)
   end
 end

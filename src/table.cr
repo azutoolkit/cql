@@ -155,7 +155,7 @@ module CQL
       columns local_columns : Array(Symbol),
       references references_table : Symbol,
       references_columns : (Array(Symbol) | Symbol)? = nil,
-      name : String? = nil,
+      name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
     )
@@ -169,7 +169,7 @@ module CQL
         columns: local_columns,
         references_table: references_table,
         references_columns: ref_columns,
-        name: name,
+        name: name.try(&.to_s),
         on_delete: on_delete,
         on_update: on_update
       )
@@ -182,7 +182,7 @@ module CQL
       column local_column : Symbol,
       references references_table : Symbol,
       references_columns : (Array(Symbol) | Symbol)? = nil,
-      name : String? = nil,
+      name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
     )
@@ -667,9 +667,10 @@ module CQL
 
     # Declares an index that `create!` and `Schema#build` create after the table.
     # Declaring an index with the same name again replaces the earlier one.
-    # - **@param** columns [Array(Symbol)] the columns to be indexed
+    # `index` is the same method under the name used in a table block.
+    # - **@param** columns [Symbol | Array(Symbol)] the column or columns to be indexed
     # - **@param** unique [Bool] whether the index should be unique (default: false)
-    # - **@param** name [String, nil] the index name (default: `idx_<table>_<columns>`)
+    # - **@param** name [String, Symbol, nil] the index name (default: `idx_<table>_<columns>`)
     # - **@return** [Index] the new index
     #
     # **Example** Adding a new index
@@ -678,24 +679,25 @@ module CQL
     # schema.table :accounts do
     #   column :email, String
     #   column :username, String
-    #   add_index([:email], unique: true)
-    #   add_index([:email, :username], unique: true, name: "idx_accounts_login")
+    #   index :email, unique: true
+    #   index [:email, :username], unique: true, name: "idx_accounts_login"
     # end
     # ```
-    def add_index(columns : Array(Symbol), unique : Bool = false, name : String? = nil) : Index
-      index = Index.new(self, columns, unique, name)
+    def add_index(columns : Symbol | Array(Symbol), unique : Bool = false, name : (String | Symbol)? = nil) : Index
+      index = Index.new(self, [columns].flatten, unique, name.try(&.to_s))
       @indexes.reject! { |existing| existing.index_name == index.index_name }
       @indexes << index
       index
     end
 
-    def index(columns : Array(Symbol), unique : Bool = false, name : String? = nil) : Index
+    # :ditto:
+    def index(columns : Symbol | Array(Symbol), unique : Bool = false, name : (String | Symbol)? = nil) : Index
       add_index(columns, unique, name)
     end
 
     # Adds a UNIQUE constraint to the table.
-    # - **@param** columns [Array(Symbol)] The column(s) to include in the constraint.
-    # - **@param** name [String, nil] Optional name for the constraint.
+    # - **@param** columns [Symbol | Array(Symbol)] The column(s) to include in the constraint.
+    # - **@param** name [String, Symbol, nil] Optional name for the constraint.
     # - **@return** [UniqueConstraint] The created unique constraint object.
     #
     # **Example**
@@ -704,19 +706,24 @@ module CQL
     #   column :first_name, String
     #   column :last_name, String
     #   column :email, String
-    #   unique_constraint [:email]
-    #   unique_constraint [:first_name, :last_name], name: "uk_person_name"
+    #   unique :email
+    #   unique [:first_name, :last_name], name: "uk_person_name"
     # end
     # ```
-    def unique_constraint(columns : Array(Symbol), name : String? = nil)
-      constraint = UniqueConstraint.new(columns, name)
+    def unique(columns : Symbol | Array(Symbol), name : (String | Symbol)? = nil) : UniqueConstraint
+      constraint = UniqueConstraint.new([columns].flatten, name.try(&.to_s))
       @unique_constraints << constraint
       constraint
     end
 
+    @[Deprecated("Use `unique` instead")]
+    def unique_constraint(columns : Array(Symbol), name : String? = nil) : UniqueConstraint
+      unique(columns, name)
+    end
+
     # Adds a CHECK constraint to the table.
     # - **@param** condition [String] The SQL condition for the check constraint.
-    # - **@param** name [String, nil] Optional name for the constraint.
+    # - **@param** name [String, Symbol, nil] Optional name for the constraint.
     # - **@return** [CheckConstraint] The created check constraint object.
     #
     # **Example**
@@ -724,14 +731,19 @@ module CQL
     # schema.table :products do
     #   column :price, Float64
     #   column :email, String
-    #   check_constraint "price > 0"
-    #   check_constraint "email LIKE '%@%'", name: "chk_email_format"
+    #   check "price > 0"
+    #   check "email LIKE '%@%'", name: "chk_email_format"
     # end
     # ```
-    def check_constraint(condition : String, name : String? = nil)
-      constraint = CheckConstraint.new(condition, name)
+    def check(condition : String, name : (String | Symbol)? = nil) : CheckConstraint
+      constraint = CheckConstraint.new(condition, name.try(&.to_s))
       @check_constraints << constraint
       constraint
+    end
+
+    @[Deprecated("Use `check` instead")]
+    def check_constraint(condition : String, name : String? = nil) : CheckConstraint
+      check(condition, name)
     end
 
     # Generates the SQL to create the table.

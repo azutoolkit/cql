@@ -102,7 +102,7 @@ Preload the association, `Post.preload(:user).all`, instead of reading it inside
 
 ### Should I add indexes?
 
-Index foreign key columns, and the columns your `WHERE` and `ORDER BY` clauses use most. Declare them in the schema (`index: true` on a column, or `index [...]`) or add them in a migration with `create_index`. See [Create Indexes](../how-to/migrations/indexes.md).
+Index foreign key columns, and the columns your `WHERE` and `ORDER BY` clauses use most. Declare them in the schema (`index: true` on a column, or `index [...]`) or add them in a migration with `add_index`. See [Create Indexes](../how-to/migrations/indexes.md).
 
 ## Troubleshooting
 

@@ -99,7 +99,7 @@ class CreateUsers < CQL::Migration(1)
       column :active, Bool, default: false
       timestamps # created_at and updated_at
 
-      unique_constraint [:email]
+      unique [:email]
     end
 
     schema.users.create!
@@ -237,7 +237,7 @@ class CreatePosts < CQL::Migration(2)
     schema.posts.create!
 
     schema.alter :posts do
-      create_index :idx_posts_user_id, [:user_id]
+      add_index :user_id
     end
   end
 

@@ -53,34 +53,35 @@ CREATE INDEX IF NOT EXISTS idx_accounts_by_status ON accounts (status)
 class AddUserIndexes < CQL::Migration(5)
   def up
     schema.alter :users do
-      create_index :idx_users_email, [:email], unique: true            # CREATE UNIQUE INDEX idx_users_email ON users (email)
-      create_index :idx_users_status_created, [:status, :created_at]   # composite: filter on status, sort by created_at
-      create_index :idx_users_deleted_at, [:deleted_at]                # SoftDeletable filters on deleted_at
+      add_index :email, unique: true            # CREATE UNIQUE INDEX idx_users_email ON users (email)
+      add_index [:status, :created_at], name: "idx_users_status_created"   # composite: filter on status, sort by created_at
+      add_index :deleted_at                # SoftDeletable filters on deleted_at
     end
 
     schema.alter :posts do
-      create_index :idx_posts_user_id, [:user_id]                      # foreign keys: joins and preload
-      create_index :idx_posts_user_published, [:user_id, :published]
+      add_index :user_id                      # foreign keys: joins and preload
+      add_index [:user_id, :published], name: "idx_posts_user_published"
     end
   end
 
   def down
     schema.alter :users do
-      drop_index :idx_users_email          # DROP INDEX IF EXISTS idx_users_email (MySQL: DROP INDEX idx_users_email ON users)
-      drop_index :idx_users_status_created
-      drop_index :idx_users_deleted_at
+      remove_index :email          # DROP INDEX IF EXISTS idx_users_email (MySQL: DROP INDEX idx_users_email ON users)
+      remove_index name: "idx_users_status_created"
+      remove_index :deleted_at
     end
 
     schema.alter :posts do
-      drop_index :idx_posts_user_id
-      drop_index :idx_posts_user_published
+      remove_index :user_id
+      remove_index name: "idx_posts_user_published"
     end
   end
 end
 ```
 {% endcode %}
 
-`create_index` takes an explicit name and emits no `IF NOT EXISTS`, so running it again fails
+`add_index` names the index `idx_<table>_<columns>` unless you pass `name:`, and `remove_index` with the same columns
+drops that name. It emits no `IF NOT EXISTS`, so running it again fails
 (`index idx_users_email already exists` on SQLite). A unique index also rejects duplicate rows:
 `UNIQUE constraint failed: users.email`. The table must be declared on the schema, or `schema.alter` raises
 `CQL::Schema::Error`.

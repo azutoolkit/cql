@@ -275,10 +275,10 @@ describe CQL::SchemaDump do
         "CREATE INDEX by_name ON items (name)") do |dumper|
         table = dumped_table(dumper.generate_schema_content(:ItemsDB, :items_db), "items")
 
-        table.should contain(%(    unique_constraint [:a, :name], name: "uk_a_name"\n))
-        table.should contain("    unique_constraint [:price, :b]\n")
-        table.should contain(%(    check_constraint "price > 0"\n))
-        table.should contain("    check_constraint \"name <> ')'\", name: \"chk_name\"\n")
+        table.should contain(%(    unique [:a, :name], name: "uk_a_name"\n))
+        table.should contain("    unique [:price, :b]\n")
+        table.should contain(%(    check "price > 0"\n))
+        table.should contain("    check \"name <> ')'\", name: \"chk_name\"\n")
         table.should contain("    index [:slug], unique: true\n")
         table.should contain("    index [:a, :b]\n")
         table.should contain(%(    index [:name], name: "by_name"\n))
@@ -290,7 +290,7 @@ describe CQL::SchemaDump do
         table = dumped_table(dumper.generate_schema_content(:PairsDB, :pairs_db), "pairs")
 
         table.should contain("    integer :x\n    integer :y\n")
-        table.should contain("    unique_constraint [:y, :x]\n    # the primary key (y, x) is written as a unique constraint")
+        table.should contain("    unique [:y, :x]\n    # the primary key (y, x) is written as a unique constraint")
         table.should_not contain("    primary ")
       end
     end
@@ -352,8 +352,8 @@ describe CQL::SchemaDump do
                        "CONSTRAINT uk_trail UNIQUE (A, B))") do |dumper|
         table = dumped_table(dumper.generate_schema_content(:TrailDB, :trail_db), "trail")
 
-        table.should contain(%(    check_constraint "b > 0"\n))
-        table.should contain(%(    unique_constraint [:a, :b], name: "uk_trail"\n))
+        table.should contain(%(    check "b > 0"\n))
+        table.should contain(%(    unique [:a, :b], name: "uk_trail"\n))
       end
     end
 
@@ -361,7 +361,7 @@ describe CQL::SchemaDump do
       with_sqlite_dump(%q(CREATE TABLE lit (id INTEGER PRIMARY KEY, a TEXT CHECK (a <> '#{exit 1}" \')))) do |dumper|
         table = dumped_table(dumper.generate_schema_content(:LitDB, :lit_db), "lit")
 
-        table.should contain(%q(    check_constraint "a <> '\#{exit 1}\" \\'") + "\n")
+        table.should contain(%q(    check "a <> '\#{exit 1}\" \\'") + "\n")
       end
     end
 
@@ -387,8 +387,8 @@ describe CQL::SchemaDump do
           text :slug
           integer :price
           integer :a
-          unique_constraint [:a, :slug], name: "uk_things"
-          check_constraint "price > 0", name: "price_positive"
+          unique [:a, :slug], name: "uk_things"
+          check "price > 0", name: "price_positive"
           index [:a, :price]
           index [:slug], unique: true, name: "things_slug"
         end
@@ -405,8 +405,8 @@ describe CQL::SchemaDump do
               text :slug
               integer :price
               integer :a
-              unique_constraint [:a, :slug], name: "uk_things"
-              check_constraint "price > 0", name: "price_positive"
+              unique [:a, :slug], name: "uk_things"
+              check "price > 0", name: "price_positive"
               index [:a, :price]
               index [:slug], unique: true, name: "things_slug"
             end
@@ -468,8 +468,8 @@ describe CQL::SchemaDump do
         table = dumped_table(content, "dump_ix_items")
 
         table.should contain("    text :email, sql_type: :text, unique: true\n")
-        table.should contain(%(    unique_constraint [:a, :name], name: "dump_ix_uk"\n))
-        table.should contain(%(    check_constraint "(price > 0)", name: "dump_ix_price"\n))
+        table.should contain(%(    unique [:a, :name], name: "dump_ix_uk"\n))
+        table.should contain(%(    check "(price > 0)", name: "dump_ix_price"\n))
         table.should contain("    index [:slug], unique: true\n")
         table.should contain(%(    index [:b, :a], name: "by_a_b"\n))
         table.should contain(%(    index [:slug_id], unique: true, name: "referenced"\n))
@@ -485,7 +485,7 @@ describe CQL::SchemaDump do
         table.should contain(%(    # index "ix_incl" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))
         pairs = dumped_table(content, "dump_ix_pairs")
         pairs.should contain("    integer :x\n    integer :y\n")
-        pairs.should contain("    unique_constraint [:y, :x]\n")
+        pairs.should contain("    unique [:y, :x]\n")
         pairs.should contain(%(    # index "dump_ix_pairs_r_excl" is not dumped: it backs an exclusion constraint\n))
       ensure
         dumper.try(&.close)

@@ -628,7 +628,7 @@ module CQL
     # **Example**
     # ```
     # schema.alter :users do
-    #   drop_column :age
+    #   remove_column :age
     # end
     # ```
     #

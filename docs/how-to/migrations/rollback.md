@@ -54,7 +54,7 @@ crystal src/migrate.cr version   # 4
 ```
 
 A `down` that runs in a new process needs the tables it touches, and the columns `rename_column` renames, declared on
-the schema; `drop_column` emits its `DROP COLUMN` either way. See
+the schema; `remove_column` emits its `DROP COLUMN` either way. See
 [Create a Migration](create-migration.md#write-a-migration).
 
 ## Handle Irreversible Migrations

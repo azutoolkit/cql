@@ -18,7 +18,7 @@ The workflow defines these migrations:
 | Migration | Change |
 | --- | --- |
 | `CreateUsersTable < CQL::Migration(1)` | `users`: `id`, `name`, `email`, timestamps |
-| `AddEmailIndex < CQL::Migration(2)` | `create_index :email_idx, [:email], unique: true` in `schema.alter :users` |
+| `AddEmailIndex < CQL::Migration(2)` | `add_index :email, unique: true, name: "email_idx"` in `schema.alter :users` |
 | `CreatePostsTable < CQL::Migration(3)` | `posts`: `id`, `title`, `content`, `user_id` with a foreign key, timestamps |
 | `AddPublishedToPosts < CQL::Migration(4)` | `add_column :published, Bool, default: false` in `schema.alter :posts` |
 

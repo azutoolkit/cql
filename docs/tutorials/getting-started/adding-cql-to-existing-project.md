@@ -167,8 +167,8 @@ class CreateOrders < CQL::Migration(1)
     schema.orders.create!
 
     schema.alter :orders do
-      create_index :idx_orders_user_id, [:user_id]
-      create_index :idx_orders_status, [:status]
+      add_index :user_id
+      add_index :status
     end
   end
 

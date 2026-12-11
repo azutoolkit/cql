@@ -61,7 +61,7 @@ end
 
 - SQLite, MySQL, PostgreSQL and CockroachDB (through the PostgreSQL path) are read. Unknown types become `text`.
 - A one-column primary key gets `primary`. The table DSL has no composite primary key yet: its columns are
-  written as ordinary columns with `unique_constraint [...]` in key order and a comment saying so. SQLite reports every `INTEGER PRIMARY KEY` as
+  written as ordinary columns with `unique [...]` in key order and a comment saying so. SQLite reports every `INTEGER PRIMARY KEY` as
   `Int32`, including keys declared `Int64`; edit those lines for `Model(Int64)` models.
 - `created_at` plus `updated_at` become `timestamps`. Defaults are copied as the database reports them, as strings.
 - Foreign keys are written without their `no_action` rules; a composite key is one `foreign_key` line. On SQLite a
@@ -77,12 +77,12 @@ end
   `select`, `user` on PostgreSQL) pass the check and fail when the schema is built, for the same reason: rename those
   too.
 - A one-column `UNIQUE` constraint becomes `unique: true` on its column, one over several columns a
-  `unique_constraint [...]` line, a `CHECK` a `check_constraint "..."` line, and every other index an
+  `unique [...]` line, a `CHECK` a `check "..."` line, and every other index an
   `index [...]` line (`unique: true` for a unique index). A name is kept (`name: "..."`) when CQL's DDL can write
   it: a plain ASCII identifier of at most 63 characters; an index named `idx_<table>_<columns>` needs none, as
   that is the name the DSL gives it. PostgreSQL reports a check as it stores it (`(price > 0)`). MySQL has one
   object for a unique index and a `UNIQUE` constraint: on one column it is written `unique: true`, on several
-  `unique_constraint`. The migrations table is dumped like any other.
+  `unique`. The migrations table is dumped like any other.
 - What the table DSL cannot write is not dropped in silence; each leaves a `#` comment in the table's block and a
   warning in the log: a partial, expression, descending, NULLS FIRST, prefix, `INCLUDE` or non-B-tree index
   (and any PostgreSQL exclusion constraint), one with an operator class or collation of its own, an index on a SQLite

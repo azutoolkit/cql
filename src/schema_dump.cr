@@ -253,15 +253,15 @@ module CQL
       declared = table.columns.map(&.name).to_set
       String.build do |str|
         if composite_key
-          str << "    unique_constraint [#{symbols(composite_key)}]\n"
+          str << "    unique [#{symbols(composite_key)}]\n"
           notes << "the primary key (#{composite_key.join(", ")}) is written as a unique constraint: the table DSL has one-column primary keys"
         end
         table.unique_constraints.each do |unique|
           next if undeclared_column?(unique.columns, declared, "unique constraint on", notes)
-          str << "    unique_constraint [#{symbols(unique.columns)}]#{name_option(unique.name, "unique constraint", notes)}\n"
+          str << "    unique [#{symbols(unique.columns)}]#{name_option(unique.name, "unique constraint", notes)}\n"
         end
         table.checks.each do |check|
-          str << "    check_constraint #{check.condition.inspect}#{name_option(check.name, "check constraint", notes)}\n"
+          str << "    check #{check.condition.inspect}#{name_option(check.name, "check constraint", notes)}\n"
         end
         table.indexes.each do |index|
           next if undeclared_column?(index.columns, declared, "index #{index.name.dump} on", notes)

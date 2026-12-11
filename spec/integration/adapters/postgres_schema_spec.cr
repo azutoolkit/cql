@@ -117,7 +117,7 @@ describe CQL::Schema do
     column_exists.call(:city, :customers).should eq(1)
 
     Example.alter :customers do
-      drop_column :city
+      remove_column :city
     end
 
     column_exists.call(:city, :customers).should eq(0)
@@ -129,7 +129,7 @@ describe CQL::Schema do
     Example.customers.create!
 
     Example.alter :customers do
-      create_index :name_index, [:customer_name], true
+      add_index :customer_name, unique: true, name: "name_index"
     end
 
     index_exists.call(:name_index, :customers).should eq(1)
@@ -140,13 +140,13 @@ describe CQL::Schema do
     Example.customers.create!
 
     Example.alter :customers do
-      create_index :name_index, [:customer_name], true
+      add_index :customer_name, unique: true, name: "name_index"
     end
 
     index_exists.call(:name_index, :customers).should eq(1)
 
     Example.alter :customers do
-      drop_index :name_index
+      remove_index name: "name_index"
     end
 
     index_exists.call(:name_index, :customers).should eq(0)
@@ -226,7 +226,7 @@ describe CQL::Schema do
     end
 
     Example.alter :customers do
-      drop_foreign_key :fk_country
+      remove_foreign_key :fk_country
     end
   end
 end

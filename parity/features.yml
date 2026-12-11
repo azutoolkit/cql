@@ -1960,7 +1960,7 @@
   source:
   - src/constraint.cr
   - src/table.cr
-  gap: check_constraint in CREATE TABLE only; no add/remove check constraint in Schema#alter
+  gap: check in CREATE TABLE only; schema.alter cannot add or remove a check constraint
   phase: Schema S1-S13
 - id: migrations.column-defaults-in-create-table
   area: Migrations & schema
@@ -2164,7 +2164,7 @@
   source:
   - src/constraint.cr
   - src/table.cr
-  gap: unique_constraint in CREATE TABLE only; no exclusion constraints, no add/remove in Schema#alter
+  gap: unique in CREATE TABLE only; no exclusion constraints, no add/remove in Schema#alter
   phase: Schema S1-S13
 - id: migrations.composite-primary-keys-and-primary-key-options-in-table-crea
   area: Migrations & schema

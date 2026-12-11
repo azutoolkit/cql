@@ -12,8 +12,8 @@ QuotedDDL = CQL::Schema.define(
     column :group, Int64
     column :"line item", String, null: true
     foreign_key [:group], references: :group, references_columns: [:id], name: "fk_order_group"
-    unique_constraint [:group, :"line item"], "uq_order_group"
-    check_constraint %("group" > 0), "ck_order_group"
+    unique [:group, :"line item"], "uq_order_group"
+    check %("group" > 0), "ck_order_group"
     index [:group], name: "idx_order_group"
   end
 end
@@ -40,7 +40,7 @@ describe "DDL with quote_identifiers" do
     table.column :group, Int64
     table.column :"a`b", Int64
     table.foreign_key [:group, :"a`b"], references: :group, references_columns: [:id, :"x\"y"]
-    table.unique_constraint [:group], "uq_group"
+    table.unique [:group], "uq_group"
 
     Expression::CreateTable.new(table).accept(mysql.call).should eq(
       "CREATE TABLE IF NOT EXISTS `order` (`group` BIGINT NOT NULL, `a``b` BIGINT NOT NULL, " \

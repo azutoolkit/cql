@@ -8,7 +8,7 @@ module CQL
   # schema.alter :users do
   #   add_column :phone, String, null: true
   #   rename_column :phone, :mobile
-  #   create_index :idx_users_mobile, [:mobile]
+  #   add_index :mobile
   # end
   # ```
   class AlterTable
@@ -67,28 +67,33 @@ module CQL
       @table.columns_changed!
     end
 
-    # Like `create_index`, the index is created but not recorded in the table's declared indexes.
+    # Like `add_index`, the index is created but not recorded in the table's declared indexes.
     private def add_column_index(column : BaseColumn, unique : Bool) : Nil
       column_index = Index.new(as_declared, [column.name], unique)
       column.index = column_index
       @statements << Expression::CreateIndex.new(column_index)
     end
 
-    # Drops a column from the table. The column need not be declared in the schema: the database
+    # Removes a column from the table. The column need not be declared in the schema: the database
     # reports a column it does not have.
     #
-    # - **@param** column [Symbol] the name of the column to be dropped
+    # - **@param** column [Symbol] the name of the column to be removed
     #
-    # **Example**  Dropping a column
+    # **Example**  Removing a column
     # ```
     # schema.alter :users do
-    #   drop_column :age
+    #   remove_column :age
     # end
     # ```
-    def drop_column(column : Symbol)
+    def remove_column(column : Symbol)
       @table.columns.delete(column)
       alter Expression::DropColumn.new(column.to_s)
       @table.columns_changed!
+    end
+
+    @[Deprecated("Use `remove_column` instead")]
+    def drop_column(column : Symbol)
+      remove_column(column)
     end
 
     # Renames a column in the table.
@@ -165,12 +170,12 @@ module CQL
       schema.tables[new_name] = table
     end
 
-    # Adds a foreign key to the table.
+    # Adds a foreign key to the table. `foreign_key` is the same method under the name used in a table block.
     #
-    # - **@param** columns [Array(Symbol)] the columns in the current table
+    # - **@param** columns [Symbol | Array(Symbol)] the column or columns in the current table
     # - **@param** references [Symbol] the referenced table
     # - **@param** references_columns [Array(Symbol), Symbol, nil] the columns in the referenced table (default: its primary key)
-    # - **@param** name [Symbol, nil] the optional name of the foreign key constraint
+    # - **@param** name [String, Symbol, nil] the optional name of the foreign key constraint
     # - **@param** on_delete [Symbol] the action on delete (default: :no_action)
     # - **@param** on_update [Symbol] the action on update (default: :no_action)
     #
@@ -179,98 +184,132 @@ module CQL
     # **Example**  Adding a foreign key
     # ```
     # schema.alter :posts do
-    #   foreign_key [:user_id], references: :users, references_columns: [:id], name: :fk_posts_user, on_delete: :cascade
+    #   add_foreign_key :user_id, references: :users, name: :fk_posts_user, on_delete: :cascade
     # end
     # ```
+    def add_foreign_key(
+      columns local_columns : Symbol | Array(Symbol),
+      references references_table : Symbol,
+      references_columns : (Array(Symbol) | Symbol)? = nil,
+      name : (String | Symbol)? = nil,
+      on_delete : Symbol = :no_action,
+      on_update : Symbol = :no_action,
+    )
+      local = [local_columns].flatten
+      referenced = table.referenced_columns(references_table, references_columns)
+      unless local.size == referenced.size
+        raise ArgumentError.new("Number of local columns must match number of referenced columns")
+      end
+
+      alter Expression::AddForeignKey.new(ForeignKey.new(
+        table: as_declared,
+        columns: local,
+        references_table: references_table,
+        references_columns: referenced,
+        name: name.try(&.to_s),
+        on_delete: on_delete,
+        on_update: on_update
+      ))
+    end
+
+    # :ditto:
     def foreign_key(
       columns local_columns : Array(Symbol),
       references references_table : Symbol,
       references_columns : (Array(Symbol) | Symbol)? = nil,
-      name : Symbol? = nil,            # Use Symbol? for name
-      on_delete : Symbol = :no_action, # Use Symbol for actions
-      on_update : Symbol = :no_action, # Use Symbol for actions
+      name : (String | Symbol)? = nil,
+      on_delete : Symbol = :no_action,
+      on_update : Symbol = :no_action,
     )
-      ref_columns_array = table.referenced_columns(references_table, references_columns)
-
-      # Ensure column counts match
-      unless local_columns.size == ref_columns_array.size
-        raise ArgumentError.new("Number of local columns must match number of referenced columns")
-      end
-
-      fk = ForeignKey.new(
-        table: as_declared,
-        columns: local_columns,
-        references_table: references_table,
-        references_columns: ref_columns_array,
-        name: name.nil? ? nil : name.to_s, # Convert Symbol? name to String?
-        on_delete: on_delete,
-        on_update: on_update
-      )
-      alter Expression::AddForeignKey.new(fk)
+      add_foreign_key(local_columns, references_table, references_columns, name, on_delete, on_update)
     end
 
-    # Overload for single column case
+    # :ditto:
     def foreign_key(
       column local_column : Symbol,
       references references_table : Symbol,
       references_columns : (Array(Symbol) | Symbol)? = nil,
-      name : Symbol? = nil,
+      name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
     )
-      foreign_key(
-        [local_column],
-        references: references_table,
-        references_columns: references_columns,
-        name: name,
-        on_delete: on_delete,
-        on_update: on_update
-      )
+      add_foreign_key(local_column, references_table, references_columns, name, on_delete, on_update)
     end
 
-    # Drops a foreign key from the table. Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`.
+    # Removes a foreign key from the table. Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`.
     #
-    # - **@param** name [Symbol] the name of the foreign key to be dropped
+    # - **@param** name [Symbol | String] the name of the foreign key constraint
     #
-    # **Example**  Dropping a foreign key
+    # **Example**  Removing a foreign key
     # ```
     # schema.alter :posts do
-    #   drop_foreign_key :fk_posts_user
+    #   remove_foreign_key :fk_posts_user
     # end
     # ```
-    def drop_foreign_key(name : Symbol)
+    def remove_foreign_key(name : Symbol | String)
       alter Expression::DropForeignKey.new(name.to_s, @table.table_name.to_s)
     end
 
-    # Creates an index on the table.
+    @[Deprecated("Use `remove_foreign_key` instead")]
+    def drop_foreign_key(name : Symbol)
+      remove_foreign_key(name)
+    end
+
+    # Creates an index on the table. The index is created in the database but not recorded in the
+    # table's declared indexes.
     #
-    # - **@param** name [Symbol] the name of the index
-    # - **@param** columns [Array(Symbol)] the columns to be indexed
+    # - **@param** columns [Symbol | Array(Symbol)] the column or columns to be indexed
     # - **@param** unique [Bool] whether the index should be unique (default: false)
+    # - **@param** name [String, Symbol, nil] the index name (default: `idx_<table>_<columns>`, as in a table block)
     #
     # **Example**  Creating an index
     # ```
     # schema.alter :users do
-    #   create_index :index_users_on_email, [:email], unique: true
+    #   add_index :email, unique: true
+    #   add_index [:last_name, :first_name], name: "idx_users_full_name"
     # end
     # ```
-    def create_index(name : Symbol, columns : Array(Symbol), unique : Bool = false)
-      @statements << Expression::CreateIndex.new(Index.new(as_declared, columns, unique, name.to_s))
+    def add_index(columns : Symbol | Array(Symbol), unique : Bool = false, name : (String | Symbol)? = nil)
+      @statements << Expression::CreateIndex.new(Index.new(as_declared, [columns].flatten, unique, name.try(&.to_s)))
     end
 
-    # Drops an index from the table.
+    @[Deprecated("Use `add_index(columns, unique:, name:)` instead")]
+    def create_index(name : Symbol, columns : Array(Symbol), unique : Bool = false)
+      add_index(columns, unique, name)
+    end
+
+    # Drops the index `add_index` creates on the same columns (`idx_<table>_<columns>`).
+    # The argument is always a column: an index created under another name (`name:`, or the earlier
+    # `create_index`) is dropped with `remove_index name: ...`. On SQLite and PostgreSQL the statement is
+    # `DROP INDEX IF EXISTS`, so a name that matches nothing drops nothing and raises nothing.
     #
-    # - **@param** name [Symbol] the name of the index to be dropped
+    # - **@param** columns [Symbol | Array(Symbol)] the indexed column or columns
     #
-    # **Example**  Dropping an index
+    # **Example**  Dropping an index by its columns
     # ```
     # schema.alter :users do
-    #   drop_index :index_users_on_email
+    #   remove_index :email
     # end
     # ```
+    def remove_index(columns : Symbol | Array(Symbol))
+      @statements << Expression::DropIndex.new(Index.new(as_declared, [columns].flatten))
+    end
+
+    # Drops an index by name.
+    #
+    # **Example**  Dropping a named index
+    # ```
+    # schema.alter :users do
+    #   remove_index name: "idx_users_full_name"
+    # end
+    # ```
+    def remove_index(*, name : String | Symbol)
+      @statements << Expression::DropIndex.new(Index.new(as_declared, [] of Symbol, false, name.to_s))
+    end
+
+    @[Deprecated("Use `remove_index(name: ...)` instead")]
     def drop_index(name : Symbol)
-      index = Index.new(as_declared, [] of Symbol, false, name.to_s)
-      @statements << Expression::DropIndex.new(index)
+      remove_index(name: name)
     end
 
     # The SQL of each statement, in declaration order. `Schema#alter` runs them one by one, so a

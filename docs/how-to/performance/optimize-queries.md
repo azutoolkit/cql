@@ -165,7 +165,7 @@ end
 
 schema.alter :posts do
   # where(user_id: ...).order(published_at: :desc), and preload/joins through user_id
-  create_index :idx_posts_user_published, [:user_id, :published_at]
+  add_index [:user_id, :published_at], name: "idx_posts_user_published"
 end
 ```
 

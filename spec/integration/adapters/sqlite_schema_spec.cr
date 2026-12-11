@@ -121,7 +121,7 @@ describe CQL::Schema do
     column_exists.call(:city, :customers).should eq(1)
 
     Data.alter :customers do
-      drop_column :city
+      remove_column :city
     end
 
     column_exists.call(:city, :customers).should eq(0)
@@ -132,7 +132,7 @@ describe CQL::Schema do
     Data.customers.create!
 
     Data.alter :customers do
-      create_index :name_index, [:name], true
+      add_index :name, unique: true, name: "name_index"
     end
 
     index_exists.call(:name_index, :customers).should eq(1)
@@ -142,13 +142,13 @@ describe CQL::Schema do
     Data.customers.create!
 
     Data.alter :customers do
-      create_index :name_index, [:name], true
+      add_index :name, unique: true, name: "name_index"
     end
 
     index_exists.call(:name_index, :customers).should eq(1)
 
     Data.alter :customers do
-      drop_index :name_index
+      remove_index name: "name_index"
     end
 
     index_exists.call(:name_index, :customers).should eq(0)
@@ -208,7 +208,7 @@ describe CQL::Schema do
 
     expect_raises CQL::SQLiteUnsupportedFeatureError do
       Data.alter :customers do
-        drop_foreign_key :fk_country
+        remove_foreign_key :fk_country
       end
     end
   end

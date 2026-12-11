@@ -48,8 +48,8 @@ class CreateUsers < CQL::Migration(1)
       column :active, Bool, default: true
       timestamps # created_at and updated_at, defaulting to the current time
 
-      unique_constraint [:email] # a table-level UNIQUE (email)
-      unique_constraint [:username]
+      unique [:email] # a table-level UNIQUE (email)
+      unique [:username]
     end
 
     schema.users.create!
@@ -76,7 +76,7 @@ class CreateCategories < CQL::Migration(2)
       column :slug, String # URL-friendly name: "Web Development" -> "web-development"
       timestamps
 
-      unique_constraint [:slug]
+      unique [:slug]
     end
 
     schema.categories.create!
@@ -115,9 +115,9 @@ class CreatePosts < CQL::Migration(3)
     schema.posts.create!
 
     schema.alter :posts do
-      create_index :idx_posts_user_id, [:user_id]
-      create_index :idx_posts_category_id, [:category_id]
-      create_index :idx_posts_published, [:published]
+      add_index :user_id
+      add_index :category_id
+      add_index :published
     end
   end
 
@@ -153,8 +153,8 @@ class CreateComments < CQL::Migration(4)
     schema.comments.create!
 
     schema.alter :comments do
-      create_index :idx_comments_post_id, [:post_id]
-      create_index :idx_comments_user_id, [:user_id]
+      add_index :post_id
+      add_index :user_id
     end
   end
 

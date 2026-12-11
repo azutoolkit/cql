@@ -83,17 +83,17 @@ end
 class ChangeUsers < CQL::Migration(3)
   def up
     schema.alter :users do
-      add_column :bio, String                  # ALTER TABLE users ADD COLUMN bio TEXT
+      add_column :bio, String, null: true                  # ALTER TABLE users ADD COLUMN bio TEXT
       rename_column :name, :full_name          # ALTER TABLE users RENAME COLUMN name TO full_name
-      create_index :idx_users_email, [:email], unique: true
+      add_index :email, unique: true
     end
   end
 
   def down
     schema.alter :users do
-      drop_index :idx_users_email              # DROP INDEX IF EXISTS idx_users_email
+      remove_index :email              # DROP INDEX IF EXISTS idx_users_email
       rename_column :full_name, :name
-      drop_column :bio                         # ALTER TABLE users DROP COLUMN bio /* Warning: Only works on SQLite 3.35.0+ */
+      remove_column :bio                         # ALTER TABLE users DROP COLUMN bio /* Warning: Only works on SQLite 3.35.0+ */
     end
   end
 end
@@ -105,15 +105,15 @@ reads columns from that declaration:
 
 | Call | SQLite | If the schema does not declare the column |
 | :--- | :--- | :--- |
-| `add_column`, `rename_table`, `create_index`, `drop_index` | yes | n/a |
+| `add_column`, `rename_table`, `add_index`, `remove_index` | yes | n/a |
 | `rename_column` | yes | raises `KeyError` |
-| `drop_column` | yes (SQLite 3.35+) | emits `DROP COLUMN`; the database raises if the column is missing |
+| `remove_column` | yes (SQLite 3.35+) | emits `DROP COLUMN`; the database raises if the column is missing |
 | `change_column :views, Int64` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
 | `foreign_key [...], references: ...` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
-| `drop_foreign_key :fk_posts_user_id` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
+| `remove_foreign_key :fk_posts_user_id` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
 
 ```sql
--- PostgreSQL, from foreign_key, drop_foreign_key and change_column in schema.alter :posts
+-- PostgreSQL, from foreign_key, remove_foreign_key and change_column in schema.alter :posts
 ALTER TABLE posts ADD CONSTRAINT fk_posts_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE NO ACTION
 ALTER TABLE posts DROP CONSTRAINT fk_posts_user_id
 ALTER TABLE posts ALTER COLUMN title TYPE BIGINT
@@ -128,7 +128,7 @@ On SQLite, declare foreign keys in the `schema.table` block and recreate the tab
 class DropLegacyField < CQL::Migration(4)
   def up
     schema.alter :users do
-      drop_column :legacy_field
+      remove_column :legacy_field
     end
   end
 
