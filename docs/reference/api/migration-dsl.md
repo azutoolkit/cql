@@ -127,7 +127,7 @@ Methods available inside `schema.table :name do ... end` (and on a `CQL::Table`)
 | `blob(name, ..., size: nil)` | `Slice(UInt8)` | |
 | `interval(name, ...)` | `Time::Span` | |
 | **`lock_version(name = :version, as: nil, null: false, default: 1, index: false)`** | `Int32` | Marked as a version column (`version_columns`) for optimistic locking. |
-| **`timestamps`** | `Time` | `created_at` and `updated_at`, `NOT NULL`, defaulting to the database's current time. |
+| **`timestamps(precision: nil)`** | `Time` | `created_at` and `updated_at`, `NOT NULL`, defaulting to the database's current time. |
 
 ```crystal
 schema.table :posts do
@@ -164,6 +164,18 @@ end
 | `index` | `Bool` | `false` | Declares `idx_<t>_<column>` (e.g. `idx_posts_slug`), created by `create!` after the table |
 | `as` | `String?` | `nil` | Alias used when the column is selected |
 | `size` | `Int32?` | `nil` | `VARCHAR(size)` for a `String` column on PostgreSQL, CockroachDB and MySQL; SQLite's `TEXT` and other types ignore it |
+| `collation` | `String` or `Symbol` | none | `COLLATE <name>` after the type of a `String` column (`column`, `text`, `varchar`, `add_column`). PostgreSQL and CockroachDB get the name double-quoted, so write it as the database lists it (`"C"`, `"en-US-x-icu"`); MySQL and SQLite get it bare (`utf8mb4_bin`, `NOCASE`). The name may hold letters, digits, `_`, `.`, `@` and `-`; anything else, or a column that is not a `String`, raises `ArgumentError`. A schema-qualified collation (`pg_catalog."C"`) cannot be written |
+| `comment` | `String` | none | Kept with the column: `COMMENT ON COLUMN t.c IS '...'` after the table on PostgreSQL and CockroachDB, `COMMENT '...'` in the definition on MySQL. SQLite has no column comments, so there it stays in the declaration only. On `column`, the typed helpers of the table above (not `primary`, `lock_version` or `timestamps`), `references`, `reference_column`, `add_column` and `add_reference`. An empty comment is no comment: PostgreSQL removes it |
+| `precision` | `Int32` | none | Fractional seconds digits of a timestamp, 0 to 6 (`timestamp`, `timestamps`, `column ..., Time`, `add_column`, `add_timestamps`): `TIMESTAMP(p)` on PostgreSQL and CockroachDB (their default keeps 6), `DATETIME(p)` on MySQL (CQL's default is 3), with a current-time default written `NOW(p)` there. SQLite keeps what it is given and the type stays `TIMESTAMP`. Another type or a value outside 0 to 6 raises `ArgumentError` |
+
+```crystal
+schema.table :people do
+  primary :id, Int64
+  varchar :name, size: 80, collation: "C", comment: "as on the passport"
+  timestamp :seen_at, null: true, precision: 6
+  timestamps precision: 0
+end
+```
 
 ### Column types
 
@@ -231,7 +243,7 @@ end
 | `truncate!` | | `TRUNCATE TABLE <t>`; `DELETE FROM <t>` on SQLite |
 | `create_sql` | `String` | `CREATE TABLE IF NOT EXISTS <t> (...)` |
 | `create_index_sqls` | `Array(String)` | One `CREATE INDEX` per declared index |
-| `create_statements` | `Array(String)` | `create_sql` followed by `create_index_sqls` |
+| `create_statements` | `Array(String)` | `create_sql` followed by `create_index_sqls` and, on PostgreSQL and CockroachDB, one `COMMENT ON COLUMN` per commented column. `create_sql` and `create_index_sqls` run by hand leave those comments out |
 | `drop_sql`, `truncate_sql` | `String` | The SQL of `drop!` / `truncate!` |
 | `columns`, `indexes`, `foreign_keys`, `unique_constraints`, `check_constraints` | collections | What the block declared |
 | `primary_key` | `BaseColumn?` | The declared primary key |
@@ -249,7 +261,7 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 
 | Method | Defaults | Notes |
 | :--- | :--- | :--- |
-| **`add_column(name, type, as: nil, null: true, default: nil, unique: false, size: nil, index: false)`** | `null: true` | The same column definition as `CREATE TABLE`: `default` emits `DEFAULT`, which fills existing rows, and `size` follows [Column options](#column-options). `index: true` then runs `CREATE INDEX idx_<t>_<column>`. On SQLite, a `"CURRENT_TIMESTAMP"` default on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError` (SQLite takes it only on an empty table): add the column without a default and backfill it with `exec`, or rebuild the table. |
+| **`add_column(name, type, as: nil, null: true, default: nil, unique: false, size: nil, index: false, collation: nil, comment: nil, precision: nil)`** | `null: true` | The same column definition as `CREATE TABLE`: `default` emits `DEFAULT`, which fills existing rows, and `size`, `collation`, `comment` and `precision` follow [Column options](#column-options). On PostgreSQL and CockroachDB a comment is a second statement, `COMMENT ON COLUMN`. `index: true` then runs `CREATE INDEX idx_<t>_<column>`. On SQLite, a `"CURRENT_TIMESTAMP"` default on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError` (SQLite takes it only on an empty table): add the column without a default and backfill it with `exec`, or rebuild the table. |
 | **`remove_column(name)`**, **`remove_column(name, type, ...)`** | | Emits `DROP COLUMN` whether or not the schema declares the column; the name must be an identifier. The second form takes `add_column`'s arguments and says what the column was, for the [inverse](#inverses); with `index: true` it drops `idx_<t>_<column>` first |
 | **`rename_column(old, new)`** | | Raises `KeyError` for an undeclared column. MySQL's `CHANGE` restates the column's `DEFAULT`, `NOT NULL` and a primary key's `AUTO_INCREMENT`, never `UNIQUE` or `PRIMARY KEY` (its indexes stay) |
 | **`change_column(name, type)`**, **`change_column(name, type, from: Type)`** | | `from:` is the type the column had, for the [inverse](#inverses) (with `from_size:` and `from_sql_type:` when it had a size or a verbatim type). Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite. The declaration keeps the column's `null`, `default`, `unique` and `index`, and a primary key stays the primary key; its `size` starts over and its `as:` alias is dropped. A column the schema does not declare is declared nullable. MySQL's `MODIFY COLUMN` restates what `CHANGE` does |
@@ -259,7 +271,7 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | **`add_foreign_key(columns, references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key, name `fk_<t>_<columns>` | `foreign_key(...)` is the same method. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
 | **`remove_foreign_key(name)`**, **`remove_foreign_key(name = nil, columns:, references:, ...)`** | | The second form takes `add_foreign_key`'s arguments, for the [inverse](#inverses), and without a name drops `fk_<t>_<columns>`. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
 | **`add_reference(name, to: nil, column: nil, type: Int64, null: true, index: true, foreign_key: true, on_delete: :no_action, on_update: :no_action)`** | column `<name>_id`, table the plural of `name`, `null: true` as for `add_column` | `add_column`, `add_index` and `add_foreign_key` in one line. SQLite cannot add the foreign key and raises: pass `foreign_key: false` there. `add_reference_column(column, references:, ...)` is the same with both names written out |
-| **`add_timestamps(null: false)`** | | Adds `created_at` and `updated_at` with the current time as default, as `timestamps` in a table block. Raises on SQLite, which cannot add such a column to an existing table: add the columns nullable and fill them |
+| **`add_timestamps(null: false, precision: nil)`** | | Adds `created_at` and `updated_at` with the current time as default, as `timestamps` in a table block. Raises on SQLite, which cannot add such a column to an existing table: add the columns nullable and fill them |
 | **`add_check(condition, name: nil)`** | name `chk_<t>_<8 hex digits>`, derived from the condition | The condition is written into the statement as it is, so it must be trusted SQL. Raises on SQLite and on MySQL (`CQL::MySqlUnsupportedFeatureError`, as `check` in a table block does) |
 | **`remove_check(condition, name: nil)`**, **`remove_check(name: ...)`** | | Drops the name `add_check` derives for the same condition, or the constraint named. A check declared without a name in a table block was named by the database: drop it by `name:` (the condition form raises `CQL::Error` for it) |
 | **`add_unique(columns, name: nil)`** | name `uq_<t>_<columns>` | Raises on SQLite: use `add_index ..., unique: true` there |

@@ -300,6 +300,25 @@ module Expression
     end
   end
 
+  # Sets the comment of *column* (nil removes it), on the dialects that keep comments in a statement of
+  # their own; the others carry the comment in the column's definition, or keep none.
+  class CommentOnColumn < AlterAction
+    getter table : CQL::Table
+    getter column : CQL::BaseColumn
+    getter comment : String?
+
+    def initialize(@table : CQL::Table, @column : CQL::BaseColumn, @comment : String?, @previous : String? = nil)
+    end
+
+    def inverse : AlterAction?
+      CommentOnColumn.new(@table, @column, @previous, @comment)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
   class RenameIndex < AlterAction
     getter table : CQL::Table
     getter old_name : String

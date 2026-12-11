@@ -316,6 +316,21 @@ module Expression
       value ? "1" : "0"
     end
 
+    # SQLite keeps what it is given whatever the declared digits, so the type stays as it is.
+    def timestamp_type(column_type : String, precision : Int32?) : String
+      column_type
+    end
+
+    # SQLite's collations (`NOCASE`, `RTRIM`, `BINARY`, or one the application registers) are bare names.
+    def collated_type(column_type : String, collation : String) : String
+      "#{column_type} COLLATE #{collation}"
+    end
+
+    # SQLite has no column comments: the comment stays in the schema declaration only.
+    def comment_on_column(table : String, column : String, comment : String?) : String?
+      nil
+    end
+
     # Returns the SQL function for the current timestamp (evaluated by database)
     def current_timestamp : String
       "datetime('now')"

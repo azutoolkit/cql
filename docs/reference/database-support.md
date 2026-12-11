@@ -97,6 +97,9 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | `Bool` default | `1` / `0` | `TRUE` / `FALSE` | `TRUE` / `FALSE` | `TRUE` / `FALSE` |
 | `check` | yes | yes | raises `MySqlUnsupportedFeatureError` | yes |
 | Unnamed `foreign_key` in a table | unnamed | unnamed | `fk_<t>_<columns>` | unnamed |
+| `collation:` on a column | `COLLATE NOCASE` (bare name) | `COLLATE "C"` (quoted) | `COLLATE utf8mb4_bin` (bare name) | as PostgreSQL |
+| `comment:` on a column | not stored | `COMMENT ON COLUMN`, a statement after the table or the `ADD COLUMN` | `COMMENT '...'` in the column definition | as PostgreSQL |
+| `precision:` on a timestamp | type stays `TIMESTAMP` | `TIMESTAMP(p)` | `DATETIME(p)`, default `NOW(p)` | as PostgreSQL |
 | `add_column` | `ADD COLUMN`, with `DEFAULT`; `index: true` adds `CREATE INDEX` | same | same | same |
 | `remove_column` | `DROP COLUMN` (3.35+) | yes | yes | yes |
 | `rename_column` | `RENAME COLUMN` | `RENAME COLUMN` | `CHANGE old new <type> [DEFAULT ...] [NOT NULL] [AUTO_INCREMENT]` | `RENAME COLUMN` |

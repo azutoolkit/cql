@@ -35,7 +35,11 @@ module CQL
 
         # Get columns
         @db.query_each(<<-SQL, table_name) do |col_rs|
-            SELECT column_name, data_type, is_nullable, column_default, is_identity
+            SELECT column_name, data_type, is_nullable, column_default, is_identity,
+                   collation_name, datetime_precision,
+                   (SELECT col_description(att.attrelid, att.attnum) FROM pg_attribute att
+                    WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
+                      AND att.attname = column_name AND NOT att.attisdropped)
             FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name = $1
             ORDER BY ordinal_position
@@ -45,6 +49,9 @@ module CQL
           nullable = col_rs.read(String) == "YES"
           default_value = col_rs.read(String?)
           identity = col_rs.read(String) == "YES"
+          collation = col_rs.read(String?)
+          digits = col_rs.read(Int32?)
+          comment = col_rs.read(String?)
 
           column_info = ColumnInfo.new(
             name: column_name,
@@ -54,7 +61,10 @@ module CQL
             primary_key: primary_keys.includes?(column_name),
             unique: unique_columns.includes?(column_name),
             sql_type: column_type == "text" ? SQLType::Text : (column_type == "timestamp with time zone" ? SQLType::Timestamptz : nil),
-            auto_increment: identity || !!default_value.try(&.starts_with?("nextval("))
+            auto_increment: identity || !!default_value.try(&.starts_with?("nextval(")),
+            collation: collation,
+            comment: comment,
+            precision: self.class.timestamp_precision(column_type, digits)
           )
           table_info.columns << column_info
         end
@@ -64,6 +74,12 @@ module CQL
         read_indexes(table_info)
 
         table_info
+      end
+
+      # A timestamp's fractional digits when they are not the 6 PostgreSQL keeps by default; dates and
+      # intervals report digits of their own, which are not a column option.
+      def self.timestamp_precision(data_type : String, digits : Int32?) : Int32?
+        digits if data_type.starts_with?("timestamp") && digits != 6
       end
 
       # pg_constraint keeps a key's columns and the columns they reference as two parallel arrays.

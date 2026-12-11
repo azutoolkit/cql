@@ -53,7 +53,7 @@ database has, and `#table` is the name asked for.
 | Type | Fields |
 | :--- | :--- |
 | **`Table`** | `name`, `columns`, `column(name)` (nil when absent), `primary_key`, `indexes`, `foreign_keys`, `unique_constraints`, `checks`, `notes` |
-| **`Column`** | `name`; `type`, the name of the Crystal type CQL reads it as (`"Int64"`; `"String"` for a type it does not know); `null?`; `default`, as the database reports it, as text; `primary?`; `unique?`, under a one-column `UNIQUE` constraint; `auto_increment?` |
+| **`Column`** | `name`; `type`, the name of the Crystal type CQL reads it as (`"Int64"`; `"String"` for a type it does not know); `null?`; `default`, as the database reports it, as text; `primary?`; `unique?`, under a one-column `UNIQUE` constraint; `auto_increment?`; `collation`, the collation the column names (nil for the database's or, on MySQL, the table's own; SQLite's `BINARY` is nil); `comment` (nil when it has none; always nil on SQLite); `precision`, a timestamp's fractional digits when they are not what CQL declares by default (6 on PostgreSQL and CockroachDB, 3 on MySQL; always nil on SQLite) |
 | **`Index`** | `name`, `columns`, `unique?` |
 | **`ForeignKey`** | `columns`, `references_table`, `references_columns`, `on_delete`, `on_update` (`"cascade"`, `"restrict"`, `"set_null"`, `"set_default"`, `"no_action"`) |
 | **`UniqueConstraint`** | `columns`, `name` (nil when the database gives none) |

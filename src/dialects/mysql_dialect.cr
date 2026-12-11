@@ -279,6 +279,30 @@ module Expression
       "'#{value.gsub({'\\' => "\\\\", '\'' => "''", '\0' => "\\0"})}'"
     end
 
+    # CQL's timestamp on MySQL is `DATETIME(3)`; *precision* replaces the 3.
+    def timestamp_type(column_type : String, precision : Int32?) : String
+      precision ? "DATETIME(#{precision})" : column_type
+    end
+
+    # MySQL refuses a default whose fractional digits differ from the column's.
+    def current_timestamp(precision : Int32?) : String
+      precision ? "NOW(#{precision})" : current_timestamp
+    end
+
+    # MySQL reads a collation as a bare name; `CQL::Column` has validated it.
+    def collated_type(column_type : String, collation : String) : String
+      "#{column_type} COLLATE #{collation}"
+    end
+
+    # MySQL keeps a column's comment in its definition.
+    def commented_column(definition : String, comment : String) : String
+      "#{definition} COMMENT #{quote_string_literal(comment)}"
+    end
+
+    def comment_on_column(table : String, column : String, comment : String?) : String?
+      nil
+    end
+
     # Returns the SQL function for the current timestamp (evaluated by database)
     # NOW(3) includes millisecond precision
     def current_timestamp : String

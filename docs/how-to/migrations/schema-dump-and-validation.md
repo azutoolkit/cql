@@ -63,6 +63,9 @@ end
 - A one-column primary key gets `primary`. The table DSL has no composite primary key yet: its columns are
   written as ordinary columns with `unique [...]` in key order and a comment saying so. SQLite reports every `INTEGER PRIMARY KEY` as
   `Int32`, including keys declared `Int64`; edit those lines for `Model(Int64)` models.
+- A text column's `collation:`, a timestamp's `precision:` (when it is not the default CQL declares) and a column's
+  `comment:` are written. SQLite keeps no comment and no precision, and a collation on a SQLite column that is not
+  text leaves a `#` comment instead.
 - `created_at` plus `updated_at` become `timestamps`. Defaults are copied as the database reports them, as strings.
 - Foreign keys are written without their `no_action` rules; a composite key is one `foreign_key` line. On SQLite a
   key declared without a column list points at the parent's primary key.

@@ -45,6 +45,31 @@ module CQL
       timestamps(*args, **options, sql_type: SQLType.parse(sql_type.to_s))
     end
 
+    # `collation:`, `comment:` and `precision:` on the helpers that declare a column: each sets the
+    # option on the column the helper declares.
+    {% for helper in %w[column text varchar] %}
+      def {{helper.id}}(*args, collation : String | Symbol, **options)
+        {{helper.id}}(*args, **options).tap(&.collation=(collation))
+      end
+    {% end %}
+
+    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp date json interval blob] %}
+      def {{helper.id}}(*args, comment : String, **options)
+        {{helper.id}}(*args, **options).tap(&.comment=(comment))
+      end
+    {% end %}
+
+    {% for helper in %w[column timestamp] %}
+      def {{helper.id}}(*args, precision : Int32, **options)
+        {{helper.id}}(*args, **options).tap(&.precision=(precision))
+      end
+    {% end %}
+
+    def timestamps(*args, precision : Int32, **options)
+      timestamps(*args, **options)
+      {:created_at, :updated_at}.each { |name| columns[name].precision = precision }
+    end
+
     Log = CQL::ConfiguredLog
 
     property table_name : Symbol
@@ -236,8 +261,10 @@ module CQL
       foreign_key constrained : Bool = true,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      comment : String? = nil,
     ) forall T
       declared = column(name, type, null: null, index: index)
+      declared.comment = comment
       foreign_key(name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
       declared
     end
@@ -805,7 +832,14 @@ module CQL
 
     # The statements that create the table and its indexes, in execution order.
     def create_statements : Array(String)
-      [create_sql].concat(create_index_sqls)
+      [create_sql].concat(create_index_sqls).concat(comment_sqls)
+    end
+
+    # One statement per commented column, on the dialects that set comments apart from the definition.
+    private def comment_sqls : Array(String)
+      generator = schema.new_generator
+      commented = columns.each_value.select(&.comment)
+      commented.map { |column| Expression::CommentOnColumn.new(self, column, column.comment).accept(generator) }.reject(&.empty?).to_a
     end
 
     # Generates the SQL to drop the table.

@@ -97,6 +97,21 @@ Each `UPDATE` touches at most 1,000 rows, but on SQLite and PostgreSQL every bat
 transaction. If `email` is unique, addresses that differ only in case collide; find them first with
 `GROUP BY LOWER(TRIM(email)) HAVING COUNT(*) > 1`.
 
+## Add a Column With a Collation, a Comment or a Timestamp Precision
+
+```crystal
+schema.alter :users do
+  add_column :nickname, String, collation: "C", comment: "shown in lists"
+  add_column :seen_at, Time, precision: 6
+end
+# PostgreSQL:
+# ALTER TABLE users ADD COLUMN nickname VARCHAR COLLATE "C"
+# COMMENT ON COLUMN users.nickname IS 'shown in lists'
+# ALTER TABLE users ADD COLUMN seen_at TIMESTAMP(6)
+```
+
+Write the collation as the database names it: `"C"` or `"en-US-x-icu"` on PostgreSQL, `utf8mb4_bin` on MySQL, `NOCASE` on SQLite. MySQL keeps the comment in the column definition; SQLite stores neither comments nor a timestamp precision. See [Column options](../../reference/api/migration-dsl.md#column-options).
+
 ## Add an Indexed Column
 
 ```crystal

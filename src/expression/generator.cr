@@ -677,15 +677,25 @@ module Expression
 
     # A column as declared in CREATE TABLE and ALTER TABLE ... ADD COLUMN: name, type, default and constraints.
     private def column_definition(column : CQL::BaseColumn, unique : Bool = column.unique?) : String
-      default = current_time_default?(column) ? @dialect.current_timestamp : column.default
+      default = database_time_default?(column) ? @dialect.current_timestamp(column.precision) : column.default
       # created_at/updated_at of any type keep taking the dialect's own current-time call, as they always did
       timestamp_column = time_column?(column) || column.name.in?(:created_at, :updated_at)
-      @dialect.define_column(ident(column), column.type, default, column.null?, unique, timestamp_column)
+      definition = @dialect.define_column(ident(column), declared_type(column), default, column.null?, unique, timestamp_column)
+      column.comment.try { |comment| @dialect.commented_column(definition, comment) } || definition
+    end
+
+    private def declared_type(column : CQL::BaseColumn) : String
+      column.collation.try { |collation| @dialect.collated_type(column.type, collation) } || column.type
     end
 
     # The portable spelling "CURRENT_TIMESTAMP" (any case) on a Time column is the database's current time.
     private def current_time_default?(column : CQL::BaseColumn) : Bool
       current_time?(column, column.default)
+    end
+
+    # Also the dialect's own call, which `Table#timestamps` declares: it follows the column's precision.
+    private def database_time_default?(column : CQL::BaseColumn) : Bool
+      current_time_default?(column) || (time_column?(column) && column.default == @dialect.current_timestamp)
     end
 
     private def current_time?(column : CQL::BaseColumn, value : DB::Any) : Bool
@@ -733,7 +743,7 @@ module Expression
       definition = column_definition(column, unique: false)
       raise CQL::Error.new("Column definition #{definition} does not start with #{name}") unless definition.starts_with?(name)
       auto_increment = column.is_a?(CQL::PrimaryKey) && column.auto_increment?
-      @dialect.column_redefinition(column.type, definition.lchop(name), auto_increment)
+      @dialect.column_redefinition(declared_type(column), definition.lchop(name), auto_increment)
     end
 
     def visit(node : AddForeignKey) : String
@@ -809,7 +819,7 @@ module Expression
 
     def visit(node : ChangeDefault) : String
       column = node.column
-      expression = @dialect.current_timestamp if current_time_default?(column)
+      expression = @dialect.current_timestamp(column.precision) if current_time_default?(column)
       @dialect.change_default(column_ident(column.name), column.default, expression)
     end
 
@@ -821,6 +831,11 @@ module Expression
     def visit(node : FillNulls) : String
       expression = @dialect.current_timestamp if current_time?(node.column, node.value)
       @query = @dialect.fill_nulls(ident(node.table), column_ident(node.column.name), node.value, expression)
+    end
+
+    # Empty where the dialect has no comment statement: `AlterTable#statements` leaves those out.
+    def visit(node : CommentOnColumn) : String
+      @query = @dialect.comment_on_column(ident(node.table), column_ident(node.column.name), node.comment) || ""
     end
 
     def visit(node : RenameIndex) : String

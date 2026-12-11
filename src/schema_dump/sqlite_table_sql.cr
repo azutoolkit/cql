@@ -36,6 +36,44 @@ module CQL
         end
       end
 
+      # The collation *column* names in its definition, nil when it names none or names `BINARY`, the default.
+      def collation(column : String) : String?
+        definition = definitions.find { |tokens| named?(tokens.first, column) } || return
+        definition.each_cons_pair do |word, name|
+          next unless keyword?(word, "COLLATE") && name.kind.in?(:word, :name)
+          return name.text.compare("BINARY", case_insensitive: true).zero? ? nil : name.text
+        end
+      end
+
+      private def named?(token : Token, column : String) : Bool
+        token.kind.in?(:word, :name) && token.text.compare(column, case_insensitive: true).zero?
+      end
+
+      # The table's body cut at its top-level commas: one token list per column or table constraint,
+      # without what stands in parentheses (a type's size, a CHECK's condition).
+      private def definitions : Array(Array(Token))
+        @definitions ||= cut_definitions
+      end
+
+      @definitions : Array(Array(Token))?
+
+      private def cut_definitions : Array(Array(Token))
+        open = @tokens.index { |token| token.kind == :mark && token.text == "(" } || return [] of Array(Token)
+        parts = [[] of Token]
+        depth = 0
+        @tokens.each(within: (open + 1)..) do |token|
+          depth += 1 if token.kind == :mark && token.text == "("
+          depth -= 1 if token.kind == :mark && token.text == ")"
+          break if depth < 0
+          if depth.zero? && token.kind == :mark && token.text == ","
+            parts << [] of Token
+          elsif depth.zero? && !(token.kind == :mark && token.text == ")")
+            parts.last << token
+          end
+        end
+        parts.reject(&.empty?)
+      end
+
       # SQLite matches column names without regard to case.
       private def same_names?(listed : Array(String), columns : Array(String)) : Bool
         listed.size == columns.size && listed.zip(columns).all? { |a, b| a.compare(b, case_insensitive: true).zero? }

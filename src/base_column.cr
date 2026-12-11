@@ -5,6 +5,28 @@ module CQL
   abstract class BaseColumn
     include QuotedNameCache
 
+    # What a collation may be called: PostgreSQL's ICU names carry hyphens (`en-US-x-icu`), and its
+    # libc ones dots and at signs (`en_US.utf8`, `sr_RS@latin`). A hyphen stands between two name
+    # characters: `--` would start a comment where the name is written bare.
+    COLLATION_NAME = /\A[A-Za-z_][A-Za-z0-9_.@]*(?:-[A-Za-z0-9_.@]+)*\z/
+
+    # The fractional digits a timestamp may keep.
+    TIMESTAMP_PRECISION = 0..6
+
+    # The collation the column sorts and compares by (`collation:`), nil for the database's own.
+    getter collation : String? = nil
+    # The comment kept with the column (`comment:`) where the database stores one.
+    getter comment : String? = nil
+    # The fractional seconds digits of a timestamp column (`precision:`), nil for the database's default.
+    getter precision : Int32? = nil
+
+    # :nodoc:
+    abstract def collation=(name : (String | Symbol)?)
+    # :nodoc:
+    abstract def comment=(comment : String?)
+    # :nodoc:
+    abstract def precision=(digits : Int32?)
+
     # A copy of this column owned by *table* (used for CTEs and derived tables).
     abstract def copy_to(table : Table) : BaseColumn
 

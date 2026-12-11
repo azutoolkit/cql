@@ -32,9 +32,11 @@ module CQL
             nullable: !not_null,
             default: default_value,
             primary_key: is_primary,
-            unique: unique_columns.includes?(column_name)
+            unique: unique_columns.includes?(column_name),
+            collation: table_sql.collation(column_name)
           )
           table_info.columns << column_info
+          note_untyped_collation(table_info, column_info)
         end
 
         table_info.primary_key = @db.query_all(%(SELECT name FROM pragma_table_info(?) WHERE pk > 0 ORDER BY pk), table_name, as: String)
@@ -44,6 +46,14 @@ module CQL
         read_indexes(table_info, table_sql)
 
         table_info
+      end
+
+      # CQL takes a collation on text columns only; SQLite lets any column name one.
+      private def note_untyped_collation(table : TableInfo, column : ColumnInfo) : Nil
+        return if column.type == "String"
+        column.collation.try do |collation|
+          table.notes << "column #{column.name.dump} is written without its collation (#{collation.dump}): it is not text"
+        end
       end
 
       # A lone primary key declared exactly `INTEGER` is the rowid: never NULL, though the pragma reports it as

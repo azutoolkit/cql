@@ -194,6 +194,30 @@ module CQL
       end
     end
 
+    # The options a column carries beyond its type: a collation on text, a precision on a timestamp, a comment.
+    private def column_options(table : TableInfo, column : ColumnInfo) : String
+      String.build do |str|
+        column.precision.try { |digits| str << ", precision: " << digits } if column.type == "Time"
+        str << ", collation: " << column.collation.inspect if writable_collation?(table, column)
+        column.comment.try { |text| str << ", comment: " << text.inspect }
+      end
+    end
+
+    # A collation is written on a text column when CQL's DDL can name it; a name it would refuse leaves a note.
+    private def writable_collation?(table : TableInfo, column : ColumnInfo) : Bool
+      name = column.collation
+      return false unless name && column.type == "String"
+      return true if name.matches?(BaseColumn::COLLATION_NAME)
+      table.notes << "column #{column.name.dump} is written without its collation (#{name.dump}): CQL's DDL could not write that name"
+      false
+    end
+
+    # `primary` takes neither a comment nor a collation: a key that has one says so in a note.
+    private def note_key_options(table : TableInfo, key : ColumnInfo) : Nil
+      key.comment.try { |text| table.notes << "the comment of the primary key #{key.name.dump} is not kept (#{text.dump})" }
+      key.collation.try { |name| table.notes << "the collation of the primary key #{key.name.dump} is not kept (#{name.dump})" }
+    end
+
     # Generate table definition code
     private def generate_table_definition(table : TableInfo) : String
       String.build do |str|
@@ -206,12 +230,14 @@ module CQL
           str << ", auto_increment: false" unless pk.auto_increment?
           str << ", sql_type: :#{pk.sql_type.to_s.downcase}" if pk.sql_type
           str << "\n"
+          note_key_options(table, pk)
         end
 
         has_created_at = table.columns.any? { |column| column.name == "created_at" }
         has_updated_at = table.columns.any? { |column| column.name == "updated_at" }
         timestamp_columns = table.columns.select { |column| {"created_at", "updated_at"}.includes?(column.name) }
-        use_timestamps_macro = has_created_at && has_updated_at && timestamp_columns.all? { |column| column.type == "Time" && column.sql_type.nil? } && timestamp_columns.map(&.default).uniq!.size == 1
+        use_timestamps_macro = has_created_at && has_updated_at && timestamp_columns.all? { |column| column.type == "Time" && column.sql_type.nil? && column.comment.nil? } &&
+                               timestamp_columns.map { |column| {column.default, column.precision} }.uniq!.size == 1
 
         table.columns.reject { |column| column.name == single_key.try(&.name) }.each do |column|
           if use_timestamps_macro && (column.name == "created_at" || column.name == "updated_at")
@@ -227,10 +253,15 @@ module CQL
           str << ", null: true" if column.nullable?
           str << ", default: #{column.default.inspect}" if column.default
           str << ", unique: true" if column.unique?
+          str << column_options(table, column)
           str << "\n"
         end
 
-        str << "    timestamps\n" if use_timestamps_macro
+        if use_timestamps_macro
+          str << "    timestamps"
+          timestamp_columns.first.precision.try { |digits| str << " precision: " << digits }
+          str << "\n"
+        end
         str << constraint_lines(table, composite_key: table.primary_key.size > 1 ? table.primary_key : nil)
 
         table.foreign_keys.each do |foreign_key|
@@ -424,9 +455,17 @@ module CQL
       property? unique : Bool
       property sql_type : SQLType?
       property? auto_increment : Bool
+      # The collation the column names, nil when it takes the database's or the table's own.
+      property collation : String?
+      # The column's comment, nil when it has none (SQLite keeps none).
+      property comment : String?
+      # The fractional seconds digits of a timestamp when they are not what CQL declares by default
+      # (6 on PostgreSQL and CockroachDB, 3 on MySQL); SQLite keeps none.
+      property precision : Int32?
 
       def initialize(@name : String, @type : String, @nullable : Bool = false, @default : String? = nil,
-                     @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true)
+                     @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true,
+                     @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil)
       end
 
       def null? : Bool

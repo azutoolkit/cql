@@ -83,6 +83,37 @@ module CQL
       copy
     end
 
+    # :nodoc:
+    def collation=(name : (String | Symbol)?) : Nil
+      @collation = name.try { |given| collation_name!(given.to_s) }
+    end
+
+    # :nodoc:
+    def comment=(@comment : String?) : Nil
+    end
+
+    # :nodoc:
+    def precision=(digits : Int32?) : Nil
+      @precision = digits.try { |given| timestamp_precision!(given) }
+    end
+
+    private def collation_name!(name : String) : String
+      raise ArgumentError.new("collation: applies to String columns, and #{@name} is #{Type}") unless Type == String
+      return name if name.matches?(COLLATION_NAME)
+      raise ArgumentError.new("Invalid collation name #{name.inspect} for column #{@name}")
+    end
+
+    private def timestamp_precision!(digits : Int32) : Int32
+      raise ArgumentError.new("precision: applies to timestamp columns, and #{@name} is #{Type}") unless timestamp?
+      return digits if TIMESTAMP_PRECISION.includes?(digits)
+      raise ArgumentError.new("precision: must be between 0 and 6 for the timestamp #{@name}, got #{digits}")
+    end
+
+    # `CQL::Date` is `Time`: a date column says no.
+    protected def timestamp? : Bool
+      Type == Time
+    end
+
     protected setter null : Bool
     protected setter default : DB::Any
 
@@ -136,9 +167,10 @@ module CQL
         in .timestamptz?
           raise ArgumentError.new("sql_type: :timestamptz requires Time") unless Type == Time
           raise CQL::Error.new("TIMESTAMPTZ requires PostgreSQL or CockroachDB") unless adapter.postgres_compatible?
-          return "TIMESTAMPTZ"
+          return adapter.dialect.timestamp_type("TIMESTAMPTZ", @precision)
         end
       end
+      return adapter.dialect.timestamp_type(adapter.sql_type(Type), @precision) if timestamp?
       adapter.dialect.sized_type(adapter.sql_type(Type), @size)
     end
   end
@@ -153,6 +185,10 @@ module CQL
 
     def type
       "DATE"
+    end
+
+    protected def timestamp? : Bool
+      false
     end
   end
 end

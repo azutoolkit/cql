@@ -46,12 +46,16 @@ module CQL
     # - **@param** unique [Bool] whether the column should have a unique constraint (default: false)
     # - **@param** size [Int32, nil] the size of the column (default: nil)
     # - **@param** index [Bool] whether the column should be indexed (default: false)
+    # - **@param** collation [String, Symbol, nil] the collation a String column compares and sorts by
+    # - **@param** comment [String, nil] a comment kept with the column (PostgreSQL, CockroachDB, MySQL)
+    # - **@param** precision [Int32, nil] the fractional seconds digits of a timestamp, 0 to 6
     #
     # **Example**  Adding new columns
     # ```
     # schema.alter :users do
     #   add_column :phone, String
     #   add_column :score, Int32, null: false, default: 0, index: true
+    #   add_column :seen_at, Time, precision: 6, comment: "last request"
     # end
     # ```
     def add_column(
@@ -64,11 +68,22 @@ module CQL
       size : Int32? = nil,
       index : Bool = false,
       sql_type : SQLType? = nil,
+      collation : (String | Symbol)? = nil,
+      comment : String? = nil,
+      precision : Int32? = nil,
     ) forall T
       new_column = Column(T).new(name, as_name, null, default, unique, size, sql_type: sql_type)
       new_column.table = @table
+      new_column.collation, new_column.comment, new_column.precision = collation, comment, precision
       change Expression::AddColumn.new(new_column)
+      comment_on(new_column, comment, previous: nil) if comment
       add_column_index(@table.columns[name], unique) if index
+    end
+
+    # Queues the statement that sets a column's comment; it is empty where the dialect keeps the comment
+    # in the column's definition or keeps none.
+    private def comment_on(column : BaseColumn, comment : String?, previous : String?) : Nil
+      @statements << Expression::CommentOnColumn.new(as_declared, column, comment, previous)
     end
 
     # Adds a column that points at another table, with its index and its foreign key: `references` of a
@@ -104,14 +119,16 @@ module CQL
       foreign_key constrained : Bool = true,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      comment : String? = nil,
     ) forall T
-      add_column(name, type, null: null, index: index)
+      add_column(name, type, null: null, index: index, comment: comment)
       add_foreign_key(name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
     end
 
     # Adds `created_at` and `updated_at`, filled with the current time, as `timestamps` declares them in
     # a table block. SQLite cannot add a column whose default is the current time and raises
-    # `CQL::SQLiteUnsupportedFeatureError`, which says what to write instead.
+    # `CQL::SQLiteUnsupportedFeatureError`, which says what to write instead. `precision:` is the
+    # fractional seconds digits both keep.
     #
     # **Example**
     # ```
@@ -119,9 +136,9 @@ module CQL
     #   add_timestamps
     # end
     # ```
-    def add_timestamps(null : Bool = false)
-      add_column(:created_at, Time, null: null, default: "CURRENT_TIMESTAMP")
-      add_column(:updated_at, Time, null: null, default: "CURRENT_TIMESTAMP")
+    def add_timestamps(null : Bool = false, precision : Int32? = nil)
+      add_column(:created_at, Time, null: null, default: "CURRENT_TIMESTAMP", precision: precision)
+      add_column(:updated_at, Time, null: null, default: "CURRENT_TIMESTAMP", precision: precision)
     end
 
     # Like `add_index`, the index is created but not recorded in the table's declared indexes.
@@ -168,10 +185,16 @@ module CQL
       size : Int32? = nil,
       index : Bool = false,
       sql_type : SQLType? = nil,
+      collation : (String | Symbol)? = nil,
+      comment : String? = nil,
+      precision : Int32? = nil,
     ) forall T
       removed = Column(T).new(name, as_name, null, default, unique, size, sql_type: sql_type)
       removed.table = as_declared
+      removed.collation, removed.comment, removed.precision = collation, comment, precision
       remove_index(name, unique: unique) if index
+      # Clearing the comment first gives the inverse the statement that sets it again after the column is back.
+      comment_on(removed, nil, previous: comment) if comment
       drop_column_action(name, Expression::AddColumn.new(removed))
     end
 
@@ -289,7 +312,11 @@ module CQL
         return PrimaryKey(T).new(name, auto_increment: declared.auto_increment?, default: declared.default)
       end
       Column(T).new(name, null: declared.null?, default: declared.default, unique: declared.unique?, size: size,
-        index: declared.index?, version_number: declared.version_number?)
+        index: declared.index?, version_number: declared.version_number?).tap do |column|
+        column.comment = declared.comment
+        column.collation = declared.collation if T == String
+        column.precision = declared.precision if T == Time
+      end
     end
 
     # Renames the table.
@@ -647,7 +674,7 @@ module CQL
     # alter_table.statements(schema.new_generator) # => ["ALTER TABLE users ADD COLUMN phone TEXT"]
     # ```
     def statements(visitor : Expression::Visitor) : Array(String)
-      @statements.map(&.accept(visitor))
+      @statements.map(&.accept(visitor)).reject(&.empty?)
     end
 
     # The SQL that undoes the block: the inverse of each change, last change first. A change that was not
@@ -663,7 +690,7 @@ module CQL
     # alter_table.inverse_statements(schema.new_generator) # => ["ALTER TABLE users DROP COLUMN phone"]
     # ```
     def inverse_statements(visitor : Expression::Visitor) : Array(String)
-      @statements.reverse.compact_map(&.inverse).map(&.accept(visitor))
+      @statements.reverse.compact_map(&.inverse).map(&.accept(visitor)).reject(&.empty?)
     end
 
     # :nodoc:

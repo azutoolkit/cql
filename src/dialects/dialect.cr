@@ -591,6 +591,33 @@ module Expression
       "VARCHAR(#{size})"
     end
 
+    # The type of a timestamp column keeping *precision* fractional digits; nil keeps the dialect's default.
+    def timestamp_type(column_type : String, precision : Int32?) : String
+      precision ? "#{column_type}(#{precision})" : column_type
+    end
+
+    # The current-time call for a timestamp column of *precision*; most dialects have one call for all.
+    def current_timestamp(precision : Int32?) : String
+      current_timestamp
+    end
+
+    # *column_type* compared and sorted by *collation*, a name `CQL::Column` has validated. Quoted, as
+    # PostgreSQL folds a bare name to lower case and `"C"` is not `c`.
+    def collated_type(column_type : String, collation : String) : String
+      "#{column_type} COLLATE #{quote_identifier(collation)}"
+    end
+
+    # A column definition that carries its comment, for the dialects that keep it there.
+    def commented_column(definition : String, comment : String) : String
+      definition
+    end
+
+    # The statement that sets a column's comment (nil removes it), for the dialects that keep comments
+    # apart from the definition; nil where there is no such statement.
+    def comment_on_column(table : String, column : String, comment : String?) : String?
+      "COMMENT ON COLUMN #{table}.#{column} IS #{comment ? quote_string_literal(comment) : "NULL"}"
+    end
+
     # The SQL standard's `SET TRANSACTION`, for the dialects whose `transaction_modes_sql` it is.
     protected def set_transaction_sql(isolation : CQL::IsolationLevel?, read_only : Bool) : String?
       modes = [] of String

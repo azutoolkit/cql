@@ -44,6 +44,22 @@ module CQL
         result
       end
 
+      # One row of `INFORMATION_SCHEMA.COLUMNS`: column, DATA_TYPE, COLLATION_NAME, COLUMN_COMMENT and
+      # DATETIME_PRECISION.
+      alias OptionRow = {String, String, String?, String, Int64?}
+
+      record ColumnOptions, collation : String? = nil, comment : String? = nil, precision : Int32? = nil
+
+      # What the dump writes beside each column's type. Every text column of MySQL reports a collation: only
+      # one that differs from the table's (*table_collation*) was asked for. A timestamp reports its digits
+      # unless they are the 3 CQL declares, and an empty comment is no comment.
+      def self.column_options(rows : Array(OptionRow), table_collation : String?) : Hash(String, ColumnOptions)
+        rows.to_h do |(name, data_type, collation, comment, digits)|
+          precision = digits.to_i32 if digits && digits != 3 && data_type.downcase.in?("datetime", "timestamp")
+          {name, ColumnOptions.new(collation == table_collation ? nil : collation, comment.presence, precision)}
+        end
+      end
+
       private def self.unwritable(expression : Bool, descending : Bool, other : String?) : String?
         if expression
           "indexes an expression"
@@ -64,6 +80,8 @@ module CQL
         key_columns = foreign_key_rows.group_by(&.first).transform_values(&.map(&.[1]))
         indexes = self.class.classify(mysql_index_rows(table_name), key_columns)
 
+        options = mysql_column_options(table_name)
+
         # Get columns
         @db.query_each("DESCRIBE #{@dialect.quote_identifier(table_name)}") do |col_rs|
           column_name = col_rs.read(String)
@@ -81,7 +99,10 @@ module CQL
             nullable: nullable,
             default: default_value,
             primary_key: is_primary,
-            unique: indexes.unique_columns.includes?(column_name)
+            unique: indexes.unique_columns.includes?(column_name),
+            collation: options[column_name]?.try(&.collation),
+            comment: options[column_name]?.try(&.comment),
+            precision: options[column_name]?.try(&.precision)
           )
           table_info.columns << column_info
         end
@@ -94,6 +115,17 @@ module CQL
         read_checks(table_info)
 
         table_info
+      end
+
+      private def mysql_column_options(table_name : String) : Hash(String, ColumnOptions)
+        table_collation = @db.query_all(<<-SQL, table_name, as: String?).first?
+          SELECT TABLE_COLLATION FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+          SQL
+        rows = @db.query_all(<<-SQL, table_name, as: {String, String, String?, String, Int64?})
+          SELECT COLUMN_NAME, DATA_TYPE, COLLATION_NAME, COLUMN_COMMENT, CAST(DATETIME_PRECISION AS SIGNED)
+          FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+          SQL
+        self.class.column_options(rows, table_collation)
       end
 
       # The rules are in REFERENTIAL_CONSTRAINTS; KEY_COLUMN_USAGE has the columns, in key order.

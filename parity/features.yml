@@ -2079,16 +2079,22 @@
   evidence:
   - spec/core/table_spec.cr
   - spec/core/alter_table_spec.cr
+  - spec/core/column_options_spec.cr
   source:
   - src/table.cr
   - src/column.cr
-  gap: null, size, default, unique, index only; no precision, scale, comment, collation or array
+  gap: null, size, default, unique, index, collation, comment and timestamp precision; no decimal precision and scale, no array
   phase: Schema S1-S13
 - id: migrations.table-and-column-comments
   area: Migrations & schema
   feature: Table and column comments
-  status: missing
-  gap: no comment option or COMMENT DDL
+  status: partial
+  evidence:
+  - spec/core/column_options_spec.cr
+  source:
+  - src/column.cr
+  - src/expression/schema_operations.cr
+  gap: column comments on PostgreSQL, CockroachDB and MySQL (comment option, read back and dumped); no table comments, no change_comment
   phase: Schema S1-S13
 - id: migrations.introspection-table-exists-column-exists-columns-tables-prim
   area: Migrations & schema
