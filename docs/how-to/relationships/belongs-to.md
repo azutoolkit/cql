@@ -36,7 +36,7 @@ class Comment
   property body : String = ""
   property post_id : Int64?          # nilable even when the column is NOT NULL
 
-  belongs_to :post, Post, :post_id   # or foreign_key: :post_id
+  belongs_to :post, Post             # the key is :post_id, from the association's name
 
   def initialize(@body : String = "", @post_id : Int64? = nil)
   end
@@ -47,6 +47,7 @@ Declare the foreign key nilable: `post=`, `create_post`, `delete_post` and `clea
 
 | Option | Default | Effect |
 |---|---|---|
+| third argument, or `foreign_key:` | `:<name>_id` (`:post_id` for `belongs_to :post`) | The property that holds the parent's id. Name it when it differs: `belongs_to :author, User, :user_id`. The model must declare that property before the association; a missing one is a compile error that names it. |
 | `optional:` | `true` | `comment.post` returns `Post?`. With `false` it returns `Post` and raises `InvalidAssociation` when the foreign key is `nil` or `0`, or `DB::NoResultsError` when the post is missing. |
 | `cache:` | `true` | The post is cached on the comment after the first read. With `false` it is read on every call, and `preload(:post)` silently skips it. |
 

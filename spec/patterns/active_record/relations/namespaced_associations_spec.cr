@@ -63,6 +63,21 @@ module NamespacedFk
     property label : String = ""
     property owner_id : Int64?
 
+    belongs_to :owner, Owner # no key given: :owner_id
+
+    def initialize(@label = "", @owner_id = nil); end
+  end
+
+  # The same table read through a required association: an option by name leaves the key derived.
+  class Collar
+    include CQL::ActiveRecord::Model(Int64)
+    db_context schema: NamespacedFkDB, table: :nsfk_badges
+
+    property label : String = ""
+    property owner_id : Int64?
+
+    belongs_to :owner, Owner, optional: false
+
     def initialize(@label = "", @owner_id = nil); end
   end
 
@@ -153,6 +168,24 @@ describe "associations of namespaced models" do
     pet = owner.pets.create(name: "Rex")
 
     pet.owner.try(&.name).should eq("Ada")
+  end
+
+  it "derives the belongs_to key from the association name when none is given" do
+    CQL::ActiveRecord::AssociationRegistry::NamespacedFk__Badge__belongs_to__owner::FOREIGN_KEY.should eq(:owner_id)
+    owner = NamespacedFk::Owner.create!(name: "Ada")
+    badge = NamespacedFk::Badge.new("Gold")
+    badge.owner = owner
+    badge.save!
+
+    badge.owner_id.should eq(owner.id)
+    NamespacedFk::Badge.find!(badge.id!).owner.try(&.name).should eq("Ada")
+    NamespacedFk::Badge.preload(:owner).all.first.owner.try(&.name).should eq("Ada")
+  end
+
+  it "keeps the derived key when only an option is given" do
+    owner = NamespacedFk::Owner.create!(name: "Ada")
+    NamespacedFk::Collar.new("Red", owner.id).owner.name.should eq("Ada")
+    expect_raises(CQL::ActiveRecord::Relations::BaseRelation::InvalidAssociation) { NamespacedFk::Collar.new("Red").owner }
   end
 
   it "joins many_to_many targets through owner_id and the demodulized target name plus _id" do

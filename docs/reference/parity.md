@@ -83,7 +83,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 
 | Feature | Status | Specs (or source) | Gap | Phase |
 | :--- | :--- | :--- | :--- | :--- |
-| belongs_to | Done | `spec/patterns/active_record/relations/belongs_to_spec.cr`, `spec/patterns/active_record/relations/belongs_to_enhanced_spec.cr` | — | — |
+| belongs_to | Done | `spec/patterns/active_record/relations/belongs_to_spec.cr`, `spec/patterns/active_record/relations/belongs_to_enhanced_spec.cr`, `spec/patterns/active_record/relations/namespaced_associations_spec.cr` | — | — |
 | has_one | Done | `spec/patterns/active_record/relations/has_one_spec.cr`, `spec/patterns/active_record/relations/has_one_enhanced_spec.cr` | — | — |
 | has_many | Done | `spec/patterns/active_record/relations/has_many_spec.cr`, `spec/patterns/active_record/relations/has_many_enhanced_spec.cr`, `spec/patterns/active_record/collection_spec.cr` | — | — |
 | has_many :through | Partial | `spec/patterns/active_record/relations/many_to_many_spec.cr`, `spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr` | Only many_to_many ... join_through: (two belongs_to-style keys on a join model); no has_many through: an arbitrary association (e.g. through a has_many). | Phase 6 (persistence and associations) |

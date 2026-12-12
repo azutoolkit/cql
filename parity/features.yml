@@ -541,6 +541,7 @@
   evidence:
   - spec/patterns/active_record/relations/belongs_to_spec.cr
   - spec/patterns/active_record/relations/belongs_to_enhanced_spec.cr
+  - spec/patterns/active_record/relations/namespaced_associations_spec.cr
   source:
   - src/active_record/relations/belongs_to.cr
 - id: associations.has-one

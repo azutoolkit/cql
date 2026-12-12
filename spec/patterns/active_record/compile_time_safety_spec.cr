@@ -102,6 +102,48 @@ describe "CQL compile-time safety" do
     error.should contain("unsupported dependent option `:restrict_with_error`")
   end
 
+  it "says the belongs_to key was derived when the model has no such property, and how to name another" do
+    success, _output, error = Snippets.compile <<-CRYSTAL
+      require "./src/cql"
+
+      class DerivedKeyAuthor
+        include CQL::ActiveRecord::Model(Int64)
+      end
+
+      class DerivedKeyBook
+        include CQL::ActiveRecord::Model(Int64)
+
+        property writer_id : Int64?
+
+        belongs_to :author, DerivedKeyAuthor
+      end
+      CRYSTAL
+
+    success.should be_false
+    error.should contain("CQL belongs_to error in DerivedKeyBook: foreign key `:author_id`, derived from the association name, is not defined")
+    error.should contain("belongs_to :author, DerivedKeyAuthor, :your_key")
+  end
+
+  it "says the same when the belongs_to target is defined after the model" do
+    success, _output, error = Snippets.compile <<-CRYSTAL
+      require "./src/cql"
+
+      class LateKeyBook
+        include CQL::ActiveRecord::Model(Int64)
+
+        belongs_to :author, LateKeyAuthor
+      end
+
+      class LateKeyAuthor
+        include CQL::ActiveRecord::Model(Int64)
+      end
+      CRYSTAL
+
+    success.should be_false
+    error.should contain("foreign key `:author_id`, derived from the association name, is not defined")
+    error.should contain("belongs_to :author, LateKeyAuthor, :your_key")
+  end
+
   it "raises a clear error when belongs_to foreign key type does not match target primary key type" do
     success, _output, error = Snippets.compile <<-CRYSTAL
       require "./src/cql"

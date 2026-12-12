@@ -144,7 +144,7 @@ end
 
 | Macro | Signature | Defaults |
 | :--- | :--- | :--- |
-| `belongs_to` | `belongs_to :user, User, :user_id, optional: true` | optional (reader returns `User?`) |
+| `belongs_to` | `belongs_to :user, User` (key `:user_id`; name another as the third argument) | optional (reader returns `User?`) |
 | `has_one` | `has_one :profile, Profile, :user_id, dependent: :destroy` | `dependent: :destroy`; also `:delete`, `:nullify` |
 | `has_many` | `has_many :posts, Post, :user_id, dependent: :nullify` | `dependent: :nullify`; also `:destroy`, `:delete_all`, `:restrict_with_error`; `foreign_key:` may be named |
 | `many_to_many` | `many_to_many :tags, Tag, join_through: PostTag` | `dependent: :nullify`; also `:destroy`, `:delete_all` |

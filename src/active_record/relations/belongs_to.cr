@@ -12,7 +12,7 @@ module CQL::ActiveRecord::Relations
     # Define the belongs_to association with enhanced features
     # - **param** : assoc (Symbol) - Association name
     # - **param** : klass (Class) - Associated model class
-    # - **param** : foreign_key (Symbol) - Foreign key column name
+    # - **param** : foreign_key (Symbol) - Foreign key column name; `:<assoc>_id` when left out
     # - **param** : optional (Bool) - Whether association can be nil
     # - **param** : cache (Bool) - Whether to cache the associated record
     #
@@ -23,13 +23,18 @@ module CQL::ActiveRecord::Relations
     #   db_context AcmeDB, :comments
     #
     #   property user_id : Int64?
-    #   belongs_to :user, User, :user_id
+    #   belongs_to :user, User # the key is :user_id
+    #
+    #   property author_id : Int64?
+    #   belongs_to :writer, User, :author_id
     # end
     # ```
-    macro belongs_to(assoc, klass, foreign_key, optional = true, cache = true)
+    macro belongs_to(assoc, klass, foreign_key = nil, optional = true, cache = true)
       {% unless assoc.is_a?(SymbolLiteral) %}
         {{ raise "CQL belongs_to error in #{@type}: association name must be a symbol literal, for example `belongs_to :user, User, :user_id`." }}
       {% end %}
+      {% derived_key = foreign_key.is_a?(NilLiteral) %}
+      {% foreign_key = "#{assoc.id}_id".id.symbolize if derived_key %}
       {% unless foreign_key.is_a?(SymbolLiteral) %}
         {{ raise "CQL belongs_to error in #{@type}: foreign_key must be a symbol literal, for example `belongs_to :user, User, :user_id`." }}
       {% end %}
@@ -40,12 +45,17 @@ module CQL::ActiveRecord::Relations
         TARGET = {{klass}}
         ASSOCIATION = {{assoc}}
         FOREIGN_KEY = {{foreign_key}}
+        DERIVED_KEY = {{derived_key}}
       end
 
       {% if target_model = klass.resolve? %}
         {% fk_getter = @type.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
         {% unless fk_getter %}
-          {{ raise "CQL belongs_to error in #{@type}: foreign key `#{foreign_key}` is not defined. Add a typed getter/property before the association, for example `property #{foreign_key.id} : #{klass}.id_type?`." }}
+          {% if derived_key %}
+            {{ raise "CQL belongs_to error in #{@type}: foreign key `#{foreign_key}`, derived from the association name, is not defined. Add a typed getter/property before the association, for example `property #{foreign_key.id} : #{klass}.id_type?`, or name the key the model has: `belongs_to #{assoc}, #{klass}, :your_key`." }}
+          {% else %}
+            {{ raise "CQL belongs_to error in #{@type}: foreign key `#{foreign_key}` is not defined. Add a typed getter/property before the association, for example `property #{foreign_key.id} : #{klass}.id_type?`." }}
+          {% end %}
         {% end %}
         {% target_id_getter = target_model.methods.find { |method| method.name == "id!" && method.args.empty? } %}
         {% if target_id_getter %}

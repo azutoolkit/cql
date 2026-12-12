@@ -112,7 +112,11 @@ module CQL
           {% if kind == :belongs_to %}
             {% fk_getter = owner.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
             {% unless fk_getter %}
-              {{ raise "CQL belongs_to error in #{owner}: foreign key `#{foreign_key}` is not defined. Add a typed getter/property before the association, for example `property #{foreign_key.id} : #{target}.id_type?`." }}
+              {% if metadata.constant(:DERIVED_KEY) %}
+                {{ raise "CQL belongs_to error in #{owner}: foreign key `#{foreign_key}`, derived from the association name, is not defined. Add a typed getter/property before the association, for example `property #{foreign_key.id} : #{target}.id_type?`, or name the key the model has: `belongs_to #{metadata.constant(:ASSOCIATION)}, #{target}, :your_key`." }}
+              {% else %}
+                {{ raise "CQL belongs_to error in #{owner}: foreign key `#{foreign_key}` is not defined. Add a typed getter/property before the association, for example `property #{foreign_key.id} : #{target}.id_type?`." }}
+              {% end %}
             {% end %}
 
             {% target_id_getter = target.methods.find { |method| method.name == "id!" && method.args.empty? } %}
