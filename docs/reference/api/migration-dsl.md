@@ -124,7 +124,10 @@ Methods available inside `schema.table :name do ... end` (and on a `CQL::Table`)
 | `text(name, ..., size: nil)` | `String` | |
 | `varchar(name, ..., size: nil)` | `String` | |
 | `boolean(name, ...)` | `Bool` | |
-| `timestamp(name, ...)` | `Time` | |
+| `timestamp(name, ...)` | `Time` | `zone: true` is `timestamptz`. |
+| **`timestamptz(name, as: nil, null: false, default: nil, unique: false, index: false, precision: nil)`** | `Time` | A timestamp kept with its time zone: `TIMESTAMPTZ` on PostgreSQL and CockroachDB. MySQL and SQLite have one timestamp type and declare that, so one schema runs on all four. (`timestamp ..., sql_type: :timestamptz` is the strict form: it raises on MySQL and SQLite.) |
+| **`time(name, as: nil, null: false, default: nil, unique: false, index: false, precision: nil)`** | written and compared as text (`"09:30:00"`); read as `Time::Span`, the time since midnight (text on SQLite) | A time of day without a date: `TIME`, with `precision:` 0 to 6 fractional digits. See the note under [Column types](#column-types). |
+| **`enum_column(name, values:, as: nil, null: false, default: nil, unique: false, index: false, check_name: nil)`** | `String` | One of a fixed list of strings: `ENUM('a', 'b')` on MySQL; elsewhere a string column and a check constraint named `chk_<table>_<column>_values` (`check_name:` gives another name). The values are written as escaped literals; an empty list or a value given twice raises `ArgumentError`. `enum` is a Crystal keyword, hence the name. |
 | `date(name, ...)` | `Time`, declared `DATE` | |
 | `json(name, ...)` | `JSON::Any` | |
 | `blob(name, ..., size: nil)` | `Slice(UInt8)` | |
@@ -172,6 +175,8 @@ end
 | `collation` | `String` or `Symbol` | none | `COLLATE <name>` after the type of a `String` column (`column`, `text`, `varchar`, `add_column`). PostgreSQL and CockroachDB get the name double-quoted, so write it as the database lists it (`"C"`, `"en-US-x-icu"`); MySQL and SQLite get it bare (`utf8mb4_bin`, `NOCASE`). The name may hold letters, digits, `_`, `.`, `@` and `-`; anything else, or a column that is not a `String`, raises `ArgumentError`. A schema-qualified collation (`pg_catalog."C"`) cannot be written |
 | `comment` | `String` | none | Kept with the column: `COMMENT ON COLUMN t.c IS '...'` after the table on PostgreSQL and CockroachDB, `COMMENT '...'` in the definition on MySQL. SQLite has no column comments, so there it stays in the declaration only. On `column`, the typed helpers of the table above (not `primary`, `lock_version` or `timestamps`), `references`, `reference_column`, `add_column` and `add_reference`. An empty comment is no comment: PostgreSQL removes it |
 | `precision` | `Int32` | none | Fractional seconds digits of a timestamp, 0 to 6 (`timestamp`, `timestamps`, `column ..., Time`, `add_column`, `add_timestamps`): `TIMESTAMP(p)` on PostgreSQL and CockroachDB (their default keeps 6), `DATETIME(p)` on MySQL (CQL's default is 3), with a current-time default written `NOW(p)` there. SQLite keeps what it is given and the type stays `TIMESTAMP`. Another type or a value outside 0 to 6 raises `ArgumentError`. On a `decimal` it is the number of digits kept in all (1 or more) |
+| `array` | `Bool` | `false` | An array of the column's type: `integer :scores, array: true` is `INTEGER[]`. On `column`, the typed helpers (not `enum_column`, `primary` or `lock_version`) and `add_column`. `change_column` keeps it. PostgreSQL and CockroachDB only: MySQL and SQLite raise `CQL::MySqlUnsupportedFeatureError` / `CQL::SQLiteUnsupportedFeatureError` when the table's SQL is built. Declared, read back and dumped; see the note under [Column types](#column-types) for values |
+| `zone` | `Bool` | `false` | On `timestamp`, `column ..., Time` and `add_column ..., Time`: the column is a `timestamptz`. Another type raises `ArgumentError` |
 | `scale` | `Int32` | none | Digits a `decimal` keeps after the point, 0 to its `precision` (which it needs): `decimal :price, precision: 10, scale: 2` is `NUMERIC(10, 2)`. Without `precision` the column is a bare `NUMERIC` / `DECIMAL`: any size on PostgreSQL and SQLite, `DECIMAL(10, 0)` on MySQL |
 
 ```crystal
@@ -200,11 +205,21 @@ end
 | `Time::Span` | `INTERVAL` | `INTERVAL` | `TIME` | `INTERVAL` |
 | `Slice(UInt8)` | `BLOB` | `BYTEA` | `BLOB` | `BYTEA` |
 | `decimal` (`CQL::Decimal` in `add_column`) | `NUMERIC(p, s)` | `NUMERIC(p, s)` | `DECIMAL(p, s)` | `NUMERIC(p, s)` |
+| `timestamptz`, `zone: true` | `TIMESTAMP` | `TIMESTAMPTZ(p)` | `DATETIME(p)` | `TIMESTAMPTZ(p)` |
+| `time` (`CQL::TimeOfDay` in `add_column`) | `TIME` | `TIME(p)` | `TIME(p)` | `TIME(p)` |
+| `enum_column` | `TEXT` + `CHECK (c IN (...))` | `VARCHAR` + `CHECK (c IN (...))` | `ENUM(...)` | as PostgreSQL |
+| `array: true` | raises | `<type>[]` | raises | `<type>[]` |
 | `JSON::Any` | `TEXT` | `JSONB` | `JSON` | `JSONB` |
 | auto-increment primary key | `INTEGER PRIMARY KEY AUTOINCREMENT` | `<type> GENERATED ALWAYS AS IDENTITY PRIMARY KEY` | `<type> PRIMARY KEY AUTO_INCREMENT` | as PostgreSQL |
 | `timestamps` default | `DEFAULT (datetime('now'))` | `DEFAULT CURRENT_TIMESTAMP` | `DEFAULT NOW(3)` | `DEFAULT CURRENT_TIMESTAMP` |
 
 `CQL::Adapter::Postgres.sql_type(Int64)` returns the mapping.
+
+What the newer types do with values:
+
+- **`time`**: insert and compare with text (`values(opens_at: "09:30:00")`, `where(opens_at: "09:30:00")`); a `Time::Span` is not a value the query builder binds. CQL's PostgreSQL driver and MySQL read the column as `Time::Span`; SQLite gives the text back. A connection of the `pg` shard (crystal-pg) does not decode `TIME`: select it as text there. On MySQL `TIME` is also what `interval` declares, so `schema.database` and the schema dump read a `time` column back as an interval.
+- **`enum_column`**: an ordinary `String` to queries and models. A value outside the list is refused by the database, not by CQL. In `schema.alter` add the column and its check yourself (`add_column :status, String` and `add_check "status IN ('draft', 'live')"`): there is no `add_column` form that writes MySQL's `ENUM`. The check names the column, and `rename_column` does not rewrite it: drop and add the check when you rename an enum column. `change_column` does not touch the check either, and on MySQL replaces the `ENUM` type with the one you name.
+- **`array: true`**: CQL declares, reads back (`schema.database`) and dumps the column (a `VARCHAR(n)[]` element's size is not read back, as for a plain `VARCHAR(n)`). The query builder and models neither bind nor read `Array(T)` values: write and read such a column with `schema.exec` and SQL array literals (`'{1,2}'`) or through the driver.
 
 ### Indexes and constraints
 

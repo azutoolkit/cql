@@ -198,8 +198,9 @@ module CQL
     # The options a column carries beyond its type: a collation on text, a precision on a timestamp, a comment.
     private def column_options(table : TableInfo, column : ColumnInfo) : String
       String.build do |str|
-        column.precision.try { |digits| str << ", precision: " << digits } if column.type.in?("Time", "BigDecimal")
+        column.precision.try { |digits| str << ", precision: " << digits } if column.type.in?("Time", "BigDecimal") || column.time_of_day?
         column.scale.try { |digits| str << ", scale: " << digits } if column.type == "BigDecimal"
+        str << ", array: true" if column.array?
         str << ", collation: " << column.collation.inspect if writable_collation?(table, column)
         column.comment.try { |text| str << ", comment: " << text.inspect }
       end
@@ -209,6 +210,10 @@ module CQL
     private def writable_collation?(table : TableInfo, column : ColumnInfo) : Bool
       name = column.collation
       return false unless name && column.type == "String"
+      if column.values
+        table.notes << "enum column #{column.name.dump} is written without its collation (#{name.dump}): enum_column takes none"
+        return false
+      end
       return true if name.matches?(BaseColumn::COLLATION_NAME)
       table.notes << "column #{column.name.dump} is written without its collation (#{name.dump}): CQL's DDL could not write that name"
       false
@@ -249,6 +254,10 @@ module CQL
 
           if column.type == "UUID"
             str << "    column #{symbol(column.name)}, UUID"
+          elsif values = column.values
+            str << "    enum_column #{symbol(column.name)}, values: #{values.inspect}"
+          elsif column.time_of_day?
+            str << "    time #{symbol(column.name)}"
           else
             str << "    #{get_column_method(column.type)} #{symbol(column.name)}"
           end
@@ -493,10 +502,20 @@ module CQL
       # The digits a decimal column (`type` is `"BigDecimal"`) keeps after the point; its `precision` is
       # the digits it keeps in all. Both are nil for a decimal declared without them.
       property scale : Int32?
+      # An array of `type` (PostgreSQL and CockroachDB).
+      property? array : Bool
+      # A time of day without a date (`TIME`). Its `type` is `"Time::Span"` on PostgreSQL and CockroachDB (the
+      # time since midnight) and `"String"` on SQLite. MySQL's `TIME` is also what CQL declares an interval
+      # as there, so it reads as an interval and this is false.
+      property? time_of_day : Bool
+      # The values of a MySQL `ENUM` column, nil for any other column. Elsewhere an enum column is a string
+      # column and a check constraint, which is in the table's `checks`.
+      property values : Array(String)?
 
       def initialize(@name : String, @type : String, @nullable : Bool = false, @default : String? = nil,
                      @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true,
-                     @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil, @scale : Int32? = nil)
+                     @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil, @scale : Int32? = nil,
+                     @array : Bool = false, @time_of_day : Bool = false, @values : Array(String)? = nil)
       end
 
       def null? : Bool

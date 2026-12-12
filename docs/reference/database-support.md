@@ -110,6 +110,10 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | `change_table_comment` | nothing runs; the declaration changes | `COMMENT ON TABLE` | `ALTER TABLE <t> COMMENT = '...'` | as PostgreSQL |
 | `precision:` on a timestamp | type stays `TIMESTAMP` | `TIMESTAMP(p)` | `DATETIME(p)`, default `NOW(p)` | as PostgreSQL |
 | `decimal` column | `NUMERIC(p, s)`: stored as a 64-bit integer or float; saving a record refuses a value neither holds exactly (more than 15 significant digits, unless they are a float's own shortest form) | `NUMERIC(p, s)`, exact | `DECIMAL(p, s)`, stored exactly but read by the `mysql` shard as `Float64`: saving a record refuses a value a float does not hand back as written | as PostgreSQL |
+| `timestamptz` column (`zone: true`) | the one `TIMESTAMP` | `TIMESTAMPTZ` | the one `DATETIME` | as PostgreSQL |
+| `time` column | `TIME`, kept and read as text | `TIME(p)`, read as `Time::Span` by CQL's driver | `TIME(p)`, read as `Time::Span`; read back by introspection as an interval | as PostgreSQL |
+| `enum_column` | `TEXT` and a check constraint | `VARCHAR` and a check constraint | `ENUM(...)`, no check | as PostgreSQL |
+| `array: true` | raises `SQLiteUnsupportedFeatureError` | `<type>[]`: declared, read back and dumped; values are not bound or read by the query builder | raises `MySqlUnsupportedFeatureError` | as PostgreSQL |
 | `add_column` | `ADD COLUMN`, with `DEFAULT`; `index: true` adds `CREATE INDEX` | same | same | same |
 | `remove_column` | `DROP COLUMN` (3.35+) | yes | yes | yes |
 | `rename_column` | `RENAME COLUMN` | `RENAME COLUMN` | `CHANGE old new <type> [DEFAULT ...] [NOT NULL] [AUTO_INCREMENT]` | `RENAME COLUMN` |

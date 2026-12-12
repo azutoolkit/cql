@@ -44,7 +44,7 @@ module CQL
       "BigDecimal"
     end
 
-    def type
+    protected def element_type : String
       @table.not_nil!.schema.adapter.dialect.decimal_type(@precision, @scale)
     end
   end

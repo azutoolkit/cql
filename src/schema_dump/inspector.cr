@@ -34,6 +34,21 @@ module CQL
         {match[1]?.try(&.to_i), match[2]?.try(&.to_i)}
       end
 
+      # Whether *declared* is a time of day (`TIME`, `TIME(3)`), and the fractional digits it names.
+      def self.time_of_day(declared : String) : {Bool, Int32?}
+        match = declared.match(/\A\s*TIME\s*(?:\(\s*(\d)\s*\))?(?:\s+WITHOUT\s+TIME\s+ZONE)?\s*\z/i) || return {false, nil}
+        {true, match[1]?.try(&.to_i)}
+      end
+
+      # The values of a MySQL `enum('a','b')` type as `DESCRIBE` writes it, nil for any other type. A quote
+      # inside a value is doubled there, and a backslash is written twice.
+      def self.enum_values(declared : String) : Array(String)?
+        match = declared.match(/\A\s*enum\((.*)\)\s*\z/im) || return
+        match[1].scan(/'((?:[^'\\]|''|\\.)*)'/m).map do |value|
+          value[1].gsub(/''|\\(.)/m) { |escaped| escaped == "''" ? "'" : escaped[1].to_s }
+        end
+      end
+
       # The name of the Crystal type a column of *sql_type* is read as; `String` for a type it does not know.
       abstract def crystal_type(sql_type : String) : String
 

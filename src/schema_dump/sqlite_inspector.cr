@@ -36,7 +36,8 @@ module CQL
             unique: unique_columns.includes?(column_name),
             collation: table_sql.collation(column_name),
             precision: decimal.try(&.first),
-            scale: decimal.try(&.last)
+            scale: decimal.try(&.last),
+            time_of_day: Inspector.time_of_day(column_type).first
           )
           table_info.columns << column_info
           note_untyped_collation(table_info, column_info)

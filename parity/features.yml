@@ -1617,10 +1617,12 @@
   evidence:
   - spec/postgres/binary_spec.cr
   - spec/postgres/wire_spec.cr
+  - spec/core/new_column_types_spec.cr
   source:
   - src/postgres/types/binary.cr
   - src/postgres/types/param.cr
-  gap: native driver binds/reads arrays, but Table DSL and CQL::Any have no Array(T) column type
+  - src/column.cr
+  gap: array columns are declared (`array` option), read back and dumped, and the native driver binds/reads arrays, but the query builder and models (CQL::Any, DB::Any) take no Array(T) value
   phase: Later
 - id: infrastructure.database-specific-types-json-jsonb
   area: Infrastructure (locking, encryption, instrumentation, …)
@@ -1928,7 +1930,7 @@
   feature: Schema type mapping per adapter
   status: done
   evidence:
-  - spec/core/column_types_spec.cr
+  - spec/core/new_column_types_spec.cr
   - spec/core/native_sql_types_spec.cr
   - spec/integration/dialects/dialect_spec.cr
   source:
@@ -1988,7 +1990,7 @@
   feature: Column defaults in CREATE TABLE
   status: done
   evidence:
-  - spec/core/column_types_spec.cr
+  - spec/core/new_column_types_spec.cr
   - spec/integration/dialects/dialect_spec.cr
   - spec/core/alter_table_spec.cr
   source:
@@ -2103,11 +2105,12 @@
   - spec/core/alter_table_spec.cr
   - spec/core/column_options_spec.cr
   - spec/core/decimal_spec.cr
+  - spec/core/new_column_types_spec.cr
   source:
   - src/table.cr
   - src/column.cr
   - src/decimal_column.cr
-  gap: null, size, default, unique, index, collation, comment, timestamp precision and decimal precision and scale; no array
+  gap: null, size, default, unique, index, collation, comment, timestamp precision, decimal precision and scale, array and zone; array values are not bound or read by models
   phase: Schema S1-S13
 - id: migrations.table-and-column-comments
   area: Migrations & schema
@@ -2239,7 +2242,7 @@
   source:
   - src/table.cr
   - src/cql.cr
-  gap: jsonb/interval/uuid columns only; no create_enum, enable_extension, citext/hstore/inet/ltree/money (SQLType has only Text, Timestamptz)
+  gap: jsonb/interval/uuid/time/timestamptz columns and enum_column (MySQL ENUM, a check elsewhere); no create_enum, enable_extension, citext/hstore/inet/ltree/money
   phase: Schema S1-S13
 - id: migrations.generated-virtual-stored-columns
   area: Migrations & schema

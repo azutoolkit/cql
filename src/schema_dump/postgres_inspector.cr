@@ -44,6 +44,9 @@ module CQL
                    collation_name, datetime_precision, numeric_precision, numeric_scale,
                    (SELECT col_description(att.attrelid, att.attnum) FROM pg_attribute att
                     WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
+                      AND att.attname = column_name AND NOT att.attisdropped),
+                   (SELECT format_type(att.atttypid, att.atttypmod) FROM pg_attribute att
+                    WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
                       AND att.attname = column_name AND NOT att.attisdropped)
             FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name = $1
@@ -60,6 +63,15 @@ module CQL
           numeric_scale = col_rs.read(Int32?)
           decimal = column_type == "numeric"
           comment = col_rs.read(String?)
+          array = column_type == "ARRAY"
+          # An array reports no size of its own: `format_type` writes its element, `numeric(4,1)[]`.
+          if array
+            column_type = col_rs.read(String).rchop("[]")
+            digits, numeric_precision, numeric_scale = self.class.element_size(column_type)
+            column_type = column_type.sub(/\(.*?\)/, "")
+            decimal = column_type == "numeric"
+          end
+          time_of_day = column_type == "time without time zone"
 
           column_info = ColumnInfo.new(
             name: column_name,
@@ -73,7 +85,9 @@ module CQL
             collation: collation,
             comment: comment,
             precision: decimal ? numeric_precision : self.class.timestamp_precision(column_type, digits),
-            scale: decimal && numeric_precision ? numeric_scale : nil
+            scale: decimal && numeric_precision ? numeric_scale : nil,
+            array: array,
+            time_of_day: time_of_day
           )
           table_info.columns << column_info
         end
@@ -89,7 +103,15 @@ module CQL
       # A timestamp's fractional digits when they are not the 6 PostgreSQL keeps by default; dates and
       # intervals report digits of their own, which are not a column option.
       def self.timestamp_precision(data_type : String, digits : Int32?) : Int32?
-        digits if data_type.starts_with?("timestamp") && digits != 6
+        digits if (data_type.starts_with?("timestamp") || data_type == "time without time zone") && digits != 6
+      end
+
+      # What an array's element type, as `format_type` writes it, says in parentheses: the fractional
+      # digits of a time or timestamp, or a numeric's precision and scale.
+      def self.element_size(element_type : String) : {Int32?, Int32?, Int32?}
+        match = element_type.match(/\((\d+)(?:,(\d+))?\)/) || return {nil, nil, nil}
+        return {nil, match[1].to_i, match[2]?.try(&.to_i) || 0} if element_type.starts_with?("numeric")
+        {match[1].to_i, nil, nil}
       end
 
       # pg_constraint keeps a key's columns and the columns they reference as two parallel arrays.
@@ -229,7 +251,7 @@ module CQL
         when "timestamp without time zone", "timestamp", "timestamp with time zone" then "Time"
         when "uuid"                                                                 then "UUID"
         when "date"                                                                 then "Date"
-        when "interval"                                                             then "Time::Span"
+        when "interval", "time without time zone"                                   then "Time::Span"
         when "bytea"                                                                then "Slice(UInt8)"
         when "jsonb", "json"                                                        then "JSON::Any"
         when "numeric"                                                              then "BigDecimal"

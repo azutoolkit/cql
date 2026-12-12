@@ -694,6 +694,37 @@ module Expression
       precision ? "#{column_type}(#{precision})" : column_type
     end
 
+    # The type of a timestamp kept with its time zone. Only PostgreSQL and CockroachDB have one; elsewhere
+    # it is the database's one timestamp type.
+    def zoned_timestamp_type(column_type : String, precision : Int32?) : String
+      timestamp_type(column_type, precision)
+    end
+
+    # The type of a time of day keeping *precision* fractional digits.
+    def time_of_day_type(precision : Int32?) : String
+      precision ? "TIME(#{precision})" : "TIME"
+    end
+
+    # The name of the Crystal type a time of day is read as: the time since midnight.
+    def time_of_day_value_type : String
+      "Time::Span"
+    end
+
+    # The type of an array of *element_type*.
+    def array_type(element_type : String) : String
+      raise CQL::DialectError.new(display_name, "array columns", "store the list as JSON (`json`) or in a table of its own")
+    end
+
+    # The type of a column held to *values*: the string type, with `enum_check` holding it to the list.
+    def enum_type(string_type : String, values : Array(String)) : String
+      string_type
+    end
+
+    # The condition that holds *column* (already quoted) to *values*; nil where the type itself does.
+    def enum_check(column : String, values : Array(String)) : String?
+      "#{column} IN (#{values.join(", ") { |value| quote_string_literal(value) }})"
+    end
+
     # The type of an exact decimal column: `NUMERIC`, `NUMERIC(precision)` or `NUMERIC(precision, scale)`.
     def decimal_type(precision : Int32?, scale : Int32?) : String
       "NUMERIC#{decimal_size(precision, scale)}"

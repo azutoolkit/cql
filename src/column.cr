@@ -37,6 +37,10 @@ module CQL
     property? index : Index? = nil
     # :nodoc:
     property? version_number : Bool = false
+    # Declared with `array: true`: an array of the column's type (PostgreSQL and CockroachDB).
+    getter? array : Bool = false
+    # Declared with `zone: true` or `timestamptz`: a timestamp kept with its time zone where the database has one.
+    getter? zone : Bool = false
 
     # Create a new column instance; the type is the class's type argument (`Column(String)`).
     # Tables add columns with `Table#column` instead.
@@ -105,6 +109,16 @@ module CQL
       @precision = digits.try { |given| timestamp_precision!(given) }
     end
 
+    # :nodoc:
+    def array=(@array : Bool) : Nil
+    end
+
+    # :nodoc:
+    def zone=(zone : Bool) : Nil
+      raise ArgumentError.new("zone: applies to timestamp columns, and #{@name} is #{Type}") if zone && !timestamp?
+      @zone = zone
+    end
+
     private def collation_name!(name : String) : String
       raise ArgumentError.new("collation: applies to String columns, and #{@name} is #{Type}") unless Type == String
       return name if name.matches?(COLLATION_NAME)
@@ -170,7 +184,14 @@ module CQL
       strict_type.to_s
     end
 
+    # The column's SQL type as the table's dialect writes it.
     def type
+      element = element_type
+      array? ? @table.not_nil!.schema.adapter.dialect.array_type(element) : element
+    end
+
+    # The type of the column, or of one element when it is an array.
+    protected def element_type : String
       adapter = @table.not_nil!.schema.adapter
       if explicit = @sql_type
         case explicit
@@ -183,6 +204,7 @@ module CQL
           return adapter.dialect.timestamp_type("TIMESTAMPTZ", @precision)
         end
       end
+      return adapter.dialect.zoned_timestamp_type(adapter.sql_type(Type), @precision) if zone?
       return adapter.dialect.timestamp_type(adapter.sql_type(Type), @precision) if timestamp?
       adapter.dialect.sized_type(adapter.sql_type(Type), @size)
     end
@@ -196,12 +218,71 @@ module CQL
       DateColumn(Type).new(@name, nil, @null, sql_type: @sql_type).tap(&.table=(table))
     end
 
-    def type
+    protected def element_type : String
       "DATE"
     end
 
     protected def timestamp? : Bool
       false
+    end
+  end
+
+  # The type to name for a time of day where a Crystal type is asked for:
+  # `add_column :opens_at, CQL::TimeOfDay`. In a table block it is `time`.
+  module TimeOfDay
+  end
+
+  # A time of day without a date (`Table#time`): `TIME`. It is written and compared as text
+  # (`"09:30:00"`), which every database reads as a time, and read back as the time since midnight
+  # (`Time::Span`) except on SQLite, which gives the text. (Generic like `DateColumn`, and always
+  # `TimeOfDayColumn(String)`.)
+  class TimeOfDayColumn(Type) < Column(Type)
+    def copy_to(table : Table) : BaseColumn
+      TimeOfDayColumn(Type).new(@name, nil, @null).tap(&.table=(table))
+    end
+
+    # :nodoc:
+    def precision=(digits : Int32?) : Nil
+      if digits && !TIMESTAMP_PRECISION.includes?(digits)
+        raise ArgumentError.new("precision: must be between 0 and 6 for the time #{@name}, got #{digits}")
+      end
+      @precision = digits
+    end
+
+    # :nodoc:
+    def collation=(name : (String | Symbol)?) : Nil
+      raise ArgumentError.new("collation: applies to String columns, and #{@name} is a time of day") if name
+    end
+
+    # A model holds a time of day as the database's driver reads it, not as the text it is written as.
+    def model_type : String
+      @table.not_nil!.schema.adapter.dialect.time_of_day_value_type
+    end
+
+    protected def element_type : String
+      @table.not_nil!.schema.adapter.dialect.time_of_day_type(@precision)
+    end
+  end
+
+  # A column that holds one of a fixed list of strings (`Table#enum_column`): `ENUM(...)` on MySQL, a
+  # string column elsewhere, where the table adds a check constraint holding it to the list.
+  class EnumColumn(Type) < Column(Type)
+    getter values : Array(String) = [] of String
+
+    # :nodoc:
+    def values=(values : Array(String)) : Nil
+      raise ArgumentError.new("values: needs at least one value for the enum #{@name}") if values.empty?
+      raise ArgumentError.new("values: holds #{values.find { |value| values.count(value) > 1 }.inspect} twice for the enum #{@name}") if values.uniq.size != values.size
+      @values = values.dup
+    end
+
+    def copy_to(table : Table) : BaseColumn
+      EnumColumn(Type).new(@name, nil, @null).tap(&.values=(@values)).tap(&.table=(table))
+    end
+
+    protected def element_type : String
+      adapter = @table.not_nil!.schema.adapter
+      adapter.dialect.enum_type(adapter.sql_type(Type), @values)
     end
   end
 end

@@ -104,7 +104,8 @@ module CQL
             collation: options[column_name]?.try(&.collation),
             comment: options[column_name]?.try(&.comment),
             precision: decimal.try(&.first) || options[column_name]?.try(&.precision),
-            scale: decimal.try(&.last)
+            scale: decimal.try(&.last),
+            values: Inspector.enum_values(column_type)
           )
           table_info.columns << column_info
         end

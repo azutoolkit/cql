@@ -295,6 +295,14 @@ module Expression
       format_returning(columns)
     end
 
+    def zoned_timestamp_type(column_type : String, precision : Int32?) : String
+      timestamp_type("TIMESTAMPTZ", precision)
+    end
+
+    def array_type(element_type : String) : String
+      "#{element_type}[]"
+    end
+
     # A value holding a backslash becomes an `E'...'` literal with backslashes doubled, which reads the same
     # whether `standard_conforming_strings` is on or off; a plain literal would treat `\` as an escape when off.
     protected def quote_string_literal(value : String) : String

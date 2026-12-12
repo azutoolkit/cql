@@ -71,10 +71,22 @@ module CQL
       collation : (String | Symbol)? = nil,
       comment : String? = nil,
       precision : Int32? = nil,
+      array : Bool = false,
+      zone : Bool = false,
     ) forall T
+      # A marker type is told apart here, not by an overload: the compiler picks this method for
+      # `CQL::Decimal` and `CQL::TimeOfDay` whenever the call names none of the other overload's own options.
+      {% if T == CQL::TimeOfDay %}
+        refuse_string_and_zone_options!("time of day", name, size, sql_type, collation, zone)
+        return add_time_of_day(name, as_name, null, default, unique, index, comment, precision, array)
+      {% elsif T == CQL::Decimal %}
+        refuse_string_and_zone_options!("decimal", name, size, sql_type, collation, zone)
+        return add_column(name, type, as_name, null, default, unique, index, comment, precision, scale: nil, array: array)
+      {% end %}
       new_column = Column(T).new(name, as_name, null, default, unique, size, sql_type: sql_type)
       new_column.table = @table
       new_column.collation, new_column.comment, new_column.precision = collation, comment, precision
+      new_column.array, new_column.zone = array, zone
       change Expression::AddColumn.new(new_column)
       comment_on(new_column, comment, previous: nil) if comment
       add_column_index(@table.columns[name], unique) if index
@@ -99,13 +111,42 @@ module CQL
       comment : String? = nil,
       precision : Int32? = nil,
       scale : Int32? = nil,
+      array : Bool = false,
     )
       new_column = DecimalColumn(String).new(name, as_name, null, default, unique).decimal(precision, scale)
       new_column.table = @table
-      new_column.comment = comment
+      new_column.comment, new_column.array = comment, array
       change Expression::AddColumn.new(new_column)
       comment_on(new_column, comment, previous: nil) if comment
       add_column_index(@table.columns[name], unique) if index
+    end
+
+    # `add_column :opens_at, CQL::TimeOfDay`: a time of day, as `time` declares it in a table block.
+    private def add_time_of_day(name, as_name, null, default, unique, index, comment, precision, array) : Nil
+      new_column = time_of_day(@table, name, as_name, null, default, unique, comment, precision, array)
+      change Expression::AddColumn.new(new_column)
+      comment_on(new_column, comment, previous: nil) if comment
+      add_column_index(@table.columns[name], unique) if index
+    end
+
+    private def remove_time_of_day(name, as_name, null, default, unique, index, comment, precision, array) : Nil
+      removed = time_of_day(as_declared, name, as_name, null, default, unique, comment, precision, array)
+      remove_index(name, unique: unique) if index
+      comment_on(removed, nil, previous: comment) if comment
+      drop_column_action(name, Expression::AddColumn.new(removed))
+    end
+
+    # The options of the general `add_column` that mean nothing for a time of day or a decimal.
+    private def refuse_string_and_zone_options!(kind : String, name : Symbol, size, sql_type, collation, zone : Bool) : Nil
+      return unless size || sql_type || collation || zone
+      raise ArgumentError.new("size:, sql_type:, collation: and zone: do not apply to the #{kind} #{name}")
+    end
+
+    private def time_of_day(table : Table, name, as_name, null, default, unique, comment, precision, array) : TimeOfDayColumn(String)
+      column = TimeOfDayColumn(String).new(name, as_name, null, default, unique)
+      column.table = table
+      column.comment, column.precision, column.array = comment, precision, array
+      column
     end
 
     # Queues the statement that sets a column's comment; it is empty where the dialect keeps the comment
@@ -301,10 +342,20 @@ module CQL
       collation : (String | Symbol)? = nil,
       comment : String? = nil,
       precision : Int32? = nil,
+      array : Bool = false,
+      zone : Bool = false,
     ) forall T
+      {% if T == CQL::TimeOfDay %}
+        refuse_string_and_zone_options!("time of day", name, size, sql_type, collation, zone)
+        return remove_time_of_day(name, as_name, null, default, unique, index, comment, precision, array)
+      {% elsif T == CQL::Decimal %}
+        refuse_string_and_zone_options!("decimal", name, size, sql_type, collation, zone)
+        return remove_column(name, type, as_name, null, default, unique, index, comment, precision, scale: nil, array: array)
+      {% end %}
       removed = Column(T).new(name, as_name, null, default, unique, size, sql_type: sql_type)
       removed.table = as_declared
       removed.collation, removed.comment, removed.precision = collation, comment, precision
+      removed.array, removed.zone = array, zone
       remove_index(name, unique: unique) if index
       # Clearing the comment first gives the inverse the statement that sets it again after the column is back.
       comment_on(removed, nil, previous: comment) if comment
@@ -323,10 +374,11 @@ module CQL
       comment : String? = nil,
       precision : Int32? = nil,
       scale : Int32? = nil,
+      array : Bool = false,
     )
       removed = DecimalColumn(String).new(name, as_name, null, default, unique).decimal(precision, scale)
       removed.table = as_declared
-      removed.comment = comment
+      removed.comment, removed.array = comment, array
       remove_index(name, unique: unique) if index
       comment_on(removed, nil, previous: comment) if comment
       drop_column_action(name, Expression::AddColumn.new(removed))
@@ -450,6 +502,10 @@ module CQL
         column.comment = declared.comment
         column.collation = declared.collation if T == String
         column.precision = declared.precision if T == Time && !declared.is_a?(DecimalColumn)
+        if declared.is_a?(Column)
+          column.array = declared.array?
+          column.zone = declared.zone? if T == Time
+        end
       end
     end
 

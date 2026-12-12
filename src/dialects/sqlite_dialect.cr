@@ -352,6 +352,19 @@ module Expression
       column_type
     end
 
+    # Declared `TIME`, which SQLite keeps as the text it is given.
+    def time_of_day_type(precision : Int32?) : String
+      "TIME"
+    end
+
+    def time_of_day_value_type : String
+      "String"
+    end
+
+    def array_type(element_type : String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("array columns", "store the list as JSON (`json`) or in a table of its own")
+    end
+
     # SQLite's collations (`NOCASE`, `RTRIM`, `BINARY`, or one the application registers) are bare names.
     def collated_type(column_type : String, collation : String) : String
       "#{column_type} COLLATE #{collation}"

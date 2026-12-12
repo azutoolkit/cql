@@ -351,6 +351,19 @@ module Expression
       precision ? "DATETIME(#{precision})" : column_type
     end
 
+    def array_type(element_type : String) : String
+      raise CQL::MySqlUnsupportedFeatureError.new("array columns", "store the list as JSON (`json`) or in a table of its own")
+    end
+
+    # MySQL has the type itself, so no check is needed.
+    def enum_type(string_type : String, values : Array(String)) : String
+      "ENUM(#{values.join(", ") { |value| quote_string_literal(value) }})"
+    end
+
+    def enum_check(column : String, values : Array(String)) : String?
+      nil
+    end
+
     def decimal_type(precision : Int32?, scale : Int32?) : String
       "DECIMAL#{decimal_size(precision, scale)}"
     end

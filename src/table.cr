@@ -53,15 +53,30 @@ module CQL
       end
     {% end %}
 
-    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp date json interval blob decimal] %}
+    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp timestamptz date time json interval blob decimal enum_column] %}
       def {{helper.id}}(*args, comment : String, **options)
         {{helper.id}}(*args, **options).tap(&.comment=(comment))
       end
     {% end %}
 
-    {% for helper in %w[column timestamp] %}
+    {% for helper in %w[column timestamp timestamptz time] %}
       def {{helper.id}}(*args, precision : Int32, **options)
         {{helper.id}}(*args, **options).tap(&.precision=(precision))
+      end
+    {% end %}
+
+    # `array: true` makes the column an array of its type (PostgreSQL and CockroachDB; the others raise
+    # when the table's SQL is built).
+    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp timestamptz date time json interval blob decimal] %}
+      def {{helper.id}}(*args, array : Bool, **options)
+        {{helper.id}}(*args, **options).tap(&.array=(array))
+      end
+    {% end %}
+
+    # `zone: true` keeps the time zone where the database has a type for it: `timestamptz`.
+    {% for helper in %w[column timestamp] %}
+      def {{helper.id}}(*args, zone : Bool, **options)
+        {{helper.id}}(*args, **options).tap(&.zone=(zone))
       end
     {% end %}
 
@@ -712,6 +727,67 @@ module CQL
       col.table = self
       @columns[name] = col
       col.index = index ? add_index(columns: [name], unique: unique) : nil
+      col
+    end
+
+    # Adds a timestamp kept with its time zone: `TIMESTAMPTZ` on PostgreSQL and CockroachDB. MySQL and
+    # SQLite have one timestamp type and declare that. Same as `timestamp ..., zone: true`.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :sessions do
+    #   timestamptz :seen_at
+    #   timestamptz :expires_at, precision: 0, null: true
+    # end
+    # ```
+    def timestamptz(name : Symbol, as as_name : String? = nil, null : Bool = false, default : DB::Any = nil, unique : Bool = false, index : Bool = false)
+      timestamp(name, as_name, null, default, unique, index).tap(&.zone=(true))
+    end
+
+    # Adds a time of day without a date (`TIME`). Its values are text such as `"09:30:00"`.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :shops do
+    #   time :opens_at
+    #   time :closes_at, precision: 0, null: true
+    # end
+    # ```
+    def time(name : Symbol, as as_name : String? = nil, null : Bool = false, default : DB::Any = nil, unique : Bool = false, index : Bool = false)
+      col = TimeOfDayColumn(String).new(name, as_name, null, default, unique)
+      col.table = self
+      @columns[name] = col
+      col.index = index ? add_index(columns: [name], unique: unique) : nil
+      col
+    end
+
+    # Adds a column held to a fixed list of strings: `ENUM(...)` on MySQL; elsewhere a string column and a
+    # check constraint named `chk_<table>_<column>_values` (pass `check_name:` when that is longer than
+    # the database allows). The values are written as escaped literals. (`enum` is a Crystal keyword,
+    # hence the name.)
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :posts do
+    #   enum_column :status, values: %w[draft live], default: "draft"
+    # end
+    # ```
+    def enum_column(name : Symbol, values : Array(String), as as_name : String? = nil, null : Bool = false, default : DB::Any = nil,
+                    unique : Bool = false, index : Bool = false, check_name : (String | Symbol)? = nil)
+      col = EnumColumn(String).new(name, as_name, null, default, unique)
+      col.values = values
+      col.table = self
+      @columns[name] = col
+      col.index = index ? add_index(columns: [name], unique: unique) : nil
+      dialect = schema.adapter.dialect
+      # Named as the column's definition names it, so the check finds the column whatever its case.
+      checked = schema.quote_identifiers ? dialect.quote_identifier(name.to_s) : name.to_s
+      dialect.enum_check(checked, col.values).try do |condition|
+        check(condition, name: check_name || "chk_#{table_name}_#{name}_values")
+      end
       col
     end
 
