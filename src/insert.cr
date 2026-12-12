@@ -69,6 +69,7 @@ module CQL
     # AcmeDB.insert.into(:users).values(name: "John", email: "john@example.com").last_insert_id
     # ```
     def last_insert_id(as type : PrimaryKeyType = Int64)
+      refuse_composite_key!("last_insert_id")
       return commit.last_insert_id unless adapter.dialect.supports_returning?
       back(primary_key.name).get!(type)
     end
@@ -102,6 +103,7 @@ module CQL
     # The insert with `RETURNING` the table's declared primary key (`id` when none is declared),
     # as `{sql, params}`. PostgreSQL and CockroachDB fetch the new key this way.
     def returning_primary_key_sql
+      refuse_composite_key!("returning_primary_key_sql")
       own_back = @back
       @back = [Expression::Column.new(primary_key)]
       begin
@@ -109,6 +111,14 @@ module CQL
       ensure
         @back = own_back
       end
+    end
+
+    private def refuse_composite_key!(call : String) : Nil
+      table = @table || return
+      key = table.composite_primary_key || return
+      raise ArgumentError.new(
+        "Table #{table.table_name} has the composite primary key (#{key.join(", ")}), so #{call} has no single key to return: " \
+        "insert with commit, or name the columns to return with back")
     end
 
     private def primary_key : BaseColumn

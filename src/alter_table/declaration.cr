@@ -33,12 +33,14 @@ module CQL
         @table.indexes.reject!(&.keys.any? { |key| key.to_s == column })
         @table.foreign_keys.reject!(&.columns.any? { |key| key.to_s == column })
         @table.unique_constraints.reject!(&.columns.any? { |key| key.to_s == column })
+        @table.composite_primary_key = nil if @table.composite_primary_key.try(&.any? { |key| key.to_s == column })
       end
 
       def apply(action : Expression::RenameColumn) : Nil
         renamed = action.renamed || return
         undeclare(action.old_name)
         declare(renamed)
+        @table.composite_primary_key = @table.composite_primary_key.try(&.map { |key| key.to_s == action.old_name ? renamed.name : key })
       end
 
       def apply(action : Expression::ChangeColumn | Expression::ChangeDefault | Expression::ChangeNull) : Nil

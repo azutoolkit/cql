@@ -45,6 +45,11 @@ module CQL
       end
 
       private def validate_primary_key!(model_name : String, table_name : Symbol, table : CQL::Table, primary_key : Symbol) : Nil
+        if key = table.composite_primary_key
+          raise SchemaMappingError.new(
+            "CQL schema mapping error in #{model_name}: table `#{table_name}` declares the composite primary key (#{key.join(", ")}), and a model maps one key column: its updates and deletes by `#{primary_key}` alone would reach every row sharing that value. Read and write the table with `schema.query`, `schema.insert`, `schema.update` and `schema.delete`."
+          )
+        end
         declared = table.primary_key.try(&.name)
         return if declared.nil? || declared == primary_key
 

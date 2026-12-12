@@ -285,13 +285,14 @@ describe CQL::SchemaDump do
       end
     end
 
-    it "keeps the columns of a composite primary key, as a unique constraint in key order with a note" do
+    it "writes a composite primary key after its columns, in key order" do
       with_sqlite_dump("CREATE TABLE pairs (x INTEGER NOT NULL, y INTEGER NOT NULL, note TEXT, PRIMARY KEY (y, x))") do |dumper|
         table = dumped_table(dumper.generate_schema_content(:PairsDB, :pairs_db), "pairs")
 
         table.should contain("    integer :x\n    integer :y\n")
-        table.should contain("    unique [:y, :x]\n    # the primary key (y, x) is written as a unique constraint")
+        table.should contain("    primary_key [:y, :x]\n")
         table.should_not contain("    primary ")
+        table.should_not contain("unique")
       end
     end
 
@@ -488,7 +489,7 @@ describe CQL::SchemaDump do
         table.should contain(%(    # index "ix_incl" is not dumped: it is invalid, or has INCLUDE columns, an operator class or a collation of its own\n))
         pairs = dumped_table(content, "dump_ix_pairs")
         pairs.should contain("    integer :x\n    integer :y\n")
-        pairs.should contain("    unique [:y, :x]\n")
+        pairs.should contain("    primary_key [:y, :x]\n")
         pairs.should contain(%(    # index "dump_ix_pairs_r_excl" is not dumped: it backs an exclusion constraint\n))
       ensure
         dumper.try(&.close)

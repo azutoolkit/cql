@@ -619,6 +619,11 @@ module Expression
         end
         definitions.concat(columns_sql)
 
+        node.table.composite_primary_key.try do |key|
+          key.each { |column| validate_column!(column) }
+          definitions << @dialect.define_primary_key(key, @quote_identifiers)
+        end
+
         # Define foreign keys (if any)
         unless node.table.foreign_keys.empty?
           fks_sql = node.table.foreign_keys.map do |foreign_key|

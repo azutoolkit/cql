@@ -252,7 +252,8 @@ module CQL
             str << "    #{get_column_method(column.type)} #{symbol(column.name)}"
           end
           str << ", sql_type: :#{column.sql_type.to_s.downcase}" if column.sql_type
-          str << ", null: true" if column.nullable?
+          # SQLite lets the columns of a primary key be null; the table DSL declares them required.
+          str << ", null: true" if column.nullable? && !(table.primary_key.size > 1 && column.primary_key?)
           str << ", default: #{column.default.inspect}" if column.default
           str << ", unique: true" if column.unique?
           str << column_options(table, column)
@@ -285,9 +286,8 @@ module CQL
       notes = table.notes.dup
       declared = table.columns.map(&.name).to_set
       String.build do |str|
-        if composite_key
-          str << "    unique [#{symbols(composite_key)}]\n"
-          notes << "the primary key (#{composite_key.join(", ")}) is written as a unique constraint: the table DSL has one-column primary keys"
+        if composite_key && !undeclared_column?(composite_key, declared, "the primary key", notes)
+          str << "    primary_key [#{symbols(composite_key)}]\n"
         end
         table.unique_constraints.each do |unique|
           next if undeclared_column?(unique.columns, declared, "unique constraint on", notes)

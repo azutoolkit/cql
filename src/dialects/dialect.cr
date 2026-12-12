@@ -263,6 +263,9 @@ module Expression
     # Defines a unique constraint.
     abstract def define_unique_constraint(constraint : CQL::UniqueConstraint, quote : Bool = false) : String
 
+    # Defines a primary key over several columns, as a table constraint.
+    abstract def define_primary_key(columns : Array(Symbol), quote : Bool = false) : String
+
     # Defines a check constraint.
     abstract def define_check_constraint(constraint : CQL::CheckConstraint, quote : Bool = false) : String
   end
@@ -579,6 +582,10 @@ module Expression
     end
 
     # Common constraint implementations
+    def define_primary_key(columns : Array(Symbol), quote : Bool = false) : String
+      "PRIMARY KEY (#{ddl_names(columns, quote)})"
+    end
+
     def define_unique_constraint(constraint : CQL::UniqueConstraint, quote : Bool = false) : String
       build_sql(64) do |str|
         constraint.name.try { |name| str << "CONSTRAINT " << ddl_name(name, quote) << " " }

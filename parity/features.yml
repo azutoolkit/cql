@@ -1602,9 +1602,14 @@
 - id: infrastructure.composite-primary-keys
   area: Infrastructure (locking, encryption, instrumentation, …)
   feature: Composite primary keys
-  status: missing
-  gap: Table#primary and models take one key column; only composite foreign keys/unique constraints exist
-  phase: Later
+  status: partial
+  evidence:
+  - spec/core/composite_primary_key_spec.cr
+  source:
+  - src/table.cr
+  - src/schema_dump.cr
+  gap: 'primary_key [:a, :b] in the table DSL, DDL and schema dump; models take one key column (find, update and associations by a composite key are missing)'
+  phase: Phase 6 (persistence and associations)
 - id: infrastructure.database-specific-types-postgresql-arrays-array-t
   area: Infrastructure (locking, encryption, instrumentation, …)
   feature: 'Database-specific types: PostgreSQL arrays (Array(T))'
