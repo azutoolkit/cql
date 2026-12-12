@@ -66,6 +66,9 @@ end
 - A text column's `collation:`, a timestamp's `precision:` (when it is not the default CQL declares) and a column's
   `comment:` are written, and a table's comment as `table_comment "..."` at the top of its block. SQLite keeps no
   comment and no precision, and a collation on a SQLite column that is not text leaves a `#` comment instead.
+- A PostgreSQL foreign key that is deferrable is written with `deferrable: :deferred` or `:immediate` (SQLite's is not
+  read). A foreign key or check added with `validate: false` and not validated since is written like any other and
+  leaves a `#` comment saying so.
 - A `NUMERIC` or `DECIMAL` column becomes `decimal`, with its `precision:` and `scale:` when it declares them. MySQL's
   `UNSIGNED` and `ZEROFILL` on one are not written: the table DSL has no word for them.
 - `created_at` plus `updated_at` become `timestamps`. Defaults are copied as the database reports them, as strings.

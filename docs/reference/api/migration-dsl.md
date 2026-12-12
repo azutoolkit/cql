@@ -213,10 +213,10 @@ end
 | **`index(columns, unique: false, name: nil, where: nil)`**, `add_index(...)` | name `idx_<t>_<columns>` | `CREATE [UNIQUE] INDEX IF NOT EXISTS ...` after the table (no `IF NOT EXISTS` on MySQL). The same name again replaces the earlier index; a name over 63 characters raises `ArgumentError`. `where:` and expressions: see [Index options](#index-options). |
 | **`unique(columns, name: nil)`** | unnamed | `CONSTRAINT <name> UNIQUE (...)` |
 | **`check(condition : String, name: nil)`** | unnamed | `CONSTRAINT <name> CHECK (...)`; the condition is written into the statement as it is, so it must be trusted SQL; raises `CQL::MySqlUnsupportedFeatureError` on MySQL |
-| **`foreign_key(columns : Array(Symbol), references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key (`:id` if that table is not declared) | `FOREIGN KEY (...) REFERENCES t (...) ON DELETE ... ON UPDATE ...`; unnamed unless `name:` (MySQL names it `fk_<t>_<columns>`); PostgreSQL omits `NO ACTION` clauses |
+| **`foreign_key(columns : Array(Symbol), references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action, deferrable: nil)`** | `references_columns` defaults to the referenced table's primary key (`:id` if that table is not declared) | `FOREIGN KEY (...) REFERENCES t (...) ON DELETE ... ON UPDATE ...`; unnamed unless `name:` (MySQL names it `fk_<t>_<columns>`); PostgreSQL omits `NO ACTION` clauses. `deferrable:` is under [Constraint options](#constraint-options) |
 | `foreign_key(column : Symbol, references:, ...)` | | single-column form |
-| **`references(name, to: nil, column: nil, type: Int64, null: false, index: true, foreign_key: true, on_delete: :no_action, on_update: :no_action)`** | column `<name>_id`, table the plural of `name` | The column, its index and its foreign key in one line: `references :post, on_delete: :cascade`. The key is named `fk_<table>_<column>`, the name `add_reference` gives it and `remove_reference` drops; when that is not a plain identifier of at most 63 characters, the database names the key |
-| **`references(name, polymorphic: true, type: Int64, null: false, index: true)`** | columns `<name>_id` and `<name>_type` | A reference to a row of any table: the id, a string column for the table or model it belongs to, and one index on `(<name>_type, <name>_id)`. No foreign key, so `to:`, `column:`, `on_delete:` and `on_update:` do not compile with it, and `foreign_key: true` raises `ArgumentError`. The index is named `idx_<t>_<name>_type_<name>_id`; when that is longer than 63 characters, pass `index: false` and declare the index with a `name:`. `polymorphic_reference(id_column, type_column, ...)` is the same with both names written out. Models have no polymorphic association yet: read and write the two columns yourself |
+| **`references(name, to: nil, column: nil, type: Int64, null: false, index: true, foreign_key: true, on_delete: :no_action, on_update: :no_action, deferrable: nil)`** | column `<name>_id`, table the plural of `name` | The column, its index and its foreign key in one line: `references :post, on_delete: :cascade`. The key is named `fk_<table>_<column>`, the name `add_reference` gives it and `remove_reference` drops; when that is not a plain identifier of at most 63 characters, the database names the key |
+| **`references(name, polymorphic: true, type: Int64, null: false, index: true)`** | columns `<name>_id` and `<name>_type` | A reference to a row of any table: the id, a string column for the table or model it belongs to, and one index on `(<name>_type, <name>_id)`. No foreign key, so `to:`, `column:`, `on_delete:`, `on_update:` and `deferrable:` do not compile with it, and `foreign_key: true` raises `ArgumentError`. The index is named `idx_<t>_<name>_type_<name>_id`; when that is longer than 63 characters, pass `index: false` and declare the index with a `name:`. `polymorphic_reference(id_column, type_column, ...)` is the same with both names written out. Models have no polymorphic association yet: read and write the two columns yourself |
 | `reference_column(column, references:, ...)` | | The same with both names written out, and the form to call on a table object (`table.reference_column :post_id, references: :posts`) |
 
 `columns` is one `Symbol` or an `Array(Symbol)` (`index :email`, `unique [:a, :b]`), and for an index also a `String` expression; a `name:` is a `String` or a `Symbol`. `unique_constraint` and `check_constraint` are the earlier names of `unique` and `check`: they still work and are [deprecated](#deprecated-names).
@@ -305,15 +305,19 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | **`rename_table(new_name)`** | | Statements before it in the block use the old name, statements after it the new one |
 | **`add_index(columns, unique: false, name: nil, where: nil, concurrently: false)`** | name `idx_<t>_<columns>`, as in a table block | One `Symbol`, a `String` expression, or an `Array` of them. No `IF NOT EXISTS`. The index is created in the database, not added to the table's declared `indexes`. See [Index options](#index-options) |
 | **`remove_index(columns, unique: false, name: nil, where: nil, concurrently: false)`**, **`remove_index(name: ..., concurrently: false)`** | | Drops `idx_<t>_<columns>`, the name `add_index` and `index` derive, or the index named. `remove_index :email` means the index on the column `email`, never an index named `email`. `unique:` and `where:` are not sent: they say what the [inverse](#inverses) creates |
-| **`add_foreign_key(columns, references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action)`** | `references_columns` defaults to the referenced table's primary key, name `fk_<t>_<columns>` | `foreign_key(...)` is the same method. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
+| **`add_foreign_key(columns, references:, references_columns: nil, name: nil, on_delete: :no_action, on_update: :no_action, deferrable: nil, validate: true)`** | `references_columns` defaults to the referenced table's primary key, name `fk_<t>_<columns>` | `foreign_key(...)` is the same method. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite. `deferrable:` and `validate:` are under [Constraint options](#constraint-options) |
 | **`remove_foreign_key(name)`**, **`remove_foreign_key(name = nil, columns:, references:, ...)`** | | The second form takes `add_foreign_key`'s arguments, for the [inverse](#inverses), and without a name drops `fk_<t>_<columns>`. Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite |
-| **`add_reference(name, to: nil, column: nil, type: Int64, null: true, index: true, foreign_key: true, on_delete: :no_action, on_update: :no_action)`** | column `<name>_id`, table the plural of `name`, `null: true` as for `add_column` | `add_column`, `add_index` and `add_foreign_key` in one line. SQLite cannot add the foreign key and raises: pass `foreign_key: false` there. `add_reference_column(column, references:, ...)` is the same with both names written out |
+| **`add_reference(name, to: nil, column: nil, type: Int64, null: true, index: true, foreign_key: true, on_delete: :no_action, on_update: :no_action, deferrable: nil)`** | column `<name>_id`, table the plural of `name`, `null: true` as for `add_column` | `add_column`, `add_index` and `add_foreign_key` in one line. SQLite cannot add the foreign key and raises: pass `foreign_key: false` there. `add_reference_column(column, references:, ...)` is the same with both names written out |
 | **`remove_reference(name, ...)`** | the arguments of `add_reference` | Drops the foreign key (`fk_<t>_<column>`), the index, then the column. The arguments are not compared with the database: they say what the [inverse](#inverses) adds back, so repeat what `add_reference` was given. A key under another name is not found: one the database named itself (a plain `foreign_key` without `name:` in a table block on PostgreSQL, a table created from a [dumped schema file](../../how-to/migrations/schema-dump-and-validation.md), which writes keys without their names), or one created before the table was renamed (it keeps `fk_<old table>_<column>`). For those, drop it with `remove_foreign_key "<its name>"` and pass `foreign_key: false`. SQLite cannot drop a foreign key and raises: pass `foreign_key: false` there, which works for a reference added without one (SQLite also refuses to drop a column that a foreign key declared in the table block uses). The declaration forgets the column together with the declared indexes, foreign keys and unique constraints that name it (as PostgreSQL drops them; MySQL keeps a multi-column index on its remaining columns), and a rollback of the removal declares only the column again. `remove_reference_column(column, references:, ...)` is the same with both names written out |
 | **`add_reference(name, polymorphic: true, type: Int64, null: true, index: true)`**, **`remove_reference(name, polymorphic: true, ...)`** | columns `<name>_id` and `<name>_type` | Adds or removes the two columns of a polymorphic reference and the index on `(<name>_type, <name>_id)`. No foreign key, so it also runs on SQLite |
 | **`add_timestamps(null: false, precision: nil)`** | | Adds `created_at` and `updated_at` with the current time as default, as `timestamps` in a table block. Raises on SQLite, which cannot add such a column to an existing table: add the columns nullable and fill them |
 | **`remove_timestamps(null: false, precision: nil)`** | | Drops `updated_at` and `created_at`. `null:` and `precision:` say what they were, for the [inverse](#inverses), which is `add_timestamps` (so rolling it back raises on SQLite) |
-| **`add_check(condition, name: nil)`** | name `chk_<t>_<8 hex digits>`, derived from the condition | The condition is written into the statement as it is, so it must be trusted SQL. Raises on SQLite and on MySQL (`CQL::MySqlUnsupportedFeatureError`, as `check` in a table block does) |
+| **`add_check(condition, name: nil, validate: true)`** | name `chk_<t>_<8 hex digits>`, derived from the condition | The condition is written into the statement as it is, so it must be trusted SQL. Raises on SQLite and on MySQL (`CQL::MySqlUnsupportedFeatureError`, as `check` in a table block does) |
 | **`remove_check(condition, name: nil)`**, **`remove_check(name: ...)`** | | Drops the name `add_check` derives for the same condition, or the constraint named. A check declared without a name in a table block was named by the database: drop it by `name:` (the condition form raises `CQL::Error` for it) |
+| **`validate_foreign_key(name)`**, **`validate_foreign_key(columns: ...)`** | | `VALIDATE CONSTRAINT`: checks the rows of a key added with `validate: false`. The second form takes the name `add_foreign_key` derives, `fk_<t>_<columns>`. PostgreSQL and CockroachDB; raises on MySQL and SQLite. See [Constraint options](#constraint-options) |
+| **`validate_check(condition)`**, **`validate_check(name: ...)`** | | The same for a check added with `validate: false`: the one `add_check` named for the condition, or the one named |
+| **`add_exclusion(definition, name: nil)`** | name `excl_<t>_<8 hex digits>`, derived from the definition | `ADD CONSTRAINT <name> EXCLUDE <definition>`: no two rows may match on every listed element. The definition is what follows `EXCLUDE` and is written into the statement as it is, so it must be trusted SQL. PostgreSQL only: CockroachDB raises `CQL::DialectError`, MySQL and SQLite their unsupported-feature errors. Not recorded in the table's declaration |
+| **`remove_exclusion(definition, name: nil)`**, **`remove_exclusion(name: ...)`** | | Drops the name `add_exclusion` derives for the same definition, or the constraint named. The definition is what the [inverse](#inverses) adds back |
 | **`add_unique(columns, name: nil)`** | name `uq_<t>_<columns>` | Raises on SQLite: use `add_index ..., unique: true` there |
 | **`remove_unique(columns, name: nil)`**, **`remove_unique(name: ...)`** | | Drops `uq_<t>_<columns>` or the constraint named (`DROP INDEX` on MySQL). A unique constraint declared without a name in a table block is dropped by `name:` |
 | **`change_default(column, to:)`**, **`change_default(column, from:, to:)`** | | `to: nil` drops the default. `from:` is the default the column had (`nil` for none), for the [inverse](#inverses). Existing rows keep their values. `"CURRENT_TIMESTAMP"` on a `Time` column is the database's current time. Raises on SQLite |
@@ -321,6 +325,51 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | **`change_comment(column, comment)`**, **`change_comment(column, comment, from:)`** | | Sets the column's comment; `nil` removes it. `from:` is the comment it had (`nil` for none), for the [inverse](#inverses). `COMMENT ON COLUMN` on PostgreSQL and CockroachDB; MySQL restates the column (`MODIFY COLUMN`), so the column must be declared as the database has it; SQLite runs nothing and only the declaration changes. Raises `CQL::Error` for a column the schema does not declare. |
 | **`change_table_comment(comment)`**, **`change_table_comment(comment, from:)`** | | Sets the [table's comment](#comments); `nil` removes it. `from:` as above. `COMMENT ON TABLE` on PostgreSQL and CockroachDB, `ALTER TABLE <t> COMMENT = '...'` on MySQL (an empty comment is none there); SQLite runs nothing. |
 | **`rename_index(old_name, new_name)`** | | The old name may carry its schema (`"app.idx_users_phone"`); the new one is a plain name. Raises on SQLite: `remove_index`, then `add_index` |
+
+### Constraint options
+
+```crystal
+schema.table :bookings do
+  primary :id, Int64
+  references :room, deferrable: :deferred # checked at commit
+end
+
+schema.alter :bookings do
+  add_foreign_key :guest_id, references: :guests, validate: false # existing rows are not checked
+  add_check "seats > 0", validate: false
+  add_exclusion "USING gist (room_id WITH =, during WITH &&)", name: :no_double_booking
+end
+
+schema.alter :bookings do
+  validate_foreign_key columns: :guest_id # checks the rows, in a statement of its own
+  validate_check "seats > 0"
+end
+```
+
+| Option | On | Behavior |
+| :--- | :--- | :--- |
+| `deferrable: :deferred` | `foreign_key`, `references`, `add_foreign_key`, `add_reference`, and the reversible `remove_foreign_key` / `remove_reference` | `DEFERRABLE INITIALLY DEFERRED`: the key is checked when the transaction commits, so rows may be written in any order |
+| `deferrable: :immediate` | the same | `DEFERRABLE INITIALLY IMMEDIATE`: checked at each statement unless a transaction says `SET CONSTRAINTS ... DEFERRED`. Any other value raises `ArgumentError` |
+| `validate: false` | `add_foreign_key`, `add_check` | `NOT VALID`: the constraint applies to new and changed rows at once and the rows the table holds are not checked, so adding it does not scan the table. `validate_foreign_key` / `validate_check` check them later |
+
+`deferrable:` works on PostgreSQL and, in a table block, on SQLite; MySQL (`CQL::MySqlUnsupportedFeatureError`) and
+CockroachDB (`CQL::DialectError`) check a key at each statement and raise. `validate: false` and the `validate_*`
+verbs work on PostgreSQL and CockroachDB and raise on MySQL and SQLite. Rolling back `validate_*` does nothing: the
+constraint stays, validated. A check added with `validate: false` is in the table's declaration like any other.
+
+{% hint style="info" %}
+Adding a constraint `NOT VALID` and validating it later keeps the table writable only when the two run in separate
+transactions: put `validate_foreign_key` / `validate_check` in a migration of its own. Each migration, and each
+`schema.alter` call made outside `schema.transaction`, commits by itself. In one `change` the lock taken by the
+`ADD CONSTRAINT` is held until the migration commits. On CockroachDB `NOT VALID` and `VALIDATE CONSTRAINT` are
+generated SQL that has not been run against a CockroachDB server.
+{% endhint %}
+
+`deferrable:` on a reference declared with `foreign_key: false` raises `ArgumentError`: there is no key to defer.
+`validate_foreign_key columns:` looks for `fk_<t>_<columns>`: a key added under a `name:` of its own, or one whose
+derived name is longer than 63 characters, is validated by that name. The inverse of the reversible
+`remove_foreign_key` adds the key back validated, whatever it was. The `gist` example above compares an integer with
+`=`, which needs PostgreSQL's `btree_gist` extension (`CREATE EXTENSION btree_gist`).
 
 ### Index options
 
@@ -389,6 +438,9 @@ alter.inverse_statements(schema.new_generator)
 | `remove_foreign_key columns: :team_id, references: :teams` | `add_foreign_key` | `columns:` and `references:` are given |
 | `add_check`, `add_unique` | `remove_check`, `remove_unique` | always |
 | `remove_check "price > 0"`, `remove_unique [:a, :b]` (with `name:`) | `add_check`, `add_unique` | the condition or the columns are given |
+| `add_exclusion` | `remove_exclusion` | always |
+| `remove_exclusion "USING gist (...)"` (with `name:`) | `add_exclusion` | the definition is given |
+| `validate_foreign_key`, `validate_check` | nothing: the constraint stays, validated | always |
 | `change_default :status, from: nil, to: "draft"` | `change_default` back to `from:` | `from:` is given |
 | `change_comment :status, "draft or live", from: nil`, `change_table_comment "posts", from: nil` | the same call back to `from:` | `from:` is given |
 | `change_null :bio, true` | `change_null :bio, false` | always; rows filled by `default:` keep the value. The inverse is the opposite call whatever the column was, so do not write a `change_null` that changes nothing |
@@ -448,6 +500,9 @@ end
 | `remove_index :phone` | `DROP INDEX IF EXISTS idx_users_phone` | same | `DROP INDEX idx_users_phone ON users` |
 | `add_foreign_key :team_id, references: :teams` | raises | `... ADD CONSTRAINT fk_users_team_id FOREIGN KEY (team_id) REFERENCES teams (id) ON DELETE NO ACTION ON UPDATE NO ACTION` | same |
 | `remove_foreign_key :fk_users_team_id` | raises | `... DROP CONSTRAINT fk_users_team_id` | `... DROP FOREIGN KEY fk_users_team_id` |
+| `add_foreign_key :team_id, references: :teams, deferrable: :deferred, validate: false` | raises | the statement above, then ` DEFERRABLE INITIALLY DEFERRED NOT VALID` | raises |
+| `validate_foreign_key columns: :team_id` | raises | `... VALIDATE CONSTRAINT fk_users_team_id` | raises |
+| `add_exclusion "USING gist (team_id WITH =, during WITH &&)", name: :one_shift` | raises | `... ADD CONSTRAINT one_shift EXCLUDE USING gist (team_id WITH =, during WITH &&)` | raises |
 | `add_check "age >= 0", name: :age_positive` | raises | `... ADD CONSTRAINT age_positive CHECK (age >= 0)` | raises |
 | `remove_check name: :age_positive` | raises | `... DROP CONSTRAINT age_positive` | raises |
 | `add_unique [:team_id, :phone]` | raises | `... ADD CONSTRAINT uq_users_team_id_phone UNIQUE (team_id, phone)` | same |

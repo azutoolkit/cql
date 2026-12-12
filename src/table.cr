@@ -164,7 +164,7 @@ module CQL
       end
       @foreign_keys.each do |key|
         copy.foreign_key(key.columns.dup, references: key.references_table, references_columns: key.references_columns.dup,
-          name: key.name, on_delete: key.on_delete, on_update: key.on_update)
+          name: key.name, on_delete: key.on_delete, on_update: key.on_update, deferrable: key.deferrable)
       end
       @unique_constraints.each { |constraint| copy.unique_constraints << UniqueConstraint.new(constraint.columns.dup, constraint.name) }
       @check_constraints.each { |constraint| copy.check_constraints << constraint.dup }
@@ -218,6 +218,7 @@ module CQL
       name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      deferrable : Symbol? = nil,
     )
       ref_columns = referenced_columns(references_table, references_columns)
       unless local_columns.size == ref_columns.size
@@ -231,7 +232,8 @@ module CQL
         references_columns: ref_columns,
         name: name.try(&.to_s),
         on_delete: on_delete,
-        on_update: on_update
+        on_update: on_update,
+        deferrable: deferrable
       )
       @foreign_keys << fk
       fk
@@ -245,6 +247,7 @@ module CQL
       name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      deferrable : Symbol? = nil,
     )
       # Call the array version
       foreign_key(
@@ -253,7 +256,8 @@ module CQL
         references_columns: references_columns,
         name: name,
         on_delete: on_delete,
-        on_update: on_update
+        on_update: on_update,
+        deferrable: deferrable
       )
     end
 
@@ -273,7 +277,8 @@ module CQL
     # ```
     #
     # Options: `type` (default `Int64`), `null` (default false), `index` (default true), `foreign_key`
-    # (default true), `on_delete`, `on_update`.
+    # (default true), `on_delete`, `on_update`, `deferrable` (`:immediate` or `:deferred`: the key is
+    # checked at commit; not on MySQL or CockroachDB).
     #
     # `polymorphic: true` declares a reference to a row of any table: `<name>_id`, `<name>_type` (the
     # table's or model's name, a string) and one index on the pair, type first. It has no foreign key.
@@ -288,6 +293,13 @@ module CQL
         reference_column, polymorphic_reference, {{ name }},
         to: {{ to }}, column: {{ column }}, polymorphic: {{ polymorphic }}, {{ options.double_splat }}
       )
+    end
+
+    # :nodoc:
+    # `deferrable:` says when a foreign key is checked, so a reference without one cannot take it.
+    def self.refuse_deferrable_without_key!(deferrable : Symbol?, constrained : Bool) : Nil
+      return if constrained || deferrable.nil?
+      raise ArgumentError.new("deferrable: applies to the foreign key, and foreign_key: false declares none: leave out one of them")
     end
 
     # :nodoc:
@@ -322,11 +334,13 @@ module CQL
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
       comment : String? = nil,
+      deferrable : Symbol? = nil,
     ) forall T
+      Table.refuse_deferrable_without_key!(deferrable, constrained)
       declared = column(name, type, null: null, index: index)
       declared.comment = comment
       if constrained
-        foreign_key(name, references: references_table, name: reference_key_name(name), on_delete: on_delete, on_update: on_update)
+        foreign_key(name, references: references_table, name: reference_key_name(name), on_delete: on_delete, on_update: on_update, deferrable: deferrable)
       end
       declared
     end

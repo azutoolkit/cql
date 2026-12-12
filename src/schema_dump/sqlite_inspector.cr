@@ -89,7 +89,11 @@ module CQL
           referenced_column ||= sqlite_primary_key(table_name, referenced_table, position[id])
           {id.to_s, column, referenced_table, referenced_column, rule_name(on_update), rule_name(on_delete)}
         end
-        group_foreign_keys(resolved)
+        # The id only groups a key's rows: SQLite does not report the name a key was given.
+        group_foreign_keys(resolved).map do |key|
+          key.name = nil
+          key
+        end
       end
 
       # `REFERENCES parents` without a column list points at the parent's primary key.

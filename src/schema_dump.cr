@@ -274,6 +274,7 @@ module CQL
           str << "references_columns: [#{symbols(foreign_key.references_columns)}]"
           str << rule_option("on_delete", foreign_key.on_delete)
           str << rule_option("on_update", foreign_key.on_update)
+          foreign_key.deferrable.try { |mode| str << ", deferrable: :" << mode }
           str << "\n"
         end
 
@@ -516,7 +517,15 @@ module CQL
       property on_delete : String
       property on_update : String
 
-      def initialize(@columns : Array(String), @references_table : String, @references_columns : Array(String), @on_delete : String = "no_action", @on_update : String = "no_action")
+      # The constraint's name; nil on SQLite, which does not report it.
+      property name : String?
+
+      # `"immediate"` or `"deferred"` for a deferrable key, nil for one checked at each statement.
+      # Read on PostgreSQL only.
+      property deferrable : String?
+
+      def initialize(@columns : Array(String), @references_table : String, @references_columns : Array(String), @on_delete : String = "no_action", @on_update : String = "no_action",
+                     @name : String? = nil, @deferrable : String? = nil)
       end
     end
   end

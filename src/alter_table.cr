@@ -118,6 +118,7 @@ module CQL
     # table block, on an existing table. The column is `<name>_id` and the table the plural of *name*;
     # `column:` and `to:` name them when the regular plural is wrong. SQLite cannot add a foreign key
     # to an existing table and raises `CQL::SQLiteUnsupportedFeatureError`: pass `foreign_key: false` there.
+    # `deferrable: :deferred` (or `:immediate`) makes the key deferrable, as on `add_foreign_key`.
     #
     # **Example**
     # ```
@@ -128,7 +129,7 @@ module CQL
     # ```
     #
     # Options: `type` (default `Int64`), `null` (default true, as for `add_column`), `index` (default
-    # true), `foreign_key` (default true), `on_delete`, `on_update`.
+    # true), `foreign_key` (default true), `on_delete`, `on_update`, `deferrable`.
     #
     # `polymorphic: true` adds `<name>_id`, `<name>_type` and one index on the pair, and no foreign key.
     macro add_reference(name, *, to = nil, column = nil, polymorphic = false, **options)
@@ -168,9 +169,11 @@ module CQL
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
       comment : String? = nil,
+      deferrable : Symbol? = nil,
     ) forall T
+      Table.refuse_deferrable_without_key!(deferrable, constrained)
       add_column(name, type, null: null, index: index, comment: comment)
-      add_foreign_key(name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
+      add_foreign_key(name, references: references_table, on_delete: on_delete, on_update: on_update, deferrable: deferrable) if constrained
     end
 
     # What `remove_reference` removes, with both names written out.
@@ -184,8 +187,10 @@ module CQL
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
       comment : String? = nil,
+      deferrable : Symbol? = nil,
     ) forall T
-      remove_foreign_key(columns: name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
+      Table.refuse_deferrable_without_key!(deferrable, constrained)
+      remove_foreign_key(columns: name, references: references_table, on_delete: on_delete, on_update: on_update, deferrable: deferrable) if constrained
       remove_column(name, type, null: null, index: index, comment: comment)
     end
 
@@ -490,12 +495,14 @@ module CQL
       name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      deferrable : Symbol? = nil,
+      validate : Bool = true,
     )
-      alter Expression::AddForeignKey.new(
-        foreign_key_on(local_columns, references_table, references_columns, name, on_delete, on_update))
+      key = foreign_key_on(local_columns, references_table, references_columns, name, on_delete, on_update, deferrable)
+      alter Expression::AddForeignKey.new(key, validate)
     end
 
-    private def foreign_key_on(local_columns, references_table, references_columns, name, on_delete, on_update) : ForeignKey
+    private def foreign_key_on(local_columns, references_table, references_columns, name, on_delete, on_update, deferrable = nil) : ForeignKey
       local = [local_columns].flatten
       referenced = table.referenced_columns(references_table, references_columns)
       unless local.size == referenced.size
@@ -509,7 +516,8 @@ module CQL
         references_columns: referenced,
         name: name.try(&.to_s),
         on_delete: on_delete,
-        on_update: on_update
+        on_update: on_update,
+        deferrable: deferrable
       )
     end
 
@@ -521,8 +529,10 @@ module CQL
       name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      deferrable : Symbol? = nil,
+      validate : Bool = true,
     )
-      add_foreign_key(local_columns, references_table, references_columns, name, on_delete, on_update)
+      add_foreign_key(local_columns, references_table, references_columns, name, on_delete, on_update, deferrable, validate)
     end
 
     # :ditto:
@@ -533,8 +543,10 @@ module CQL
       name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      deferrable : Symbol? = nil,
+      validate : Bool = true,
     )
-      add_foreign_key(local_column, references_table, references_columns, name, on_delete, on_update)
+      add_foreign_key(local_column, references_table, references_columns, name, on_delete, on_update, deferrable, validate)
     end
 
     # Removes a foreign key from the table. Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`.
@@ -568,9 +580,32 @@ module CQL
       references_columns : (Array(Symbol) | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      deferrable : Symbol? = nil,
     )
-      key = foreign_key_on(local_columns, references_table, references_columns, name, on_delete, on_update)
+      key = foreign_key_on(local_columns, references_table, references_columns, name, on_delete, on_update, deferrable)
       alter Expression::DropForeignKey.new(key.constraint_name, @table.table_name.to_s, Expression::AddForeignKey.new(key))
+    end
+
+    # Checks the rows of a foreign key added with `validate: false` (`VALIDATE CONSTRAINT`), by its name
+    # or, with `columns:`, by the name `add_foreign_key` derives. PostgreSQL and CockroachDB; the other
+    # databases raise. A rollback leaves the key validated: there is nothing to undo.
+    #
+    # **Example**
+    # ```
+    # schema.alter :posts do
+    #   add_foreign_key :user_id, references: :users, validate: false
+    # end
+    # schema.alter :posts do
+    #   validate_foreign_key columns: :user_id
+    # end
+    # ```
+    def validate_foreign_key(name : Symbol | String)
+      alter Expression::ValidateConstraint.new(name.to_s)
+    end
+
+    # :ditto:
+    def validate_foreign_key(*, columns : Symbol | Array(Symbol))
+      validate_foreign_key("fk_#{@table.table_name}_#{[columns].flatten.join("_")}")
     end
 
     @[Deprecated("Use `remove_foreign_key` instead")]
@@ -681,9 +716,62 @@ module CQL
     #   add_check "stock >= 0", name: :stock_not_negative
     # end
     # ```
-    def add_check(condition : String, name : (String | Symbol)? = nil)
+    def add_check(condition : String, name : (String | Symbol)? = nil, validate : Bool = true)
       constraint = CheckConstraint.new(condition, name.try(&.to_s) || check_name(condition))
-      change Expression::AddCheck.new(constraint)
+      change Expression::AddCheck.new(constraint, validate)
+    end
+
+    # Checks the rows of a CHECK constraint added with `validate: false` (`VALIDATE CONSTRAINT`): the one
+    # `add_check` named for the same condition, or the one called `name:`. PostgreSQL and CockroachDB.
+    # A rollback leaves the check validated: there is nothing to undo.
+    #
+    # **Example**
+    # ```
+    # schema.alter :products do
+    #   add_check "price > 0", validate: false
+    # end
+    # schema.alter :products do
+    #   validate_check "price > 0"
+    # end
+    # ```
+    def validate_check(condition : String)
+      alter Expression::ValidateConstraint.new(check_name(condition))
+    end
+
+    # :ditto:
+    def validate_check(*, name : String | Symbol)
+      alter Expression::ValidateConstraint.new(name.to_s)
+    end
+
+    # Adds an exclusion constraint (PostgreSQL; the other databases raise): no two rows may match on
+    # every listed element. *definition* is what follows `EXCLUDE`, written as SQL, and goes into the
+    # statement as it is. Named `excl_<table>_<8 hex digits of the definition>` unless `name:` is given.
+    #
+    # **Example**
+    # ```
+    # schema.alter :bookings do
+    #   add_exclusion "USING gist (room_id WITH =, during WITH &&)", name: :no_double_booking
+    # end
+    # ```
+    def add_exclusion(definition : String, name : (String | Symbol)? = nil)
+      alter Expression::AddExclusion.new(exclusion(definition, name))
+    end
+
+    # Drops the exclusion constraint `add_exclusion` named for the same definition, or the one called
+    # `name:`. The definition is what the inverse adds back.
+    def remove_exclusion(definition : String, name : (String | Symbol)? = nil)
+      constraint = exclusion(definition, name)
+      drop_constraint(constraint.name, ConstraintKind::Exclusion, Expression::AddExclusion.new(constraint))
+    end
+
+    # Drops an exclusion constraint by name. Its definition is not known, so the change has no inverse.
+    def remove_exclusion(*, name : String | Symbol)
+      drop_constraint(name.to_s, ConstraintKind::Exclusion, nil)
+    end
+
+    private def exclusion(definition : String, name : (String | Symbol)?) : ExclusionConstraint
+      derived = "excl_#{@table.table_name}_#{Digest::SHA256.hexdigest(definition)[0, 8]}"
+      ExclusionConstraint.new(definition, name.try(&.to_s) || derived)
     end
 
     # Drops the CHECK constraint `add_check` named for the same condition, or the one called `name:`.
@@ -702,7 +790,7 @@ module CQL
       drop_constraint(name.to_s, ConstraintKind::Check, nil)
     end
 
-    private def drop_constraint(name : String, kind : ConstraintKind, undo : (Expression::AddCheck | Expression::AddUnique)?) : Nil
+    private def drop_constraint(name : String, kind : ConstraintKind, undo : (Expression::AddCheck | Expression::AddUnique | Expression::AddExclusion)?) : Nil
       change Expression::DropConstraint.new(name, kind, undo)
     end
 

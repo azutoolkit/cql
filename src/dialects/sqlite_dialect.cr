@@ -112,6 +112,18 @@ module Expression
       raise CQL::SQLiteUnsupportedFeatureError.new("dropping a constraint", REBUILD_WORKAROUND)
     end
 
+    def not_valid_constraint : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("adding a constraint without checking existing rows (validate: false)")
+    end
+
+    def validate_constraint(name : String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("validating a constraint after it was added")
+    end
+
+    def define_exclusion_constraint(constraint : CQL::ExclusionConstraint, quote : Bool = false) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("exclusion constraints")
+    end
+
     def change_default(column_name : String, default : DB::Any, expression : String? = nil) : String
       raise CQL::SQLiteUnsupportedFeatureError.new("changing a column's default", REBUILD_WORKAROUND)
     end

@@ -1977,10 +1977,11 @@
   evidence:
   - spec/core/table_spec.cr
   - spec/core/alter_constraints_spec.cr
+  - spec/core/constraint_options_spec.cr
   source:
   - src/constraint.cr
   - src/table.cr
-  gap: check in CREATE TABLE and add_check/remove_check in schema.alter on PostgreSQL and CockroachDB; MySQL raises (CQL writes no CHECK there) and SQLite cannot alter a constraint; no unvalidated (NOT VALID) checks
+  gap: 'check in CREATE TABLE and add_check/remove_check in schema.alter on PostgreSQL and CockroachDB, with validate: false and validate_check; MySQL raises (CQL writes no CHECK there) and SQLite cannot alter a constraint'
   phase: Schema S1-S13
 - id: migrations.column-defaults-in-create-table
   area: Migrations & schema
@@ -2204,10 +2205,11 @@
   evidence:
   - spec/core/table_spec.cr
   - spec/core/alter_constraints_spec.cr
+  - spec/core/constraint_options_spec.cr
   source:
   - src/constraint.cr
   - src/table.cr
-  gap: unique in CREATE TABLE and add_unique/remove_unique in schema.alter (not SQLite); no exclusion constraints
+  gap: unique in CREATE TABLE and add_unique/remove_unique in schema.alter (not SQLite); add_exclusion/remove_exclusion in schema.alter on PostgreSQL only, not in a table block and not written by the schema dump
   phase: Schema S1-S13
 - id: migrations.composite-primary-keys-and-primary-key-options-in-table-crea
   area: Migrations & schema

@@ -65,6 +65,8 @@ module Expression
     abstract def visit(node : DropForeignKey) : String
     abstract def visit(node : AddCheck) : String
     abstract def visit(node : AddUnique) : String
+    abstract def visit(node : AddExclusion) : String
+    abstract def visit(node : ValidateConstraint) : String
     abstract def visit(node : DropConstraint) : String
     abstract def visit(node : ChangeDefault) : String
     abstract def visit(node : ChangeNull) : String

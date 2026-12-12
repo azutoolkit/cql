@@ -43,7 +43,7 @@ module CQL
         keys = {} of String => ForeignKeyInfo
         rows.each do |(constraint, column, referenced_table, referenced_column, on_update, on_delete)|
           key = keys[constraint] ||= ForeignKeyInfo.new([] of String, referenced_table, [] of String,
-            on_delete: on_delete, on_update: on_update)
+            on_delete: on_delete, on_update: on_update, name: constraint)
           key.columns << column
           key.references_columns << referenced_column
         end

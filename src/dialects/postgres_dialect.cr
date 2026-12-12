@@ -169,6 +169,10 @@ module Expression
       end
     end
 
+    def define_exclusion_constraint(constraint : CQL::ExclusionConstraint, quote : Bool = false) : String
+      "CONSTRAINT #{ddl_name(constraint.name, quote)} EXCLUDE #{constraint.definition}"
+    end
+
     def display_name : String
       "PostgreSQL"
     end

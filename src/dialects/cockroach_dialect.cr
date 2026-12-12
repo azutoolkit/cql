@@ -19,6 +19,21 @@ module Expression
       false
     end
 
+    # Foreign keys are always checked at each statement.
+    def deferrable_constraint(mode : Symbol) : String
+      raise CQL::DialectError.new(display_name, "deferrable foreign keys", "Leave out deferrable:.")
+    end
+
+    def define_exclusion_constraint(constraint : CQL::ExclusionConstraint, quote : Bool = false) : String
+      raise CQL::DialectError.new(display_name, "exclusion constraints")
+    end
+
+    # There is no exclusion constraint to drop.
+    def drop_constraint(name : String, kind : CQL::ConstraintKind) : String
+      raise CQL::DialectError.new(display_name, "exclusion constraints") if kind.exclusion?
+      super
+    end
+
     # Every index build is online, and `CONCURRENTLY` is only accepted for compatibility: it is left out.
     def concurrent_index? : Bool
       false

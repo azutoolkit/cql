@@ -626,7 +626,29 @@ module Expression
       "ADD #{definition}"
     end
 
-    # The ALTER TABLE action that drops a check or unique constraint.
+    # What follows a foreign key that is checked at commit (`:deferred`) or at each statement unless a
+    # transaction defers it (`:immediate`).
+    def deferrable_constraint(mode : Symbol) : String
+      " DEFERRABLE INITIALLY #{mode.to_s.upcase}"
+    end
+
+    # What follows a constraint that is added without checking the rows the table holds.
+    def not_valid_constraint : String
+      " NOT VALID"
+    end
+
+    # The ALTER TABLE action that checks the rows of a constraint added without validation.
+    def validate_constraint(name : String) : String
+      "VALIDATE CONSTRAINT #{name}"
+    end
+
+    # Defines an exclusion constraint. *definition* is SQL written by the schema's author and goes into
+    # the statement as it is.
+    def define_exclusion_constraint(constraint : CQL::ExclusionConstraint, quote : Bool = false) : String
+      raise CQL::DialectError.new(display_name, "exclusion constraints")
+    end
+
+    # The ALTER TABLE action that drops a check, unique or exclusion constraint.
     def drop_constraint(name : String, kind : CQL::ConstraintKind) : String
       "DROP CONSTRAINT #{name}"
     end

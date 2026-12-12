@@ -276,6 +276,7 @@ describe "remove_reference, remove_timestamps and drop_join_table" do
     {
       "references :commentable, polymorphic: true, to: :posts"                                       => "leave out to: and column:",
       "references :commentable, polymorphic: true, on_delete: :cascade"                              => "leave out on_delete:",
+      "references :commentable, polymorphic: true, deferrable: :deferred"                            => "leave out deferrable:",
       "references :commentable, polymorphic: 1"                                                      => "polymorphic: takes true or false",
       "schema.alter(:comments) { remove_reference :commentable, polymorphic: true, column: :owner }" => "leave out to: and column:",
     }.each do |body, message|

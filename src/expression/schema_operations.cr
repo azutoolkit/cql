@@ -162,7 +162,10 @@ module Expression
   class AddForeignKey < AlterAction
     getter fk : CQL::ForeignKey
 
-    def initialize(@fk : CQL::ForeignKey)
+    # False adds the key without checking the rows the table holds (`NOT VALID`).
+    getter? validate : Bool
+
+    def initialize(@fk : CQL::ForeignKey, @validate : Bool = true)
     end
 
     def inverse : AlterAction?
@@ -196,7 +199,10 @@ module Expression
   class AddCheck < AlterAction
     getter constraint : CQL::CheckConstraint
 
-    def initialize(@constraint : CQL::CheckConstraint)
+    # False adds the check without checking the rows the table holds (`NOT VALID`).
+    getter? validate : Bool
+
+    def initialize(@constraint : CQL::CheckConstraint, @validate : Bool = true)
     end
 
     def inverse : AlterAction?
@@ -229,14 +235,62 @@ module Expression
     getter name : String
     getter kind : CQL::ConstraintKind
 
-    # *undo* adds the constraint back: known only when its condition or columns were given.
-    def initialize(@name : String, @kind : CQL::ConstraintKind, @undo : (AddCheck | AddUnique)? = nil)
+    # *undo* adds the constraint back: known only when its condition, columns or definition were given.
+    def initialize(@name : String, @kind : CQL::ConstraintKind, @undo : (AddCheck | AddUnique | AddExclusion)? = nil)
     end
 
     def inverse : AlterAction?
-      return @undo if @undo
-      verb, needs = @kind.check? ? {"remove_check", "its condition, as in remove_check \"price > 0\", name: :#{@name}"} : {"remove_unique", "its columns, as in remove_unique [:a, :b], name: :#{@name}"}
-      raise CQL::IrreversibleMigration.new("#{verb} name: :#{@name}", "give #{needs}")
+      @undo || raise CQL::IrreversibleMigration.new("#{verb} name: :#{@name}", "give #{missing}")
+    end
+
+    private def verb : String
+      case @kind
+      in .check?     then "remove_check"
+      in .unique?    then "remove_unique"
+      in .exclusion? then "remove_exclusion"
+      end
+    end
+
+    # What the call must say for the constraint to be added back.
+    private def missing : String
+      case @kind
+      in .check?     then "its condition, as in remove_check \"price > 0\", name: :#{@name}"
+      in .unique?    then "its columns, as in remove_unique [:a, :b], name: :#{@name}"
+      in .exclusion? then "its definition, as in remove_exclusion \"USING gist (room WITH =)\", name: :#{@name}"
+      end
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # ALTER TABLE ... ADD CONSTRAINT ... EXCLUDE ...
+  class AddExclusion < AlterAction
+    getter constraint : CQL::ExclusionConstraint
+
+    def initialize(@constraint : CQL::ExclusionConstraint)
+    end
+
+    def inverse : AlterAction?
+      DropConstraint.new(@constraint.name, CQL::ConstraintKind::Exclusion, self)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # ALTER TABLE ... VALIDATE CONSTRAINT: checks the rows of a constraint added with `validate: false`.
+  # Nothing undoes it: the constraint stays, checked.
+  class ValidateConstraint < AlterAction
+    getter name : String
+
+    def initialize(@name : String)
+    end
+
+    def inverse : AlterAction?
+      nil
     end
 
     def accept(visitor : Visitor)

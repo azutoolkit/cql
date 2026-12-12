@@ -81,8 +81,9 @@ module CQL
 
       def apply(action : Expression::DropConstraint) : Nil
         case action.kind
-        in .check?  then @table.check_constraints.reject! { |check| check.name == action.name }
-        in .unique? then @table.unique_constraints.reject! { |unique| unique.name == action.name }
+        in .check?     then @table.check_constraints.reject! { |check| check.name == action.name }
+        in .unique?    then @table.unique_constraints.reject! { |unique| unique.name == action.name }
+        in .exclusion? then nil # not recorded in the declaration, like an index added in `schema.alter`
         end
       end
 

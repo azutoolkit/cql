@@ -117,6 +117,9 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | `foreign_key` in `schema.alter` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT` | `ADD CONSTRAINT` | `ADD CONSTRAINT` |
 | `remove_foreign_key` | raises `SQLiteUnsupportedFeatureError` | `DROP CONSTRAINT` | `DROP FOREIGN KEY` | `DROP CONSTRAINT` |
 | `remove_index` | `DROP INDEX IF EXISTS` | `DROP INDEX IF EXISTS` | `DROP INDEX ... ON <t>` | `DROP INDEX IF EXISTS` |
+| `deferrable:` on a foreign key | `DEFERRABLE INITIALLY ...` in a table block | `DEFERRABLE INITIALLY DEFERRED` / `IMMEDIATE` | raises `MySqlUnsupportedFeatureError` | raises `DialectError` |
+| `validate: false`, `validate_foreign_key`, `validate_check` | raises `SQLiteUnsupportedFeatureError` | `NOT VALID`, `VALIDATE CONSTRAINT` | raises `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| `add_exclusion`, `remove_exclusion` | raise `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT ... EXCLUDE` / `DROP CONSTRAINT` | raise `MySqlUnsupportedFeatureError` | raise `DialectError` |
 | `add_check`, `remove_check` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT ... CHECK` / `DROP CONSTRAINT` | raises `MySqlUnsupportedFeatureError` | same as PostgreSQL |
 | `add_unique`, `remove_unique` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT ... UNIQUE` / `DROP CONSTRAINT` | `ADD CONSTRAINT ... UNIQUE` / `DROP INDEX` | same as PostgreSQL |
 | `change_default` | raises `SQLiteUnsupportedFeatureError` | `ALTER COLUMN ... SET DEFAULT` / `DROP DEFAULT` | same | same |

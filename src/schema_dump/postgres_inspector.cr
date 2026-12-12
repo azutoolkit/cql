@@ -79,6 +79,7 @@ module CQL
         end
 
         table_info.foreign_keys.concat(postgres_foreign_keys(table_name))
+        read_constraint_states(table_info)
         read_checks(table_info)
         read_indexes(table_info)
 
@@ -111,6 +112,28 @@ module CQL
         end)
       end
 
+      # What `pg_constraint` says beyond a definition: a deferrable foreign key, and a foreign key or a
+      # check that was added without validation.
+      private def read_constraint_states(table : TableInfo) : Nil
+        rows = @db.query_all(<<-SQL, table.name, as: {String, Bool, Bool, Bool})
+          SELECT con.conname::text, con.condeferrable, con.condeferred, con.convalidated
+          FROM pg_constraint con
+          JOIN pg_class rel ON rel.oid = con.conrelid
+          JOIN pg_namespace ns ON ns.oid = rel.relnamespace
+          WHERE con.contype IN ('f', 'c') AND ns.nspname = current_schema() AND rel.relname = $1
+          ORDER BY con.conname
+          SQL
+        deferrable = {} of String => String
+        rows.each do |(name, can_defer, deferred, validated)|
+          deferrable[name] = deferred ? "deferred" : "immediate" if can_defer
+          table.notes << "constraint #{name.dump} was added without validation (NOT VALID): validate_foreign_key or validate_check checks its rows" unless validated
+        end
+        table.foreign_keys.map! do |key|
+          key.deferrable = key.name.try { |name| deferrable[name]? }
+          key
+        end
+      end
+
       private POSTGRES_RULES = {"a" => "no_action", "r" => "restrict", "c" => "cascade", "n" => "set_null", "d" => "set_default"}
 
       private def postgres_rule(table_name : String, code : String) : String
@@ -133,6 +156,7 @@ module CQL
       end
 
       # `pg_get_constraintdef` gives `CHECK ((price > 0))`, with NOT VALID or NO INHERIT after it when they apply.
+      # A check that was not validated is still the table's check (`read_constraint_states` notes it).
       private def read_checks(table : TableInfo) : Nil
         rows = @db.query_all(<<-SQL, table.name, as: {String, String})
           SELECT con.conname::text, pg_get_constraintdef(con.oid)
@@ -143,7 +167,7 @@ module CQL
           ORDER BY con.conname
           SQL
         rows.each do |(name, definition)|
-          if condition = definition.match(/\ACHECK \((.*)\)\z/m).try(&.[1])
+          if condition = definition.rchop(" NOT VALID").match(/\ACHECK \((.*)\)\z/m).try(&.[1])
             table.checks << CheckInfo.new(condition, name)
           else
             table.notes << "check constraint #{name.dump} is not dumped: the table DSL cannot write #{definition.dump}"

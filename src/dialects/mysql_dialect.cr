@@ -176,10 +176,31 @@ module Expression
     end
 
     # MySQL keeps a unique constraint as an index. Checks are not written by CQL on MySQL (see
-    # `define_check_constraint`), so none is dropped either.
+    # `define_check_constraint`), so none is dropped either; it has no exclusion constraints.
     def drop_constraint(name : String, kind : CQL::ConstraintKind) : String
-      return "DROP INDEX #{name}" if kind.unique?
-      raise CQL::MySqlUnsupportedFeatureError.new("CHECK constraints (Note: Supported in MySQL >= 8.0.16, but CQL avoids for broader compatibility)")
+      case kind
+      in .unique?    then "DROP INDEX #{name}"
+      in .check?     then raise CQL::MySqlUnsupportedFeatureError.new("CHECK constraints (Note: Supported in MySQL >= 8.0.16, but CQL avoids for broader compatibility)")
+      in .exclusion? then raise CQL::MySqlUnsupportedFeatureError.new("exclusion constraints")
+      end
+    end
+
+    # Foreign keys are always checked at each statement.
+    def deferrable_constraint(mode : Symbol) : String
+      raise CQL::MySqlUnsupportedFeatureError.new("deferrable foreign keys", "Leave out deferrable:.")
+    end
+
+    def not_valid_constraint : String
+      raise CQL::MySqlUnsupportedFeatureError.new("adding a constraint without checking existing rows (validate: false)",
+        "Leave out validate: false, or run SET FOREIGN_KEY_CHECKS = 0 around the statement yourself.")
+    end
+
+    def validate_constraint(name : String) : String
+      raise CQL::MySqlUnsupportedFeatureError.new("validating a constraint after it was added")
+    end
+
+    def define_exclusion_constraint(constraint : CQL::ExclusionConstraint, quote : Bool = false) : String
+      raise CQL::MySqlUnsupportedFeatureError.new("exclusion constraints")
     end
 
     # MODIFY COLUMN restates the whole column.

@@ -628,7 +628,7 @@ module Expression
         unless node.table.foreign_keys.empty?
           fks_sql = node.table.foreign_keys.map do |foreign_key|
             validate_foreign_key!(foreign_key)
-            @dialect.define_foreign_key(foreign_key, @quote_identifiers)
+            @dialect.define_foreign_key(foreign_key, @quote_identifiers) + deferrable(foreign_key)
           end
           definitions.concat(fks_sql)
         end
@@ -763,7 +763,17 @@ module Expression
         node.fk.references_columns.map { |column| ident(column) },
         on_delete_sql, # Use formatted SQL string
         on_update_sql  # Use formatted SQL string
-      )
+      ) + deferrable(node.fk) + not_valid(node.validate?)
+    end
+
+    # The clause of a deferrable key, empty for one that is not.
+    private def deferrable(fk : CQL::ForeignKey) : String
+      fk.deferrable.try { |mode| @dialect.deferrable_constraint(mode) } || ""
+    end
+
+    # The clause of a constraint added without checking the rows the table holds.
+    private def not_valid(validate : Bool) : String
+      validate ? "" : @dialect.not_valid_constraint
     end
 
     # Foreign key parts that are spliced into DDL as identifiers.
@@ -807,7 +817,16 @@ module Expression
 
     def visit(node : AddCheck) : String
       validate_constraint_name!(node.constraint.name)
-      @dialect.add_constraint(@dialect.define_check_constraint(node.constraint, @quote_identifiers))
+      @dialect.add_constraint(@dialect.define_check_constraint(node.constraint, @quote_identifiers)) + not_valid(node.validate?)
+    end
+
+    def visit(node : AddExclusion) : String
+      validate_constraint_name!(node.constraint.name)
+      @dialect.add_constraint(@dialect.define_exclusion_constraint(node.constraint, @quote_identifiers))
+    end
+
+    def visit(node : ValidateConstraint) : String
+      @dialect.validate_constraint(ident(validate_constraint_name!(node.name)))
     end
 
     def visit(node : AddUnique) : String

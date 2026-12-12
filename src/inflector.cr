@@ -64,7 +64,7 @@ module CQL
         {% if to || column %}
           {% name.raise "a polymorphic reference points at any table and names its columns #{name.id}_id and #{name.id}_type: leave out to: and column:" %}
         {% end %}
-        {% for option in %w[on_delete on_update] %}
+        {% for option in %w[on_delete on_update deferrable] %}
           {% unless options[option].is_a?(NilLiteral) %}
             {% name.raise "a polymorphic reference has no foreign key (it points at any table): leave out #{option.id}:" %}
           {% end %}
