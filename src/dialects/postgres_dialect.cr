@@ -29,6 +29,21 @@ module Expression
       run_dump("pg_dump", args, env: dump_env(uri))
     end
 
+    # psql stops at the first error and applies the file in one transaction, so a failed load leaves nothing.
+    # It never prompts: a server that wants a password the URL does not give fails the load.
+    def structure_load(schema : CQL::Schema, path : String) : Nil
+      uri = URI.parse(schema.adapter.driver_uri(schema.uri))
+      args = ["--no-psqlrc", "--no-password", "--quiet", "--set=ON_ERROR_STOP=1", "--single-transaction", "--file=#{path}"]
+      uri.user.presence.try { |user| args << "--username=#{user}" }
+      args << "--dbname=#{dump_database(uri)}"
+      args.concat(server_options(uri))
+      run_dump("psql", args, env: dump_env(uri))
+    end
+
+    def structure_rows_prelude : String
+      "RESET search_path;\n"
+    end
+
     private DUMP_SSL_VARIABLES = {"sslmode" => "PGSSLMODE", "sslrootcert" => "PGSSLROOTCERT", "sslcert" => "PGSSLCERT", "sslkey" => "PGSSLKEY"}
 
     # The password and the TLS query parameters of *uri* (`sslmode`, `sslrootcert`, `sslcert`, `sslkey`), as pg_dump

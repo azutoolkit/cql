@@ -98,6 +98,20 @@ module CQL
       PoolStats.new(0, 0, 0, 0)
     end
 
+    # :nodoc:
+    getter seed_blocks : Array(-> Nil) = [] of -> Nil
+
+    # Registers a block that fills the database with the rows it starts with. `schema.database.seed` runs
+    # every registered block, in order, in one transaction; `schema.database.setup` does so for a database
+    # that had no migration applied.
+    #
+    # ```
+    # AppDB.seeds { Role.create!(name: "admin") }
+    # ```
+    def seeds(&block : -> Nil) : Nil
+      @seed_blocks << block
+    end
+
     # Closes the connection source (the pool); later statements fail.
     def close : Nil
       @source.close
@@ -279,6 +293,7 @@ module CQL
       copy = Schema.new(@name, @uri, @adapter, @version, @quote_identifiers, source: binding.source)
       copy.attach_binding(binding)
       @tables.each { |name, table| copy.tables[name] = table.copy_declaration(copy) }
+      copy.seed_blocks.concat(@seed_blocks)
       copy
     end
 

@@ -94,6 +94,42 @@ database name is read as the driver reads it: percent-decoded on PostgreSQL and 
 MySQL. The MySQL and CockroachDB statements are generated and have not been run
 against a server.
 
+## Set up, seed, reset, dump and load
+
+| Method | Returns | Behavior |
+| :--- | :--- | :--- |
+| `schema.seeds { ... }` | `Nil` | Registers a seed block; several run in the order registered |
+| `db.seed` | `Nil` | Runs the seed blocks in one transaction; one that raises leaves none of them behind |
+| `db.migrate(config = MigratorConfig.new)` | `Nil` | Applies the pending migrations (`schema.migrator(config).up`) |
+| `db.setup(config = MigratorConfig.new)` | `Bool` | Creates the database when missing, applies the pending migrations, and seeds when this call applied the database's first migrations; `true` when it ran the seeds |
+| `CQL::Database.setup(url, adapter, config) { schema }` | `CQL::Database` | The same for a database that may not exist: creates it, then calls the block for the schema |
+| `CQL::Database.reset(url, adapter, config, force: false) { schema }` | `CQL::Database` | Drops the database, then `setup`. Guarded like `drop` |
+| `db.structure_dump(config = MigratorConfig.new)` | `String` | The structure as SQL, then one `INSERT` per row of the migration ledger |
+| `db.structure_dump(path, config = MigratorConfig.new)` | `Nil` | Writes it to `path`, creating the directory |
+| `db.structure_load(path)` | `Nil` | Runs the file against the database. Guarded like `drop`; `CQL::Error` when there is no file or it cannot be read |
+
+The seed test is the ledger, not the file: `setup` seeds when the ledger was empty before it migrated and is not
+afterwards. So a database without migrations is never seeded by `setup`, and neither is one whose seeds failed on
+an earlier `setup` (the migrations stay applied): call `db.seed`. The migration lock does not cover the seeds, so
+two processes that set up the same empty database at once can both seed it. A SQLite schema cannot be built for a file in a directory
+that does not exist, so `db.setup` can create nothing there; use `CQL::Database.setup`.
+
+`structure_dump` runs `pg_dump --no-comments --schema-only` on PostgreSQL and `mysqldump --no-data` on MySQL
+with the schema's URL (see [Database Support](../database-support.md) for how the password travels) and reads
+`sqlite_master` on SQLite: tables, then indexes, views and triggers, SQLite's own tables left out (the shadow
+tables of a virtual table are not, so a dump of a database with one does not load). The ledger
+rows follow, so a database loaded from the dump has nothing pending; a ledger name that is not a class name
+raises `CQL::Error` instead of being written. On PostgreSQL the rows are preceded by `RESET search_path;`,
+because `pg_dump` empties the search path for the rest of the file.
+
+`structure_load` runs `psql --no-psqlrc --no-password --quiet --set=ON_ERROR_STOP=1 --single-transaction --file=<path>` on
+PostgreSQL (a failed load leaves nothing) and feeds the file to `mysql` on MySQL (DDL commits as it runs, so a
+failed load keeps what ran). On SQLite the file is split at the semicolons that end statements (not those in
+strings, quoted names, comments or a trigger body) and run in one transaction. CockroachDB raises
+`CQL::DialectError` for both. The tools must be installed and of a version that can talk to the server; a tool
+that fails or is missing raises `CQL::Error` with what it printed. The MySQL command lines have been run against
+a stand-in for the tool, not against a server.
+
 ## What is and is not reported
 
 - `indexes` holds the indexes CQL's table DSL can express: columns and expressions, ascending, partial or not, not

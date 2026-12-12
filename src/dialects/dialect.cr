@@ -104,6 +104,23 @@ module Expression
     # that can be executed by the database client
     abstract def structure_dump(uri : URI) : String
 
+    # The structure of *schema*'s database, as SQL. By default what the dump tool prints for the schema's
+    # URL; a dialect without a tool reads it through the schema's own connection.
+    def structure_dump(schema : CQL::Schema) : String
+      structure_dump(URI.parse(schema.adapter.driver_uri(schema.uri)))
+    end
+
+    # Runs the SQL file at *path* against *schema*'s database.
+    def structure_load(schema : CQL::Schema, path : String) : Nil
+      raise CQL::DialectError.new(display_name, "loading a structure file", "Run the file with the database's own client.")
+    end
+
+    # What a structure dump writes before the rows it adds after the tool's output. PostgreSQL: pg_dump
+    # empties the search path for the rest of the file.
+    def structure_rows_prelude : String
+      ""
+    end
+
     # A query that counts the tables in the current database (or schema) named by its one
     # parameter: 0 when there is none.
     abstract def table_exists_query : String
@@ -382,12 +399,12 @@ module Expression
 
   # Shared implementation helpers for common dialect patterns
   module DialectHelpers
-    # Runs a database's dump tool and returns what it printed. Raises `CQL::Error` with the
+    # Runs a database's dump or client tool, reading *input* when given, and returns what it printed. Raises `CQL::Error` with the
     # tool's error output when it exits unsuccessfully.
-    protected def run_dump(command : String, args : Array(String), env : Process::Env = nil) : String
+    protected def run_dump(command : String, args : Array(String), env : Process::Env = nil, input : Process::Stdio = Process::Redirect::Close) : String
       output = IO::Memory.new
       error = IO::Memory.new
-      status = Process.run(command, args, env: env, output: output, error: error)
+      status = Process.run(command, args, env: env, input: input, output: output, error: error)
       raise CQL::Error.new("#{command} failed: #{error.to_s.strip}") unless status.success?
       output.to_s
     rescue ex : IO::Error

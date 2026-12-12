@@ -42,7 +42,8 @@ generated-SQL tests cover the broader dialect syntax. See the tested versions an
 | `supports_returning?` (`create!` reads the row from its INSERT) | `false` | `true` | `false` | `true` |
 | `supports_transactional_ddl?` (`ddl_transaction`, used by `alter`, `build`, `create!`/`drop!`/`truncate!` and the migrator, rolls DDL back) | `true` | `true` | `false` | `false` |
 | `current_timestamp` | `datetime('now')` | `CURRENT_TIMESTAMP` | `NOW(3)` | `CURRENT_TIMESTAMP` |
-| `structure_dump(uri)` | `""` | the DDL `pg_dump` prints; `CQL::Error` when it fails. Password in `PGPASSWORD`, `sslmode` in `PGSSLMODE`; other query parameters ignored | the DDL `mysqldump` prints; `CQL::Error` when it fails. Password in a 0600 option file, never an argument; `--protocol=tcp` when the URI has a port | raises |
+| `structure_dump(uri)` (`db.structure_dump` adds the migration ledger's rows) | `""`; `db.structure_dump` reads `sqlite_master` | the DDL `pg_dump` prints; `CQL::Error` when it fails. Password in `PGPASSWORD`, `sslmode` in `PGSSLMODE`; other query parameters ignored | the DDL `mysqldump` prints; `CQL::Error` when it fails. Password in a 0600 option file, never an argument; `--protocol=tcp` when the URI has a port | raises |
+| `db.structure_load(path)` | each statement of the file, in one transaction | `psql --single-transaction` with `ON_ERROR_STOP`; same password and TLS handling as the dump | the `mysql` client reads the file; same option file as the dump; a failed load keeps what ran | raises |
 | Identifier quoting (`quote_identifiers: true`) | `"name"` | `"name"` | `` `name` `` | `"name"` |
 
 ## Queries

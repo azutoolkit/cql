@@ -79,6 +79,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Add Columns](migrations/add-columns.md)
 - [Create Indexes](migrations/indexes.md)
 - [Dump and Validate Your Schema](migrations/schema-dump-and-validation.md)
+- [Run Database Tasks](migrations/database-tasks.md)
 
 ## Configuration
 

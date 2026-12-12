@@ -1848,13 +1848,12 @@
   - spec/core/schema_spec.cr
   - spec/core/migration_spec.cr
   - spec/core/database_tasks_spec.cr
+  - spec/core/database_setup_spec.cr
   source:
   - src/schema.cr
-  - src/table.cr
-  - src/migrations.cr
   - src/database.cr
-  - src/database_admin.cr
-  gap: CQL::Database creates and drops a database (guarded in production); no purge, schema load or task layer yet
+  - src/database_tasks.cr
+  gap: create, drop, migrate, setup, reset, seed, structure dump and load on CQL::Database; no purge, and no command-line entry point yet
   phase: Schema S1-S13
 - id: infrastructure.integration-cache-keys-and-to-param-cache-key-cache-version-
   area: Infrastructure (locking, encryption, instrumentation, …)
@@ -1986,8 +1985,13 @@
 - id: migrations.seeds
   area: Migrations & schema
   feature: Seeds
-  status: missing
-  gap: no seed loader or seed task in src/
+  status: partial
+  evidence:
+  - spec/core/database_setup_spec.cr
+  source:
+  - src/database_tasks.cr
+  - src/schema.cr
+  gap: schema.seeds blocks run by schema.database.seed and setup in one transaction; no seed file convention, no replant
   phase: Schema S1-S13
 - id: migrations.migration-versioning-schema-migrations-table-tracking
   area: Migrations & schema
@@ -2258,12 +2262,14 @@
   - spec/integration/dialects/postgres_dialect_spec.cr
   - spec/integration/dialects/sqlite_dialect_spec.cr
   - spec/core/database_tasks_spec.cr
+  - spec/core/database_setup_spec.cr
   source:
   - src/dialects/dialect.cr
   - src/dialects/postgres_dialect.cr
   - src/table.cr
   - src/database_admin.cr
-  gap: create and drop database (CQL::Database), Dialect#structure_dump and Table#truncate!; structure_dump has no caller in src/ yet; no purge, setup/reset/prepare, truncate_all
+  - src/database_tasks.cr
+  gap: create, drop, setup, reset, structure dump and load (CQL::Database) and Table#truncate!; no purge, prepare or truncate_all; CockroachDB has no structure dump or load
   phase: Schema S1-S13
 - id: migrations.schema-format-configuration-ruby-vs-sql-and-db-schema-load-f
   area: Migrations & schema
@@ -2272,11 +2278,12 @@
   evidence:
   - spec/core/migrator_schema_file_spec.cr
   - spec/core/schema_spec.cr
+  - spec/core/database_setup_spec.cr
   source:
   - src/migrator_config.cr
   - src/schema.cr
   - src/schema_dump.cr
-  gap: Crystal schema file plus Schema#build only; no :sql format option or structure load
+  gap: Crystal schema file with Schema#build, or a SQL structure file with structure_dump and structure_load; no format option that makes the migrator write the SQL file after each run
   phase: Schema S1-S13
 - id: migrations.concurrency-safety-migration-advisory-locks
   area: Migrations & schema

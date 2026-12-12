@@ -1,25 +1,5 @@
 require "../spec_helper"
 
-private def with_protected_environment(&)
-  previous = CQL.config.protected_environments
-  CQL.config.protected_environments = [CQL.config.env]
-  begin
-    yield
-  ensure
-    CQL.config.protected_environments = previous
-    ENV.delete("CQL_ALLOW_DESTRUCTIVE")
-  end
-end
-
-private def task_directory(&)
-  directory = File.join(Dir.tempdir, "cql_database_tasks_#{Process.pid}_#{Random::Secure.hex(4)}")
-  begin
-    yield directory
-  ensure
-    FileUtils.rm_rf(directory)
-  end
-end
-
 private def server_admin(adapter : CQL::Adapter, url : String) : CQL::DatabaseAdmin::Server
   adapter.dialect.database_admin(URI.parse(adapter.driver_uri(url))).as(CQL::DatabaseAdmin::Server)
 end
@@ -27,7 +7,7 @@ end
 describe "CQL::Database create, drop and exists" do
   describe "on SQLite" do
     it "creates the file and its directories, once, and drops it with what SQLite keeps beside it" do
-      task_directory do |directory|
+      DatabaseTaskSpec.directory do |directory|
         file = File.join(directory, "nested", "deeper", "app.db")
         url = "sqlite3://#{file}"
 
@@ -45,7 +25,7 @@ describe "CQL::Database create, drop and exists" do
     end
 
     it "leaves a created file usable by a schema, and answers through schema.database" do
-      task_directory do |directory|
+      DatabaseTaskSpec.directory do |directory|
         url = "sqlite3://#{File.join(directory, "app.db")}"
         CQL::Database.create(url, CQL::Adapter::SQLite)
         schema = CQL::Schema.new(:tasks_sqlite, url, CQL::Adapter::SQLite)
@@ -68,7 +48,7 @@ describe "CQL::Database create, drop and exists" do
     end
 
     it "finds the file the driver opens, however the URL is written" do
-      task_directory do |directory|
+      DatabaseTaskSpec.directory do |directory|
         Dir.mkdir_p(directory)
         Dir.cd(directory) do
           {"sqlite3:./a.db" => "./a.db", "sqlite3://./db/b.db" => "./db/b.db", "sqlite3://./c%20d.db?journal_mode=wal" => "./c d.db",
@@ -87,7 +67,7 @@ describe "CQL::Database create, drop and exists" do
     end
 
     it "deletes nothing that is not a SQLite database, and takes no directory for one" do
-      task_directory do |directory|
+      DatabaseTaskSpec.directory do |directory|
         Dir.mkdir_p(directory)
         notes = File.join(directory, "notes.txt")
         File.write(notes, "not a database")
@@ -100,13 +80,13 @@ describe "CQL::Database create, drop and exists" do
 
   describe "the guard" do
     it "refuses drop in a protected environment, before anything is touched" do
-      task_directory do |directory|
+      DatabaseTaskSpec.directory do |directory|
         file = File.join(directory, "app.db")
         url = "sqlite3://#{file}"
         CQL::Database.create(url, CQL::Adapter::SQLite)
         schema = CQL::Schema.new(:tasks_guarded, url, CQL::Adapter::SQLite)
 
-        with_protected_environment do
+        DatabaseTaskSpec.with_protected_environment do
           error = expect_raises(CQL::ProtectedEnvironmentError, "CQL_ALLOW_DESTRUCTIVE=1") do
             CQL::Database.drop(url, CQL::Adapter::SQLite)
           end

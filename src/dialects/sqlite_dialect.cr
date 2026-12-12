@@ -1,4 +1,5 @@
 require "./dialect"
+require "./sqlite_script"
 
 module Expression
   # SQLite specific dialect implementation - optimized for performance
@@ -25,6 +26,24 @@ module Expression
 
     def structure_dump(uri : URI) : String
       ""
+    end
+
+    private STRUCTURE_QUERY = <<-SQL
+      SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite!_%' ESCAPE '!'
+      ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END, rowid
+      SQL
+
+    # SQLite has no dump tool to run: the statements it keeps in `sqlite_master`, tables first, then
+    # indexes, views and triggers.
+    def structure_dump(schema : CQL::Schema) : String
+      statements = schema.with_connection(&.query_all(STRUCTURE_QUERY, as: String))
+      statements.join { |statement| "#{statement};\n" }
+    end
+
+    # Runs the file's statements one by one in a transaction.
+    def structure_load(schema : CQL::Schema, path : String) : Nil
+      statements = SqliteScript.statements(File.read(path))
+      schema.transaction { statements.each { |statement| schema.exec(statement) } }
     end
 
     # SQLite AUTOINCREMENT requires the type to be INTEGER; any other key keeps its own type.

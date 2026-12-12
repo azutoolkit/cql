@@ -80,6 +80,7 @@
 - [Add Columns](how-to/migrations/add-columns.md)
 - [Create Indexes](how-to/migrations/indexes.md)
 - [Dump and Validate Your Schema](how-to/migrations/schema-dump-and-validation.md)
+- [Run Database Tasks](how-to/migrations/database-tasks.md)
 
 ### Configuration
 

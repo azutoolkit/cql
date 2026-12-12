@@ -74,23 +74,40 @@ module Expression
     # The password goes in an option file that only its owner can read and that exists only while
     # mysqldump runs, never on the command line, which other users of the machine can see.
     def structure_dump(uri : URI) : String
+      with_client("mysqldump", uri) do |first, last|
+        run_dump("mysqldump", first + ["--no-data", "--skip-comments", "--compact"] + last)
+      end
+    end
+
+    # The `mysql` client reads the file as its input. MySQL commits each DDL statement, so a load that fails
+    # part way leaves what ran before.
+    def structure_load(schema : CQL::Schema, path : String) : Nil
+      uri = URI.parse(schema.adapter.driver_uri(schema.uri))
+      File.open(path) do |file|
+        with_client("mysql", uri) { |first, last| run_dump("mysql", first + last, input: file) }
+      end
+    end
+
+    # Yields the options a MySQL tool takes first (the password's option file) and last (user, server,
+    # database) for *uri*; the option file is gone when the block returns.
+    private def with_client(tool : String, uri : URI, & : Array(String), Array(String) -> String) : String
       database = dump_database(uri)
-      raise CQL::Error.new("mysqldump would read the database name #{database.inspect} as an option") if database.starts_with?('-')
+      raise CQL::Error.new("#{tool} would read the database name #{database.inspect} as an option") if database.starts_with?('-')
 
       if password = uri.password.presence
-        option_file = File.tempfile("cql-mysqldump", ".cnf") # created 0600
+        option_file = File.tempfile("cql-#{tool}", ".cnf") # created 0600
         write_password(option_file, password)
       end
-      args = [] of String
-      args << "--defaults-extra-file=#{option_file.path}" if option_file # read only as the first option
-      args.concat(["--no-data", "--skip-comments", "--compact"])
-      uri.user.presence.try { |user| args << "--user=#{user}" }
-      args.concat(server_options(uri))
-      args << "--protocol=tcp" if uri.port # over the localhost socket, mysqldump ignores --port
-      args << database
-      run_dump("mysqldump", args)
+      first = [] of String
+      first << "--defaults-extra-file=#{option_file.path}" if option_file # read only as the first option
+      last = [] of String
+      uri.user.presence.try { |user| last << "--user=#{user}" }
+      last.concat(server_options(uri))
+      last << "--protocol=tcp" if uri.port # over the localhost socket, the tools ignore --port
+      last << database
+      yield first, last
     rescue ex : File::Error # the option file could not be written
-      raise CQL::Error.new("mysqldump could not be run: #{ex.message}")
+      raise CQL::Error.new("#{tool} could not be run: #{ex.message}")
     ensure
       option_file.try { |file| File.delete?(file.path) }
     end

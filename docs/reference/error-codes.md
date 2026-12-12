@@ -43,8 +43,8 @@ end
 | `Record must be persisted for optimistic locking`, `Version value missing for optimistic locking` | `update!` on an `optimistic_locking` model | |
 | `Specified version column '<c>' not found in table '<t>'`, `No version column found in table '<t>' ...` | `to_sql` and `commit` of an `Update` with `with_optimistic_lock` | |
 | `Table name cannot be empty` / `cannot contain spaces` / `cannot start with a number` | `schema.table`, `CQL::Table.new` | `CQL::Table.new(:"1users", AppDB)` |
-| `<tool> failed: <error output>`, `<tool> could not be run: <cause>` | `dialect.structure_dump` on PostgreSQL and MySQL when `pg_dump` / `mysqldump` fails or is not installed | `"pg_dump failed: pg_dump: error: connection to server ... failed"` |
-| `mysqldump would read the database name "<name>" as an option` | `dialect.structure_dump` on MySQL when the URI's database name starts with `-` | `mysqldump would read the database name "--all-databases" as an option` |
+| `<tool> failed: <error output>`, `<tool> could not be run: <cause>` | `db.structure_dump` / `dialect.structure_dump` and `db.structure_load` on PostgreSQL and MySQL when `pg_dump`, `mysqldump`, `psql` or `mysql` fails or is not installed | `"pg_dump failed: pg_dump: error: connection to server ... failed"` |
+| `<tool> would read the database name "<name>" as an option` | `dialect.structure_dump` and `db.structure_load` on MySQL when the URI's database name starts with `-` | `mysqldump would read the database name "--all-databases" as an option` |
 
 ### Dialect errors
 
@@ -57,7 +57,7 @@ end
 | `within_distance` | SQLite | `DialectError` |
 | `full(...)` join | MySQL | `DialectError` |
 | `Insert#get` / `get!` | SQLite, MySQL | `DialectError` (`INSERT ... RETURNING`) |
-| `dialect.structure_dump` | CockroachDB | `DialectError` |
+| `dialect.structure_dump`, `db.structure_dump`, `db.structure_load` | CockroachDB | `DialectError` |
 | `schema.alter`, `schema.build`, a table's `create!` / `drop!` / `truncate!`, `Migrator.new` inside an open transaction; `up`, `up_to`, `down`, `down_to`, `rollback` there only when they have a migration to run (with nothing to do they return) | MySQL, CockroachDB | `DialectError` (`"MySQL does not support schema changes inside a transaction"`), raised before any DDL runs |
 | `back(...)` on insert, update, delete | SQLite | `SQLiteUnsupportedFeatureError` |
 | `change_column`, `add_foreign_key`, `remove_foreign_key`, `add_check`, `remove_check`, `add_unique`, `remove_unique`, `change_default`, `change_null`, `rename_index` in `schema.alter`; `add_column` with a `"CURRENT_TIMESTAMP"` default on a `Time` column | SQLite | `SQLiteUnsupportedFeatureError` |
@@ -98,7 +98,7 @@ end
 
 A failing statement inside `up` or `down` raises the driver's own exception. On SQLite and PostgreSQL the whole `up` / `down` run rolls back; on MySQL and CockroachDB each statement commits on its own. To refuse a rollback, raise any exception from `down`. `CQL::IrreversibleMigration` (a `CQL::MigrationError`) is raised when a migration written with `change` is rolled back and one of its changes was not told what it undoes (also by `CQL::AlterTable#inverse_statements`), and for a migration with `up` and neither `down` nor `change`; its message names what to add (see [Inverses](api/migration-dsl.md#inverses)). A migration with neither `change` nor `up` raises `CQL::MigrationError` when applied.
 
-`CQL::ProtectedEnvironmentError` is raised by `CQL::Database.drop` (and `schema.database.drop`) in a protected
+`CQL::ProtectedEnvironmentError` is raised by `CQL::Database.drop` (and `schema.database.drop`), `CQL::Database.reset` and `schema.database.structure_load` in a protected
 environment (`CQL.config.protected_environments`), before anything is dropped. It has `task` and `environment`;
 set `CQL_ALLOW_DESTRUCTIVE=1` for the one command to run it anyway.
 

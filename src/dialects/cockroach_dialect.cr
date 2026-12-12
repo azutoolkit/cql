@@ -46,5 +46,9 @@ module Expression
     def structure_dump(uri : URI) : String
       raise CQL::DialectError.new("CockroachDB", "pg_dump-style structure dumps", "Run `SHOW CREATE ALL TABLES` instead.")
     end
+
+    def structure_load(schema : CQL::Schema, path : String) : Nil
+      raise CQL::DialectError.new("CockroachDB", "loading a structure file", "Run it with `cockroach sql --file` instead.")
+    end
   end
 end
