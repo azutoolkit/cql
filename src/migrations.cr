@@ -320,6 +320,30 @@ module CQL
       migrate_up { pending_migrations.select { |migration| migration.version <= version } }
     end
 
+    # Where every migration stands, oldest first: the loaded classes, applied or pending, and the ledger rows
+    # whose class is not loaded (`Missing`, named as the ledger recorded them; each such row is listed). One read of
+    # the ledger. Raises like `pending_migrations` when two loaded migrations share a version.
+    #
+    # ```
+    # migrator.status.select(&.pending?).map(&.name)
+    # ```
+    def status : Array(Status)
+      loaded = sorted_migrations
+      records = applied_migrations
+      applied = records.map(&.version).to_set
+      rows = loaded.map do |migration|
+        Status.new(migration.version, migration.name, applied.includes?(migration.version) ? Status::State::Applied : Status::State::Pending)
+      end
+      known = loaded.map(&.version).to_set
+      records.each { |record| rows << Status.new(record.version, record.name, Status::State::Missing) unless known.includes?(record.version) }
+      rows.sort_by!(&.version)
+    end
+
+    # Prints `status` as a table: ✔ applied, ⏱ pending, ? applied with no class loaded.
+    def print_status(io : IO = STDOUT) : Nil
+      MigrationTable.new(status).print(io)
+    end
+
     # Prints the given migrations as rolled back.
     # - **@param** m [Array(BaseMigration.class)] the migrations to print
     # - **@return** [Nil]
@@ -621,6 +645,18 @@ module CQL
     end
 
     class Error < CQL::Error; end
+
+    # One row of `Migrator#status`. The ledger does not record when a migration ran, so a row has no time.
+    record Status, version : Int64, name : String, state : State do
+      enum State
+        Applied
+        Pending
+        # The ledger lists the version and no loaded migration class has it.
+        Missing
+      end
+
+      delegate applied?, pending?, missing?, to: state
+    end
 
     private alias PendingCheck = Array(BaseMigration.class) -> Array(BaseMigration.class)
   end
