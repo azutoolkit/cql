@@ -1138,9 +1138,7 @@ module CQL
     end
 
     private def find_schema_table(name : Symbol) : CQL::Table
-      table = @derived_tables.try(&.[name]?) || @schema.tables[name]?
-      raise ArgumentError.new("Table '#{name}' not found in schema") unless table
-      table
+      @derived_tables.try(&.[name]?) || @schema.fetch_table(name)
     end
 
     # Builds aggregate expression with String alias in the inner Expression::Column
@@ -1173,7 +1171,7 @@ module CQL
         raise ArgumentError.new "Table or alias '#{search_alias_str}' not found in query tables: #{@query_tables.keys.join(", ")}" unless table_info
         # Pass String column name
         column = find_column_in_table(table_info[:table], column_name_str)
-        raise ArgumentError.new "Column '#{column_name_str}' not found in table/alias '#{search_alias_str}'" unless column
+        raise table_info[:table].unknown_column(column_name_str) unless column
         qualified(column, search_alias_str)
       else
         # Search across all tables/aliases in the query (using String aliases)
@@ -1190,9 +1188,18 @@ module CQL
             found_in_alias_str = current_alias_str # Store String alias
           end
         end
-        raise ArgumentError.new "Column '#{column_name_str}' not found in any tables/aliases: #{@query_tables.keys.join(", ")}" unless found_column
-        found_column.not_nil!
+        found_column || raise unknown_query_column(column_name_str)
       end
+    end
+
+    # No table of the query declares *column*: the error lists the columns of all of them.
+    private def unknown_query_column(column : String) : UnknownColumnError
+      searched = @query_tables.values.map { |info| info[:table] }
+      return searched.first.unknown_column(column) if searched.size == 1
+      names = @query_tables.keys.join(", ")
+      declared = searched.flat_map(&.columns.keys.map(&.to_s)).uniq!
+      advice = searched.find(&.is_a?(DerivedTable)).try(&.unknown_column_advice) || UnknownColumnError::DECLARE
+      UnknownColumnError.new(column, names, declared, lead: "The query's tables (#{names}) declare", advice: advice)
     end
 
     # Helper to find column in table using String comparison

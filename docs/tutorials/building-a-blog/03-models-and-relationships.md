@@ -190,7 +190,7 @@ end
 ```
 {% endcode %}
 
-The migrator now runs on `AppSchema` too, because it knows the existing tables. Later migrations that alter or drop a table need that: on the empty `AppDB`, `schema.alter :posts` raises `Table 'posts' not found` and `schema.posts.drop!` raises `KeyError`.
+The migrator now runs on `AppSchema` too, because it knows the existing tables. Later migrations that alter or drop a table need that: on the empty `AppDB`, `schema.alter :posts` and `schema.posts.drop!` raise `CQL::UnknownTableError` ("Schema ... declares no table :posts ...").
 
 Associations may name a model that is required later, such as `User` naming `Post`. CQL checks every `belongs_to` and `has_many` once all files are loaded, and reports a missing target model, or a foreign key whose type does not match the target's primary key, as a compile-time error.
 {% endstep %}

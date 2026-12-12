@@ -41,7 +41,7 @@ User.update!(1, name: "Direct Update")                     # => DB::ExecResult
 
 User.update!(1, age: "31")      # CQL::Error: Invalid type for column age: expected Int32, got String
 User.update!(1, age: 31_i64)    # CQL::Error: Invalid type ... expected Int32, got Int64
-User.update!(1, nickname: "x")  # CQL::Error: Unknown column: nickname
+User.update!(1, nickname: "x")  # CQL::UnknownColumnError: Table :users declares no column :nickname ...
 
 user.touch                      # => true; UPDATE users SET updated_at = ? WHERE users.id = ?
 User.touch_all([1_i64, 2_i64])  # => 2

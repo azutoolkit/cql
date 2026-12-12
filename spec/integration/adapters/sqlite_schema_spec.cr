@@ -195,7 +195,7 @@ describe CQL::Schema do
   it "throws exception adding foreign key to a table that doesn't exist" do
     Data.countries.create!
 
-    expect_raises CQL::Schema::Error, "Table 'clients' not found" do
+    expect_raises CQL::UnknownTableError, "declares no table :clients" do
       Data.alter :clients do
         foreign_key [:country_id], references: :countries, references_columns: [:id], name: :fk_country
       end

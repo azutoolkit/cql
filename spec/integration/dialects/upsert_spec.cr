@@ -132,7 +132,7 @@ end
 
 describe "Upsert edge cases" do
   it "names the table and column for an unknown conflict column" do
-    expect_raises(ArgumentError, /Column nope not found in accounts/) do
+    expect_raises(CQL::UnknownColumnError, /Table :accounts declares no column :nope/) do
       ACCOUNTS.insert.into(:accounts).values(email: "a", name: "b").on_conflict(:nope)
     end
   end

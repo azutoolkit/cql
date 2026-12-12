@@ -17,8 +17,8 @@ module CQL
 
       # *generate_id* fills a missing or nil *primary_key* (UUID and ULID keys); without it a nil key
       # is dropped so the database assigns one.
-      def initialize(@schema : CQL::Schema, @table : Symbol, rows : Array(Row), generate_id : (-> DB::Any)? = nil, @conflict : Conflict? = nil, @primary_key : Symbol = :id)
-        @table_columns = @schema.tables[@table].columns.keys.to_set
+      def initialize(@schema : CQL::Schema, @table : Symbol, rows : Array(Row), generate_id : (-> DB::Any)? = nil, @conflict : Conflict? = nil, @primary_key : Symbol = :id, model : String? = nil)
+        @table_columns = @schema.fetch_table(@table, model: model).columns.keys.to_set
         @rows = complete(rows, generate_id)
       end
 

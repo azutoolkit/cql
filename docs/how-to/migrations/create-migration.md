@@ -85,7 +85,7 @@ require "./db/migrations/*"
 
 `up` and `down` take no arguments; `schema` is the schema you built the migrator from. When that schema already
 declares the table (your `CQL::Schema.define` block or the generated schema file), `schema.users.create!` and
-`schema.users.drop!` are enough. Otherwise `schema.users` raises `KeyError` in a process that did not run `up`.
+`schema.users.drop!` are enough. Otherwise `schema.users` raises `CQL::UnknownTableError` in a process that did not run `up`.
 
 ## Create a Table With Foreign Keys and Indexes
 
@@ -142,13 +142,13 @@ end
 ```
 {% endcode %}
 
-`schema.alter` raises `CQL::Schema::Error` ("Table 'users' not found") unless the schema declares the table, and it
+`schema.alter` raises `CQL::UnknownTableError` ("Schema :app declares no table :users ...") unless the schema declares the table, and it
 reads columns from that declaration:
 
 | Call | SQLite | If the schema does not declare the column |
 | :--- | :--- | :--- |
 | `add_column`, `rename_table`, `add_index`, `remove_index` | yes | n/a |
-| `rename_column` | yes | raises `KeyError` |
+| `rename_column` | yes | raises `CQL::Error` |
 | `remove_column` | yes (SQLite 3.35+) | emits `DROP COLUMN`; the database raises if the column is missing |
 | `change_column :views, Int64` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
 | `foreign_key [...], references: ...` | `CQL::SQLiteUnsupportedFeatureError` | n/a |

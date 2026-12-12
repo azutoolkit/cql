@@ -954,9 +954,25 @@ module CQL
       Expression::Table.new(self)
     end
 
+    # The declared column *name*. Raises `CQL::UnknownColumnError`, which names the declared columns and
+    # the closest one, when there is none; `columns[name]?` answers nil instead.
+    def fetch_column(name : Symbol) : BaseColumn
+      columns[name]? || raise unknown_column(name)
+    end
+
+    # :nodoc:
+    def unknown_column(name : Symbol | String) : UnknownColumnError
+      UnknownColumnError.new(name.to_s, table_name.to_s, columns.keys.map(&.to_s), advice: unknown_column_advice)
+    end
+
+    # :nodoc:
+    def unknown_column_advice : String
+      UnknownColumnError::DECLARE
+    end
+
     macro method_missing(call)
       def {{call.id}}
-        columns[:{{call.id}}]
+        fetch_column(:{{call.id}})
       end
     end
   end

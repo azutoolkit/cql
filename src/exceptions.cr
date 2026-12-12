@@ -1,3 +1,4 @@
+require "levenshtein"
 require "db"
 
 module CQL
@@ -196,6 +197,94 @@ module CQL
       full_message = "Transaction error: #{message}"
       full_message += " (state: #{@transaction_state})" if @transaction_state
       super(full_message)
+    end
+  end
+
+  # ========== Unknown Name Errors ==========
+
+  class Schema
+    # Raised for a schema that cannot do what was asked of it.
+    class Error < CQL::Error; end
+  end
+
+  # :nodoc:
+  # The parts every "no such name" message shares: the closest declared name and the list of what is declared.
+  module UnknownName
+    LISTED = 12
+    # No identifier a database accepts is longer, and a name can come from a request (`order(params["sort"])`):
+    # a longer one is cut in the message and gets no suggestion, so its size costs nothing.
+    LONGEST = 64
+
+    # " Did you mean :posts?", or nothing when no declared name is close.
+    def self.suggestion(name : String, declared : Array(String)) : String
+      return "" if name.empty? || name.size > LONGEST
+      tolerance = name.size <= 4 ? 1 : {2, name.size // 3}.max # two edits cover swapped letters
+      near = declared.select { |candidate| (candidate.size - name.size).abs <= tolerance }
+      closest = Levenshtein.find(name, near, tolerance)
+      closest ? " Did you mean :#{closest}?" : ""
+    end
+
+    # The name as a message shows it: whole, or its first `LONGEST` characters.
+    def self.shown(name : String) : String
+      name.size > LONGEST ? "#{name[0, LONGEST]}…" : name
+    end
+
+    # "It declares: a, b, c.", cut after `LISTED` names.
+    def self.listing(declared : Array(String), kind : String) : String
+      return "It declares no #{kind}." if declared.empty?
+      shown = declared.first(LISTED).join(", ")
+      rest = declared.size - LISTED
+      "It declares: #{shown}#{rest > 0 ? " and #{rest} more" : ""}."
+    end
+  end
+
+  # Raised when a schema is asked for a table it does not declare: by `schema.<name>`, `schema.fetch_table`,
+  # `schema.alter`, the insert, update, delete and query builders, and by a model bound to such a table.
+  # The message names the schema, the closest declared table, the declared tables and what to change.
+  class UnknownTableError < Schema::Error
+    getter table : String
+    getter schema : String
+    # The tables the schema does declare, sorted.
+    getter declared : Array(String)
+
+    def initialize(@table : String, @schema : String, declared : Array(String), model : String? = nil)
+      @declared = declared.sort
+      hints = "#{UnknownName.suggestion(@table, @declared)} #{UnknownName.listing(@declared, "tables")}"
+      super(model ? bound_message(model, hints) : plain_message(hints))
+    end
+
+    private def plain_message(hints : String) : String
+      shown = UnknownName.shown(@table)
+      "Schema :#{@schema} declares no table :#{shown}.#{hints} Declare it with `table :#{shown}` in the schema, " \
+      "or run the code that declares it (a migration's create_table) before this."
+    end
+
+    private def bound_message(model : String, hints : String) : String
+      "#{model} is bound to table :#{UnknownName.shown(@table)} (db_context), which schema :#{@schema} does not " \
+      "declare.#{hints} Declare the table in the schema, or correct the name in db_context."
+    end
+  end
+
+  # Raised when a table is asked for a column it does not declare: by `table.<name>`, `table.fetch_column`,
+  # the builders' `values`, `set`, `where` and `select`, and by a model given an attribute its table lacks.
+  class UnknownColumnError < Error
+    # What to do about a column a declared table lacks.
+    DECLARE = "Declare it in the table block of the schema, or add it with add_column in a migration."
+    # The same for a subquery or a CTE, whose columns are the ones it selects.
+    SELECT = "Select it in the subquery or CTE that defines the table, or correct the name."
+
+    getter column : String
+    # The table, or for a query the tables, that were searched.
+    getter table : String
+    # The columns that are declared there, sorted.
+    getter declared : Array(String)
+
+    # *lead* opens the message ("Table :users declares"), *advice* closes it.
+    def initialize(@column : String, @table : String, declared : Array(String),
+                   lead : String = "Table :#{table} declares", advice : String = DECLARE)
+      @declared = declared.sort
+      super("#{lead} no column :#{UnknownName.shown(@column)}.#{UnknownName.suggestion(@column, @declared)} " \
+            "#{UnknownName.listing(@declared, "columns")} #{advice}")
     end
   end
 

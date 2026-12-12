@@ -33,12 +33,12 @@ AppDB.exec("INSERT INTO cql_schema_migrations (name, version) VALUES ('CreateUse
 ## Table not found
 
 ```text
-CQL::Schema::Error: Table 'comments' not found
+CQL::UnknownTableError: Schema :app declares no table :comments. It declares: posts, users. ...
 SQLite3::Exception: no such table: comments
 CQL::Postgres::UndefinedTable: ERROR: undefined table (SQLSTATE 42P01)
 ```
 
-**Cause:** the first comes from `schema.alter :comments` when the schema block does not declare `comments`; declare it. The others mean the table was never created: run the migration that creates it first (versions run in ascending order).
+**Cause:** the first comes from `schema.comments`, `schema.alter :comments` or a model bound to `comments` when the schema does not declare the table; declare it, or use the name the message suggests. The others mean the table was never created: run the migration that creates it first (versions run in ascending order).
 
 ## Column already exists
 

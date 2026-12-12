@@ -611,7 +611,7 @@ module CQL
         # The reversed order, with the primary key DESC appended to break ties
         # (alone when the query is unordered); nil when neither exists.
         private def reversed_for_last(query : Query) : Query?
-          primary_key = @query.schema.tables[T.table].primary_key
+          primary_key = @query.schema.fetch_table(T.table, model: T.name).primary_key
           return if primary_key.nil? && !query.order_by?
           reversed = query.clone.reverse_order
           reversed.order_by.put_if_absent(primary_key, Expression::OrderDirection::DESC) if primary_key
@@ -623,7 +623,7 @@ module CQL
         private def row_query(kind) : Query
           joined_without_select = @query.columns.empty? && @query.joins?
           return @query unless joined_without_select && kind == T
-          @query.clone.tap(&.columns.concat(@query.schema.tables[T.table].columns.values))
+          @query.clone.tap(&.columns.concat(@query.schema.fetch_table(T.table, model: T.name).columns.values))
         end
 
         # Check if any records exist
@@ -778,7 +778,7 @@ module CQL
         private def break_ties_by_primary_key(query : Query) : Nil
           selected = !query.columns.empty? || query.select_expressions?
           return if query.group_by? || query.having || query.distinct_on? || (query.distinct? && selected)
-          primary_key = @query.schema.tables[T.table].primary_key
+          primary_key = @query.schema.fetch_table(T.table, model: T.name).primary_key
           query.order_by.put_if_absent(primary_key, Expression::OrderDirection::ASC) if primary_key
         end
 
@@ -834,7 +834,7 @@ module CQL
           query = @query.clone
           query.columns.clear
           query.select_expressions.clear if query.select_expressions?
-          query.columns.concat(@query.schema.tables[T.table].columns.values)
+          query.columns.concat(@query.schema.fetch_table(T.table, model: T.name).columns.values)
           query.all(as: T).map { |record| CQL::ActiveRecord::IdChunks.bound(record.id) }.uniq!
         end
 

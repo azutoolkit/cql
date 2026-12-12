@@ -102,7 +102,7 @@ describe CQL::Update do
   end
 
   it "raises ArgumentError for a table the schema does not know" do
-    expect_raises(ArgumentError, "Table nope not found") { Northwind.update.table(:nope) }
+    expect_raises(CQL::UnknownTableError, "declares no table :nope") { Northwind.update.table(:nope) }
   end
 end
 
@@ -133,7 +133,7 @@ describe "CQL::Update#with_optimistic_lock" do
   it "checks the version column without column:, and refuses a column the table lacks" do
     update = LOCKED_UPDATE_DB.update.table(:documents).set(title: "B").with_optimistic_lock(version: 3)
     update.to_sql.should eq({"UPDATE documents SET title = ?, version = ? WHERE documents.version = ?", ["B", 4, 3]})
-    expect_raises(CQL::Error, "Specified version column 'nope' not found in table 'documents'") do
+    expect_raises(CQL::UnknownColumnError, "Table :documents declares no column :nope") do
       update.with_optimistic_lock(version: 3, column: :nope).to_sql
     end
   end

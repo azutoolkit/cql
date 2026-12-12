@@ -86,7 +86,7 @@ module CQL
           {% else %}
             generate_id = nil
           {% end %}
-          CQL::ActiveRecord::BulkInsert.new({{@type.id}}.schema, {{@type.id}}.table, rows, generate_id, conflict, primary_key_column)
+          CQL::ActiveRecord::BulkInsert.new({{@type.id}}.schema, {{@type.id}}.table, rows, generate_id, conflict, primary_key_column, {{@type.id}}.name)
         end
 
         # Create a new record with given attributes and return it as stored, with the values the
@@ -106,7 +106,7 @@ module CQL
           model = context || {{@type.id}}
           schema = model.schema
           table = {{@type.id}}.table
-          table_columns = schema.tables[table].columns
+          table_columns = schema.fetch_table(table, model: {{@type.id}}.name).columns
           insertable_attrs = attrs.select { |key, _| key != primary_key_column && table_columns.has_key?(key) }
 
           {% if Pk == UUID %}
@@ -173,7 +173,7 @@ module CQL
 
           # Filter out ignored fields (fields not in the database schema)
           table = {{@type.id}}.table
-          table_columns = schema.tables[table].columns.keys
+          table_columns = schema.fetch_table(table, model: {{@type.id}}.name).columns.keys
           filtered_attrs = attrs.select { |key, _| table_columns.includes?(key) }
 
           {% if Pk == UUID %}

@@ -17,6 +17,10 @@ module CQL::ActiveRecord
       T.table
     end
 
+    private def declared_table : CQL::Table
+      schema.fetch_table(table, model: T.name)
+    end
+
     def primary_key_column
       T.primary_key_column
     end
@@ -180,7 +184,7 @@ module CQL::ActiveRecord
     def restore_all : Int64
       total = 0_i64
       IdChunks.each(only_deleted.ids(as: T.stored_id_type), adapter.dialect.max_bind_params - 1) do |chunk|
-        key = schema.tables[table].columns[primary_key_column].expression
+        key = declared_table.fetch_column(primary_key_column).expression
         total += update.set(deleted_at: nil).where { key.in(chunk) }.commit.rows_affected
       end
       total
@@ -197,7 +201,7 @@ module CQL::ActiveRecord
     def delete_ids(ids : Array) : Int64
       total = 0_i64
       IdChunks.each(ids, adapter.dialect.max_bind_params - 1) do |chunk|
-        key = schema.tables[table].columns[primary_key_column].expression
+        key = declared_table.fetch_column(primary_key_column).expression
         {% if T.has_method?(:deleted?) %}
           total += update.set(deleted_at: Time.utc).where(deleted_at: nil).where { key.in(chunk) }.commit.rows_affected
         {% else %}
@@ -229,20 +233,21 @@ module CQL::ActiveRecord
                       nil
                     {% end %}
       values = rows.map { |row| row.to_h.transform_values(&.as(DB::Any)) }
-      BulkInsert.new(schema, table, values, generate_id, conflict, primary_key_column)
+      BulkInsert.new(schema, table, values, generate_id, conflict, primary_key_column, T.name)
     end
 
     def touch_all(ids : Array, *fields, time : Time = Time.utc) : Int64
       return 0_i64 if ids.empty?
       names = fields.empty? ? [:updated_at] : fields.to_a
       attrs = {} of Symbol => DB::Any
+      declared = declared_table
       names.each do |name|
-        raise CQL::Error.new("Unknown column: #{name}") unless schema.tables[table].columns.has_key?(name)
+        declared.fetch_column(name)
         attrs[name] = time
       end
       total = 0_i64
       IdChunks.each(ids, adapter.dialect.max_bind_params - attrs.size) do |chunk|
-        key = schema.tables[table].columns[primary_key_column].expression
+        key = declared.fetch_column(primary_key_column).expression
         total += update.set(attrs).where { key.in(chunk) }.commit.rows_affected
       end
       total

@@ -94,11 +94,11 @@ module CQL
         {% end %}
 
         def self.table_columns
-          schema.tables[table].columns
+          schema.fetch_table(table, model: name).columns
         end
 
         def self.table_column(column : Symbol)
-          table_columns[column].expression
+          schema.fetch_table(table, model: name).fetch_column(column).expression
         end
 
         # Return the adapter for the schema

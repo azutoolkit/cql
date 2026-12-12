@@ -151,7 +151,7 @@ describe "CQL::ActiveRecord::TimestampManager" do
       article = Article.new("Invalid Touch", "Content")
       article.save!
 
-      expect_raises(CQL::Error, /Unknown column/) do
+      expect_raises(CQL::UnknownColumnError, /declares no column/) do
         article.touch(:nonexistent_column)
       end
     end
@@ -188,7 +188,7 @@ describe "CQL::ActiveRecord::TimestampManager" do
     it "validates columns exist for touch_all" do
       article = Article.create!(title: "Test", content: "Content")
 
-      expect_raises(CQL::Error, /Unknown column/) do
+      expect_raises(CQL::UnknownColumnError, /declares no column/) do
         Article.touch_all([article.id.not_nil!], :nonexistent)
       end
     end

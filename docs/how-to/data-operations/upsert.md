@@ -121,7 +121,7 @@ AppDB.insert.into(:accounts).values(email: "x", name: "y").do_nothing
 AppDB.insert.into(:accounts).values(email: "x", name: "y").on_conflict(:email).to_sql
 # ArgumentError: on_conflict needs do_nothing or do_update
 insert.on_conflict(:nope)
-# ArgumentError: Column nope not found in accounts
+# CQL::UnknownColumnError: Table :accounts declares no column :nope. ...
 AppDB.insert.into(:accounts).query(AppDB.query.from(:users).select(:email, :name)).on_conflict(:email).do_nothing.to_sql
 # ArgumentError: ON CONFLICT is not supported with INSERT ... SELECT
 ```

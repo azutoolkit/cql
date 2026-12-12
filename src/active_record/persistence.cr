@@ -101,11 +101,11 @@ module CQL
           end
 
           # Get the table schema to validate the columns exist
-          table = persistence_schema.tables[persistence_model.table]
+          table = persistence_schema.fetch_table(persistence_model.table, model: self.class.name)
           attrs.each do |field_name, _|
             column = table.columns[field_name]?
             unless column
-              raise CQL::Error.new("Unknown column: #{field_name}")
+              raise table.unknown_column(field_name)
             end
             # Note: For now, we skip timestamp validation to focus on core functionality
             # In production, you may want to validate that these are timestamp columns
@@ -168,11 +168,11 @@ module CQL
           end
 
           # Get the table schema to validate the columns exist
-          table = {{@type.id}}.schema.tables[{{@type.id}}.table]
+          table = {{@type.id}}.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name)
           attrs.each do |field_name, _|
             column = table.columns[field_name]?
             unless column
-              raise CQL::Error.new("Unknown column: #{field_name}")
+              raise table.unknown_column(field_name)
             end
             # Note: For now, we skip timestamp validation to focus on core functionality
             # In production, you may want to validate that these are timestamp columns

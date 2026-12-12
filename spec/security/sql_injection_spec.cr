@@ -143,7 +143,7 @@ describe "SQL Injection Prevention" do
 
       # Attempt injection via ORDER BY
       # This should fail at the column lookup stage
-      expect_raises(ArgumentError) do
+      expect_raises(CQL::UnknownColumnError, "Table :users declares no column :id; DROP TABLE users--") do
         schema.query
           .from(:users)
           .order("id; DROP TABLE users--")

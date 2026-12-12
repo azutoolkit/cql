@@ -147,7 +147,7 @@ describe CQL::Delete do
   end
 
   it "raises ArgumentError for a table the schema does not know" do
-    expect_raises(ArgumentError, "Table nope not found") { Northwind.delete.from(:nope) }
-    expect_raises(ArgumentError, "Table nope not found") { Northwind.delete.from(:users).using(:nope) }
+    expect_raises(CQL::UnknownTableError, "declares no table :nope") { Northwind.delete.from(:nope) }
+    expect_raises(CQL::UnknownTableError, "declares no table :nope") { Northwind.delete.from(:users).using(:nope) }
   end
 end

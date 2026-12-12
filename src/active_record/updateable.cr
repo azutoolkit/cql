@@ -46,10 +46,10 @@ module CQL
           raise CQL::Error.new("No attributes to update") if attrs.empty?
 
           model = context || CQL::ActiveRecord::BoundModel({{@type.id}}).new
-          table = model.schema.tables[{{@type.id}}.table]
+          table = model.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name)
           attrs.each do |key, value|
             column = table.columns[key]?
-            raise CQL::Error.new("Unknown column: #{key}") unless column
+            raise table.unknown_column(key) unless column
             expected_type = column.strict_type
             is_nullable = column.null?
             if value.nil?
@@ -76,10 +76,10 @@ module CQL
         def self.update!(id : Pk, **attrs)
           raise CQL::Error.new("No attributes to update") if attrs.empty?
 
-          table = {{@type.id}}.schema.tables[{{@type.id}}.table]
+          table = {{@type.id}}.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name)
           attrs.each do |key, value|
             column = table.columns[key]?
-            raise CQL::Error.new("Unknown column: #{key}") unless column
+            raise table.unknown_column(key) unless column
             expected_type = column.strict_type
             is_nullable = column.null?
             if value.nil?

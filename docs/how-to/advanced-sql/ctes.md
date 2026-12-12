@@ -107,7 +107,7 @@ AppDB.query.from(ages, as: :a).where { a.age >= 40 }.all(as: {String, Int32})
 ```crystal
 AppDB.query.with(:"x; DROP TABLE y", spend)       # ArgumentError: Invalid CTE name ...
 AppDB.query.with(:t, spend).with(:t, spend)        # ArgumentError: CTE t is already declared
-AppDB.query.with(:t, spend).from(:t).select(:nope) # ArgumentError: Column 'nope' not found ...: t
+AppDB.query.with(:t, spend).from(:t).select(:nope) # CQL::UnknownColumnError: Table :t declares no column :nope ...
 AppDB.query.with(:t, spend).merge(AppDB.query.with(:t, spend))
 # ArgumentError: Merge conflict: CTE t is defined differently in both queries (each query declares its own :t)
 AppDB.query.with_recursive(:r, anchor) { |step| step.from(:r).select(:id, :parent_id, :name).limit(1) }

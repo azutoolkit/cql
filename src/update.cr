@@ -208,7 +208,7 @@ module CQL
     private def version_column : BaseColumn
       table = @table.not_nil!.table
       if name = @version_column
-        return table.columns[name]? || raise CQL::Error.new("Specified version column '#{name}' not found in table '#{table.table_name}'")
+        return table.fetch_column(name)
       end
       table.version_columns.first? || table.columns[:version]? ||
         raise CQL::Error.new("No version column found in table '#{table.table_name}', specify one with with_optimistic_lock(version, column)")
@@ -233,12 +233,11 @@ module CQL
     end
 
     private def find_table(name : Symbol) : Table
-      @schema.tables[name]? || raise ArgumentError.new("Table #{name} not found")
+      @schema.fetch_table(name)
     end
 
     private def find_column(name : Symbol) : BaseColumn
-      table = @table.not_nil!.table
-      table.columns[name]? || raise ArgumentError.new("Column #{name} not found in #{table.table_name}")
+      @table.not_nil!.table.fetch_column(name)
     end
   end
 end

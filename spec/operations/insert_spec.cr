@@ -136,7 +136,7 @@ describe CQL::Insert do
   end
 
   it "raises ArgumentError for a table the schema does not know" do
-    expect_raises(ArgumentError, "Table nope not found") { Northwind.insert.into(:nope) }
+    expect_raises(CQL::UnknownTableError, "declares no table :nope") { Northwind.insert.into(:nope) }
   end
 
   describe "a failed insert" do

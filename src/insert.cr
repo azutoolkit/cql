@@ -388,12 +388,11 @@ module CQL
     end
 
     private def find_table(table : Symbol) : Table
-      @schema.tables[table]? || raise ArgumentError.new("Table #{table} not found")
+      @schema.fetch_table(table)
     end
 
     private def find_column(column : Symbol) : BaseColumn
-      table = @table.not_nil!
-      table.columns[column]? || raise ArgumentError.new("Column #{column} not found in #{table.table_name}")
+      @table.not_nil!.fetch_column(column)
     end
   end
 end

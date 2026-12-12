@@ -34,14 +34,13 @@ end
 
 | Message | Raised by | Example |
 | :--- | :--- | :--- |
-| `Unknown column: <name>` | `Model.update!(id, attrs)` / `update!(**attrs)` with a column the table lacks; `touch` on a model without `updated_at` | `User.update!(1_i64, {:nope => "x".as(DB::Any)})` |
 | `No attributes to update` | `Model.update!(id, {} of Symbol => DB::Any)` | |
 | `Column <name> cannot be null` | `Model.update!(id, attrs)` setting `nil` on a `NOT NULL` column | |
 | `Invalid type for column <name>: expected <T>, got <U>` | `Model.update!(id, attrs)` with a wrongly typed value | |
 | `Cannot touch on a new record object` | `touch` on an unsaved record | `User.new.touch` |
 | `Primary key overflow: <id> exceeds Int32 range` | `create!` on a `Model(Int32)` | |
 | `Record must be persisted for optimistic locking`, `Version value missing for optimistic locking` | `update!` on an `optimistic_locking` model | |
-| `Specified version column '<c>' not found in table '<t>'`, `No version column found in table '<t>' ...` | `to_sql` and `commit` of an `Update` with `with_optimistic_lock` | |
+| `No version column found in table '<t>' ...` | `to_sql` and `commit` of an `Update` with `with_optimistic_lock` and no version column on the table (a `column:` the table lacks raises `CQL::UnknownColumnError`) | |
 | `Table name cannot be empty` / `cannot contain spaces` / `cannot start with a number` | `schema.table`, `CQL::Table.new` | `CQL::Table.new(:"1users", AppDB)` |
 | `<tool> failed: <error output>`, `<tool> could not be run: <cause>` | `db.structure_dump` / `dialect.structure_dump` and `db.structure_load` on PostgreSQL and MySQL when `pg_dump`, `mysqldump`, `psql` or `mysql` fails or is not installed | `"pg_dump failed: pg_dump: error: connection to server ... failed"` |
 | `<tool> would read the database name "<name>" as an option` | `dialect.structure_dump` and `db.structure_load` on MySQL when the URI's database name starts with `-` | `mysqldump would read the database name "--all-databases" as an option` |
@@ -73,18 +72,19 @@ end
 | **`...::AssociationNotFound`** < `RelationError` | `first` / `last` on an empty `has_many` collection; updating a missing `has_one` / `belongs_to` target | `"No records found in collection"`, `"No profile to update"` |
 | **`...::InvalidAssociation`** < `RelationError` | Reading a `belongs_to ..., optional: false` whose key is `nil` or `0`; clearing a non-optional `belongs_to` | `"Required association user foreign key is nil or 0"` |
 | **`...::UnsavedRecord`** < `RelationError` | Association operations on an unsaved owner | `"Cannot operate on unsaved record"` |
-| **`CQL::ActiveRecord::Scopes::ScopeError`** < `ArgumentError` | An error other than `ArgumentError` raised while a scope's body runs (an `ArgumentError` passes through as it is) | `"Error in scope 'recent' (DB::Error)"`, with the original error as `cause`; as with `RelationError`, the cause's message can quote row values |
+| **`CQL::ActiveRecord::Scopes::ScopeError`** < `ArgumentError` | An error raised while a scope's body runs, other than an `ArgumentError`, a `CQL::UnknownColumnError` or a `CQL::UnknownTableError` (those pass through as they are) | `"Error in scope 'recent' (DB::Error)"`, with the original error as `cause`; as with `RelationError`, the cause's message can quote row values |
 
 ## Schema and migration errors
 
 | Class | Raised by | Message |
 | :--- | :--- | :--- |
-| **`CQL::Schema::Error`** | `schema.alter :name` for a table not in the schema | `"Table 'users' not found"` |
+| **`CQL::UnknownTableError`** < `Schema::Error` | A table the schema does not declare: `schema.<name>`, `schema.fetch_table`, `schema.alter`, `insert.into`, `update.table`, `delete.from` / `using`, `query.from`, and any use of a model whose `db_context` names such a table. Getters: `table`, `schema`, `declared` | `"Schema :app declares no table :postz. Did you mean :posts? It declares: comments, posts, users. Declare it with `table :postz` in the schema, or run the code that declares it (a migration's create_table) before this."`; for a model: `"Post is bound to table :postz (db_context), which schema :app does not declare. ..."` |
+| **`CQL::UnknownColumnError`** | A column its table does not declare: `table.<name>`, `table.fetch_column`, `values` and `set`, `where` and `select` of a query, `Model.table_column`, and an attribute given to `update!`, `update_columns` or `touch` that the model's table lacks. Getters: `column`, `table`, `declared` | `"Table :users declares no column :emial. Did you mean :email? It declares: email, id. Declare it in the table block of the schema, or add it with add_column in a migration."`; from a query, `"The query's tables (users, posts) declare no column :nope. ..."` |
 | **`CQL::Schema::InvalidURIError`** < `Schema::Error` | `Schema.define` / `Schema.new`: unparseable URI, no path, a PostgreSQL or CockroachDB URI with an empty host and no `?host=` or `PGHOST`, a MySQL URI with an empty host, an unknown scheme | `"Invalid URI format"`, `"Missing host in MySQL URI"`, `"Unsupported database type: oracle"` |
 | **`CQL::Migrator::Error`** | `update_schema_file` and `bootstrap_schema` (also run by `CQL.build_migrator`, `CQL.bootstrap_schema` and `CQL.verify_schema(auto_fix: true)`) when the dump or the write fails; after `up` / `down` with `auto_sync` the same failure only logs a warning and keeps the old file; `up_to` / `down_to` with a version no migration has; `Migrator.new` when two migrations share a version, before it creates or records anything; `up` when another migrator recorded a migration's version during the run; `up` when, while it waited for the migration lock, another migrator rolled back a migration older than those it picked (nothing more runs); on PostgreSQL, `Migrator.new` or a run with migrations to run when another migrator holds the migration lock past `MigratorConfig#lock_timeout` (nothing more runs) | `"Schema update failed: <cause>"`, `"No migration with version 42"`, `"Migrations A and B share version 7; renumber the one cql_schema_migrations does not list. If it already ran, first insert ..."`, `"Another migrator holds the migration lock on cql_schema_migrations; gave up after 60.0 s (MigratorConfig#lock_timeout) and ran nothing. ..."`, `"Another migrator rolled back AddUsers while this one waited for the migration lock; AddPosts and newer were not applied"` |
 | **`CQL::Database::TableNotFound`** | The readers of one table on `schema.database` (`table`, `columns`, `primary_key`, `indexes`, `foreign_keys`, `unique_constraints`, `checks`) for a table the live database does not have; `#table` is the name asked for | `"The database has no table \"nope\"; it has posts, users"` |
 | **`CQL::SchemaDump::Error`** | `SchemaDump` for an unknown adapter or a failed connection; `generate_schema_content` and `dump_to_file` (before writing anything) for a name a schema built from the dump would not reproduce, listed below. Through a migrator it reaches you wrapped in `Migrator::Error` | `"Failed to connect to database: ..."`, `"Cannot dump table ..."` |
-| `KeyError` | `schema.tables[:name]` for an unknown table | `"Missing hash key: :name"` |
+| `KeyError` | `schema.tables[:name]` and `table.columns[:name]`, which are plain hashes, for an unknown name; `fetch_table` and `fetch_column` raise the errors above instead, and `tables[:name]?` answers `nil` | `"Missing hash key: :name"` |
 
 `CQL::SchemaDump::Error` refuses these names, as CQL's DDL writes names unquoted. `<kind>` is `name` (the table's), `column`, `foreign key column`, `referenced table` or `referenced column`, and the name is printed escaped (`String#dump`), so an invisible character shows.
 
@@ -157,14 +157,12 @@ All inherit from `CQL::Postgres::Error < CQL::Error`. Messages never contain cre
 
 ## `ArgumentError`
 
-There is no `ConfigurationError` or `ColumnNotFound` class, and a table the schema does not declare has no error class of its own (`CQL::Database::TableNotFound` is about the live database). These raise `ArgumentError`:
+There is no `ConfigurationError` or `ColumnNotFound` class. A table or column that is not declared raises `CQL::UnknownTableError` or `CQL::UnknownColumnError`, listed above (`CQL::Database::TableNotFound` is about the live database). These raise `ArgumentError`:
 
 | Raised by | Message |
 | :--- | :--- |
 | `CQL.configure` validation | see [Configuration Reference](configuration.md#validation-messages) |
-| `insert.into`, `update.table`, `delete.from` / `using` with an unknown table | `"Table users not found"` |
-| `query.from` with an unknown table | `"Table 'users' not found in schema"` |
-| An unknown column in `values` or `set` / in `where` or `select` | `"Column nope not found in users"` / `"Column 'nope' not found in any tables/aliases: users"` |
+| A filter block that names a table the query does not read from | `"The query has no table or alias :user. Did you mean :users? It reads from: users. Add it with from or a join, or use one of these."` |
 | A table, column, index, constraint or foreign key name with characters other than letters, digits and `_` | ``"Invalid foreign key name "bad name": only letters, digits and underscores are allowed, ..."`` |
 | `lock(skip_locked: true, nowait: true)`; `lock(:other)` | `"Use skip_locked or nowait, not both"`, `"Unknown lock mode :other (use :update or :share)"` |
 | `do_update` / `do_nothing` without `on_conflict`, or `on_conflict` without columns | `"Call on_conflict(...) before do_update"` |

@@ -495,7 +495,7 @@ describe CQL::Query do
     end
 
     it "names the tables it searched when a HAVING column is unknown" do
-      expect_raises(ArgumentError, "Column 'nope' not found in any tables/aliases: customers") do
+      expect_raises(CQL::UnknownColumnError, "Table :customers declares no column :nope") do
         Northwind.query.from(:customers).group(:city).having { count(:nope) > 1 }
       end
     end

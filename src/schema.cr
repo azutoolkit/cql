@@ -46,6 +46,7 @@ module CQL
 
     Log = CQL::ConfiguredLog
 
+    # Also declared in `src/exceptions.cr`, which is loaded first and needs it for `CQL::UnknownTableError`.
     class Error < CQL::Error; end
 
     class InvalidURIError < Error; end
@@ -657,7 +658,7 @@ module CQL
     # :nodoc:
     # `alter`, with the `AlterTable` handed to the block instead of being its receiver.
     def alter_with(table_name : Symbol, & : AlterTable ->)
-      table = tables[table_name]? || raise Error.new("Table '#{table_name}' not found")
+      table = fetch_table(table_name)
       require_transactional_ddl!
 
       restore = table.declaration_snapshot
@@ -740,9 +741,17 @@ module CQL
       raise DialectError.new(dialect.display_name, "schema changes inside a transaction", "Run it outside the transaction.")
     end
 
+    # The declared table *name*. Raises `CQL::UnknownTableError`, which names the declared tables and the
+    # closest one, when there is none; `tables[name]?` answers nil instead. *model* is the model bound to
+    # the table, for the message.
+    def fetch_table(name : Symbol | String, model : String? = nil) : Table
+      found = name.is_a?(Symbol) ? tables[name]? : tables.find { |declared, _| declared.to_s == name }.try(&.last)
+      found || raise UnknownTableError.new(name.to_s, @name.to_s, tables.keys.map(&.to_s), model)
+    end
+
     macro method_missing(call)
       def {{call.id}}
-        tables[:{{call.id}}]
+        fetch_table(:{{call.id}})
       end
     end
   end

@@ -89,7 +89,7 @@ describe "Window functions" do
 
     it "rejects unknown functions, columns and bad aliases" do
       expect_raises(ArgumentError, /Unknown window function/) { staff.call.window(:median, :salary, as: :x) }
-      expect_raises(ArgumentError, /not found/) { staff.call.window(:rank, as: :x, order_by: :nope) }
+      expect_raises(CQL::UnknownColumnError, /declares no column :nope/) { staff.call.window(:rank, as: :x, order_by: :nope) }
       expect_raises(ArgumentError, /Invalid alias/) { staff.call.window(:rank, as: :"x; DROP TABLE staff") }
     end
 
