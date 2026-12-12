@@ -1,33 +1,6 @@
 require "../spec_helper"
 
-class SetupSpecCreateNotes < CQL::BaseMigration
-  def self.version : Int64
-    100_i64
-  end
-
-  def change
-    create_table :notes do
-      primary :id, Int64
-      text :body
-      index :body, unique: true
-    end
-  end
-end
-
-class SetupSpecCreateTags < CQL::BaseMigration
-  def self.version : Int64
-    200_i64
-  end
-
-  def change
-    create_table :tags do
-      primary :id, Int64
-      text :label
-    end
-  end
-end
-
-private SETUP_MIGRATIONS = [SetupSpecCreateNotes, SetupSpecCreateTags] of CQL::BaseMigration.class
+private SETUP_MIGRATIONS = DatabaseTaskSpec::MIGRATIONS
 private SETUP_CONFIG     = CQL::MigratorConfig.new(auto_sync: false)
 
 private def seeded_schema(url : String, adapter : CQL::Adapter = CQL::Adapter::SQLite) : CQL::Schema

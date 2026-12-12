@@ -130,6 +130,32 @@ strings, quoted names, comments or a trigger body) and run in one transaction. C
 that fails or is missing raises `CQL::Error` with what it printed. The MySQL command lines have been run against
 a stand-in for the tool, not against a server.
 
+## Tasks for a command line
+
+`CQL::Tasks.run(args, url, adapter, io = STDOUT, config = MigratorConfig.new) { schema } : Int32` runs one task
+named by `args.first`, with the rest as its arguments, and returns an exit code; it never raises and never exits.
+
+| Task | Calls |
+| :--- | :--- |
+| `create` | `CQL::Database.create` |
+| `drop [--force]` | `CQL::Database.drop` |
+| `setup` | `CQL::Database.setup` |
+| `reset [--force]` | `CQL::Database.reset` |
+| `seed`, `migrate` | `db.seed`, `db.migrate(config)` |
+| `rollback [n]`, `redo`, `status` | `migrator.rollback(n)` (1 by default), `migrator.redo`, `migrator.print_status(io)` |
+| `structure:dump [path]`, `structure:load [path]` | `db.structure_dump(path, config)`, `db.structure_load(path)`; `db/structure.sql` by default |
+| `help`, `--help`, `-h`, or nothing | Lists the tasks; exit code 0 |
+
+| Exit code | When |
+| :--- | :--- |
+| 0 | The task ran |
+| 1 | The task raised: `<task> failed: <message>` is written to `io`, with the messages of what caused the error. Also when `io` itself cannot be written to |
+| 2 | Unknown task, or an argument the task does not take (any argument for a task that takes none, a second one, `rollback` with anything but digits from 1 to 2147483647, a path that is empty or starts with `-`): the reason and the task list are written to `io`; nothing is built or connected |
+
+The block is called at most once per run, by the tasks that need a schema (`create`, `drop` and `help` do not).
+`CQL::Tasks.names` lists the task names. Results and failures go to the same `io`; the migrator's own progress
+lines go to `STDOUT`, whatever `io` is. `structure:dump` replaces the file at its path, whatever it holds.
+
 ## What is and is not reported
 
 - `indexes` holds the indexes CQL's table DSL can express: columns and expressions, ascending, partial or not, not

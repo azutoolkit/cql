@@ -83,6 +83,27 @@ that was dumped, without replaying its migrations.
 A structure file is trusted: `structure_load` runs whatever statements it holds. Load only files you dumped.
 {% endhint %}
 
+## Run the Tasks From the Command Line
+
+```crystal
+# src/db.cr, after requiring the file that defines AppDB, its migrations and its seeds.
+# Run it with: crystal run src/db.cr -- setup
+exit CQL::Tasks.run(ARGV, URL, CQL::Adapter::Postgres) { AppDB }
+```
+
+| Task | Does |
+| :--- | :--- |
+| `create`, `drop [--force]` | create or drop the database |
+| `setup`, `reset [--force]` | create, migrate and seed; `reset` drops first |
+| `migrate`, `rollback [n]`, `redo`, `status` | the migrator's `up`, `rollback(n)`, `redo` and status table |
+| `seed` | run the seeds |
+| `structure:dump [path]`, `structure:load [path]` | write (replacing the file) or run a structure file (`db/structure.sql`) |
+| `help`, or no task | list the tasks |
+
+`run` writes what it did to its `io` (`STDOUT`) and returns the exit code: 0 when the task ran, 1 when it failed
+(the message is printed, nothing is raised), 2 for an unknown task or an argument the task does not take, before
+anything connects. The block is called at most once and only by a task that needs the schema.
+
 ## Keep Destructive Tasks Out of Production
 
 ```crystal

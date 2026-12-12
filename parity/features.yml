@@ -1849,11 +1849,12 @@
   - spec/core/migration_spec.cr
   - spec/core/database_tasks_spec.cr
   - spec/core/database_setup_spec.cr
+  - spec/core/tasks_spec.cr
   source:
   - src/schema.cr
   - src/database.cr
   - src/database_tasks.cr
-  gap: create, drop, migrate, setup, reset, seed, structure dump and load on CQL::Database; no purge, and no command-line entry point yet
+  gap: create, drop, migrate, setup, reset, seed, structure dump and load on CQL::Database; and CQL::Tasks.run as the command-line entry point; no purge
   phase: Schema S1-S13
 - id: infrastructure.integration-cache-keys-and-to-param-cache-key-cache-version-
   area: Infrastructure (locking, encryption, instrumentation, …)
@@ -1906,10 +1907,13 @@
 - id: migrations.migration-cli-amber-database-migrate-rollback-status-seed-cr
   area: Migrations & schema
   feature: Migration CLI (amber database migrate/rollback/status/seed/create/drop)
-  status: missing
+  status: partial
+  evidence:
+  - spec/core/tasks_spec.cr
   source:
   - src/migrations.cr
-  gap: CQL ships no CLI; only the Migrator API (the CLI lives in azu_cli)
+  - src/tasks.cr
+  gap: CQL::Tasks.run runs create, drop, setup, reset, seed, migrate, rollback, redo, status and the structure tasks from an argument list; CQL ships no executable and no generators (the CLI lives in azu_cli)
   phase: Schema S1-S13
 - id: migrations.schema-type-mapping-per-adapter
   area: Migrations & schema

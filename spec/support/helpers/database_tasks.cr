@@ -1,7 +1,37 @@
 require "file_utils"
 
+class SetupSpecCreateNotes < CQL::BaseMigration
+  def self.version : Int64
+    100_i64
+  end
+
+  def change
+    create_table :notes do
+      primary :id, Int64
+      text :body
+      index :body, unique: true
+    end
+  end
+end
+
+class SetupSpecCreateTags < CQL::BaseMigration
+  def self.version : Int64
+    200_i64
+  end
+
+  def change
+    create_table :tags do
+      primary :id, Int64
+      text :label
+    end
+  end
+end
+
 # Helpers for the database task specs.
 module DatabaseTaskSpec
+  # Two migrations: a `notes` table with a unique index, then a `tags` table.
+  MIGRATIONS = [SetupSpecCreateNotes, SetupSpecCreateTags] of CQL::BaseMigration.class
+
   # Makes the current environment a protected one for the block.
   def self.with_protected_environment(&)
     previous = CQL.config.protected_environments
