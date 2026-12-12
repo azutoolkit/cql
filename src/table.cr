@@ -87,8 +87,9 @@ module CQL
     def declaration_snapshot : ->
       name, columns = @table_name, @columns.dup
       indexes, uniques, checks, keys = @indexes.dup, @unique_constraints.dup, @check_constraints.dup, @foreign_keys.dup
-      composite_key = @composite_primary_key
+      composite_key, comment = @composite_primary_key, @comment
       -> do
+        @comment = comment
         @indexes, @unique_constraints, @check_constraints, @foreign_keys = indexes, uniques, checks, keys
         @composite_primary_key = composite_key
         restore_declaration(name, columns)
@@ -103,6 +104,32 @@ module CQL
       end
       @columns = columns
       columns_changed!
+    end
+
+    @comment : String? = nil
+
+    # The table's comment, nil when it has none.
+    def table_comment : String?
+      @comment
+    end
+
+    # :nodoc:
+    def table_comment=(@comment : String?)
+    end
+
+    # Gives the table a comment, kept in the database: `COMMENT ON TABLE` after the table on PostgreSQL
+    # and CockroachDB, `COMMENT='...'` in `CREATE TABLE` on MySQL. SQLite keeps none.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :posts do
+    #   table_comment "One row per published post"
+    #   primary :id, Int64
+    # end
+    # ```
+    def table_comment(text : String) : String
+      @comment = text
     end
 
     @primary : BaseColumn = PrimaryKey(Int32).new(:id)
@@ -142,6 +169,7 @@ module CQL
       @unique_constraints.each { |constraint| copy.unique_constraints << UniqueConstraint.new(constraint.columns.dup, constraint.name) }
       @check_constraints.each { |constraint| copy.check_constraints << constraint.dup }
       copy.composite_primary_key = @composite_primary_key.try(&.dup)
+      copy.table_comment = @comment
       copy
     end
 
@@ -952,11 +980,14 @@ module CQL
       [create_sql].concat(create_index_sqls).concat(comment_sqls)
     end
 
-    # One statement per commented column, on the dialects that set comments apart from the definition.
+    # The table's comment, then one statement per commented column, on the dialects that set comments
+    # apart from the definition.
     private def comment_sqls : Array(String)
       generator = schema.new_generator
       commented = columns.each_value.select(&.comment)
-      commented.map { |column| Expression::CommentOnColumn.new(self, column, column.comment).accept(generator) }.reject(&.empty?).to_a
+      statements = commented.map { |column| Expression::CommentOnColumn.new(self, column, column.comment).accept(generator) }.to_a
+      @comment.try { |text| statements.unshift(Expression::CommentOnTable.new(self, text).accept(generator)) }
+      statements.reject(&.empty?)
     end
 
     # Generates the SQL to drop the table.

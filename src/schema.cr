@@ -618,15 +618,17 @@ module CQL
     # end
     # ```
     #
-    def table(name : Symbol, as as_name : Symbol? = nil, &)
+    def table(name : Symbol, as as_name : Symbol? = nil, comment : String? = nil, &)
       table = Table.new(name, self, as_name.try(&.to_s))
+      table.table_comment = comment
       with table yield
       @tables[name] = table
       table
     end
 
-    def table(name : Symbol, as as_name : String? = nil, &)
+    def table(name : Symbol, as as_name : String? = nil, comment : String? = nil, &)
       table = Table.new(name, self, as_name || "")
+      table.table_comment = comment
       with table yield
       @tables[name] = table
       table

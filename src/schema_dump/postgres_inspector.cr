@@ -31,6 +31,11 @@ module CQL
             SQL
         unique_columns, unique_constraints = postgres_unique_constraints(table_name)
         table_info.primary_key = primary_keys
+        table_info.comment = @db.query_all(<<-SQL, table_name, as: String?).first?
+            SELECT obj_description(c.oid, 'pg_class') FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = current_schema() AND c.relname = $1 AND c.relkind IN ('r', 'p')
+            SQL
         table_info.unique_constraints.concat(unique_constraints)
 
         # Get columns

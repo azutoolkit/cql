@@ -71,5 +71,8 @@ module Expression
     abstract def visit(node : FillNulls) : String
     abstract def visit(node : RenameIndex) : String
     abstract def visit(node : CommentOnColumn) : String
+    abstract def visit(node : ChangeComment) : String
+    abstract def visit(node : CommentOnTable) : String
+    abstract def visit(node : ChangeTableComment) : String
   end
 end

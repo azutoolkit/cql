@@ -766,6 +766,49 @@ module CQL
       change Expression::ChangeDefault.new(changed, literal!(previous, "change_default"), reversible: true)
     end
 
+    # Sets a column's comment; nil removes it. SQLite keeps no comments: there only the declaration changes.
+    # MySQL restates the column to change its comment, so the column must be declared as the database has it.
+    #
+    # **Example**
+    # ```
+    # schema.alter :posts do
+    #   change_comment :status, "draft, live or archived"
+    # end
+    # ```
+    def change_comment(column : Symbol, comment : String?)
+      queue_statement Expression::ChangeComment.new(as_declared, declared(column, "change_comment").with_comment(comment))
+    end
+
+    # Sets a column's comment and says which one it had (`from:`, nil for none), so the change can be reversed.
+    #
+    # **Example**
+    # ```
+    # schema.alter :posts do
+    #   change_comment :status, "draft, live or archived", from: nil
+    # end
+    # ```
+    def change_comment(column : Symbol, comment : String?, *, from previous : String?)
+      changed = declared(column, "change_comment").with_comment(comment)
+      queue_statement Expression::ChangeComment.new(as_declared, changed, previous, reversible: true)
+    end
+
+    # Sets the table's comment; nil removes it. SQLite keeps no comments: there only the declaration changes.
+    #
+    # **Example**
+    # ```
+    # schema.alter :posts do
+    #   change_table_comment "One row per published post"
+    # end
+    # ```
+    def change_table_comment(comment : String?)
+      queue_statement Expression::ChangeTableComment.new(as_declared, comment)
+    end
+
+    # Sets the table's comment and says which one it had (`from:`, nil for none), so the change can be reversed.
+    def change_table_comment(comment : String?, *, from previous : String?)
+      queue_statement Expression::ChangeTableComment.new(as_declared, comment, previous, reversible: true)
+    end
+
     # Allows (`true`) or refuses (`false`) NULL in a column. With `default:`, rows holding NULL are given
     # that value first, so the column can refuse NULL; the value is written into the statement as an escaped
     # literal. Not on SQLite, which raises `CQL::SQLiteUnsupportedFeatureError`.
@@ -870,6 +913,12 @@ module CQL
     private def change(action : Expression::AlterAction) : Nil
       alter action
       @declaration.apply(action)
+    end
+
+    # Queues a statement of its own (not an `ALTER TABLE` clause) and makes the declaration follow it.
+    private def queue_statement(statement : Expression::AlterAction) : Nil
+      @statements << statement
+      @declaration.apply(statement)
     end
 
     # Queues *action* as an `ALTER TABLE` statement on the table under its current name.

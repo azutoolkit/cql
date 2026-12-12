@@ -350,6 +350,11 @@ module Expression
       nil
     end
 
+    # Nor table comments.
+    def comment_on_table(table : String, comment : String?) : String?
+      nil
+    end
+
     # Returns the SQL function for the current timestamp (evaluated by database)
     def current_timestamp : String
       "datetime('now')"

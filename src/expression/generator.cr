@@ -655,6 +655,7 @@ module Expression
         string << definitions.join(", ")
 
         string << ")" # End columns/constraints definition
+        node.table.table_comment.try { |comment| string << @dialect.create_table_comment(comment) }
       end
     end
 
@@ -838,6 +839,22 @@ module Expression
     # Empty where the dialect has no comment statement: `AlterTable#statements` leaves those out.
     def visit(node : CommentOnColumn) : String
       @query = @dialect.comment_on_column(ident(node.table), column_ident(node.column.name), node.comment) || ""
+    end
+
+    # Empty on a dialect that keeps no comments, as for `CommentOnColumn`.
+    def visit(node : ChangeComment) : String
+      column = node.column
+      @query = @dialect.change_column_comment(ident(node.table), column_ident(column.name), column.comment) do
+        redefined_column_type(column)
+      end || ""
+    end
+
+    def visit(node : CommentOnTable) : String
+      @query = @dialect.comment_on_table(ident(node.table), node.comment) || ""
+    end
+
+    def visit(node : ChangeTableComment) : String
+      @query = @dialect.change_table_comment(ident(node.table), node.comment) || ""
     end
 
     def visit(node : RenameIndex) : String

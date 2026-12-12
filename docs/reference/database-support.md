@@ -105,6 +105,9 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | Unnamed `foreign_key` in a table | unnamed | unnamed | `fk_<t>_<columns>` | unnamed |
 | `collation:` on a column | `COLLATE NOCASE` (bare name) | `COLLATE "C"` (quoted) | `COLLATE utf8mb4_bin` (bare name) | as PostgreSQL |
 | `comment:` on a column | not stored | `COMMENT ON COLUMN`, a statement after the table or the `ADD COLUMN` | `COMMENT '...'` in the column definition | as PostgreSQL |
+| `change_comment` | nothing runs; the declaration changes | `COMMENT ON COLUMN` | `MODIFY COLUMN`, restating the column | as PostgreSQL |
+| Table comment (`comment:`, `table_comment`) | not stored | `COMMENT ON TABLE`, a statement after the table | `COMMENT='...'` in `CREATE TABLE` | as PostgreSQL |
+| `change_table_comment` | nothing runs; the declaration changes | `COMMENT ON TABLE` | `ALTER TABLE <t> COMMENT = '...'` | as PostgreSQL |
 | `precision:` on a timestamp | type stays `TIMESTAMP` | `TIMESTAMP(p)` | `DATETIME(p)`, default `NOW(p)` | as PostgreSQL |
 | `decimal` column | `NUMERIC(p, s)`: stored as a 64-bit integer or float; saving a record refuses a value neither holds exactly (more than 15 significant digits, unless they are a float's own shortest form) | `NUMERIC(p, s)`, exact | `DECIMAL(p, s)`, stored exactly but read by the `mysql` shard as `Float64`: saving a record refuses a value a float does not hand back as written | as PostgreSQL |
 | `add_column` | `ADD COLUMN`, with `DEFAULT`; `index: true` adds `CREATE INDEX` | same | same | same |

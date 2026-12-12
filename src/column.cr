@@ -68,6 +68,14 @@ module CQL
     end
 
     # :nodoc:
+    # A copy with another comment; the original is left as declared.
+    def with_comment(comment : String?) : self
+      copy = dup
+      copy.comment = comment
+      copy
+    end
+
+    # :nodoc:
     # A copy that allows or refuses NULL; the original is left as declared.
     def with_null(null : Bool) : self
       copy = dup

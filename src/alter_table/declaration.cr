@@ -47,6 +47,20 @@ module CQL
         declare(action.column)
       end
 
+      # The comment changes are statements of their own, so they reach `apply` in a union with
+      # `Expression::AlterTable`: each has an overload of its own, which that call finds.
+      def apply(action : Expression::ChangeComment) : Nil
+        declare(action.column)
+      end
+
+      def apply(action : Expression::CommentOnTable) : Nil
+        @table.table_comment = action.comment
+      end
+
+      def apply(action : Expression::ChangeTableComment) : Nil
+        @table.table_comment = action.comment
+      end
+
       def apply(action : Expression::RenameTable) : Nil
         new_name = action.renamed.try(&.table_name) || return
         tables = @table.schema.tables

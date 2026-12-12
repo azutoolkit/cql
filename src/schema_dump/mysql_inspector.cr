@@ -111,6 +111,7 @@ module CQL
 
         table_info.foreign_keys.concat(mysql_foreign_keys(foreign_key_rows))
         table_info.primary_key = mysql_primary_key(table_name)
+        table_info.comment = mysql_table_comment(table_name)
         table_info.unique_constraints.concat(indexes.unique_constraints)
         table_info.indexes.concat(indexes.indexes)
         table_info.notes.concat(indexes.notes)
@@ -162,6 +163,13 @@ module CQL
           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
           ORDER BY INDEX_NAME, SEQ_IN_INDEX
           SQL
+      end
+
+      # An empty comment is no comment.
+      private def mysql_table_comment(table_name : String) : String?
+        @db.query_all(
+          "SELECT TABLE_COMMENT FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?",
+          table_name, as: String?).first?.presence
       end
 
       private def mysql_primary_key(table_name : String) : Array(String)

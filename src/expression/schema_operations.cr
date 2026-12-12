@@ -319,6 +319,68 @@ module Expression
     end
   end
 
+  # Changes a column's comment: *column* is the column as it is declared after the change.
+  class ChangeComment < AlterAction
+    getter table : CQL::Table
+    getter column : CQL::BaseColumn
+
+    # *previous* is the comment before the change, known only when *reversible* (`from:` was given).
+    def initialize(@table : CQL::Table, @column : CQL::BaseColumn, @previous : String? = nil, @reversible : Bool = false)
+    end
+
+    def inverse : AlterAction?
+      unless @reversible
+        raise CQL::IrreversibleMigration.new("change_comment :#{@column.name}",
+          "give the comment it had, as in change_comment :#{@column.name}, #{@column.comment.inspect}, from: nil")
+      end
+      ChangeComment.new(@table, @column.with_comment(@previous), @column.comment, true)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # Sets the comment of a table that was just created, on the dialects that keep comments apart from the
+  # definition. `ChangeTableComment` is the one for a table that exists.
+  class CommentOnTable < AlterAction
+    getter table : CQL::Table
+    getter comment : String?
+
+    def initialize(@table : CQL::Table, @comment : String?, @previous : String? = nil)
+    end
+
+    def inverse : AlterAction?
+      CommentOnTable.new(@table, @previous, @comment)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
+  # Changes the comment of an existing table (nil removes it).
+  class ChangeTableComment < AlterAction
+    getter table : CQL::Table
+    getter comment : String?
+
+    # *previous* is the comment before the change, known only when *reversible* (`from:` was given).
+    def initialize(@table : CQL::Table, @comment : String?, @previous : String? = nil, @reversible : Bool = false)
+    end
+
+    def inverse : AlterAction?
+      unless @reversible
+        raise CQL::IrreversibleMigration.new("change_table_comment",
+          "give the comment the table had, as in change_table_comment #{@comment.inspect}, from: nil")
+      end
+      ChangeTableComment.new(@table, @previous, @comment, true)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
   class RenameIndex < AlterAction
     getter table : CQL::Table
     getter old_name : String

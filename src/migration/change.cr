@@ -33,8 +33,9 @@ module CQL
     #   text :title
     # end
     # ```
-    def create_table(name : Symbol, &) : Nil
+    def create_table(name : Symbol, comment : String? = nil, &) : Nil
       table = Table.new(name, schema)
+      table.table_comment = comment
       with table yield
       return @reversal.try(&.created(table)) if @reversal
 

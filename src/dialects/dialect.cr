@@ -698,6 +698,30 @@ module Expression
       definition
     end
 
+    # The statement that changes the comment of an existing column (nil removes it). The block gives the
+    # column's definition after its name, for the dialects that restate the column to change it.
+    def change_column_comment(table : String, column : String, comment : String?, & : -> String) : String?
+      comment_on_column(table, column, comment)
+    end
+
+    # What `CREATE TABLE` carries after its closing parenthesis for the table's comment, on the dialects
+    # that keep it there.
+    def create_table_comment(comment : String) : String
+      ""
+    end
+
+    # The statement that changes the comment of an existing table (nil removes it); nil where there is
+    # none to run.
+    def change_table_comment(table : String, comment : String?) : String?
+      comment_on_table(table, comment)
+    end
+
+    # The statement that sets a table's comment (nil removes it), for the dialects that keep comments
+    # apart from the definition; nil where there is none to run.
+    def comment_on_table(table : String, comment : String?) : String?
+      "COMMENT ON TABLE #{table} IS #{comment ? quote_string_literal(comment) : "NULL"}"
+    end
+
     # The statement that sets a column's comment (nil removes it), for the dialects that keep comments
     # apart from the definition; nil where there is no such statement.
     def comment_on_column(table : String, column : String, comment : String?) : String?

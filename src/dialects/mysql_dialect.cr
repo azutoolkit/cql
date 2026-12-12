@@ -353,6 +353,25 @@ module Expression
       nil
     end
 
+    # MySQL changes a column's comment by restating the column.
+    def change_column_comment(table : String, column : String, comment : String?, & : -> String) : String?
+      alter_table(table, modify_column("", column, yield))
+    end
+
+    def create_table_comment(comment : String) : String
+      " COMMENT=#{quote_string_literal(comment)}"
+    end
+
+    # The comment is part of `CREATE TABLE`.
+    def comment_on_table(table : String, comment : String?) : String?
+      nil
+    end
+
+    # An empty comment is no comment on MySQL.
+    def change_table_comment(table : String, comment : String?) : String?
+      alter_table(table, "COMMENT = #{quote_string_literal(comment || "")}")
+    end
+
     # Returns the SQL function for the current timestamp (evaluated by database)
     # NOW(3) includes millisecond precision
     def current_timestamp : String

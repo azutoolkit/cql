@@ -60,7 +60,7 @@ Methods of the migration itself, for `change` (they also work in `up` and `down`
 
 | Verb | Applying | Rolling back |
 | :--- | :--- | :--- |
-| **`create_table(name) { ... }`** | Declares the table with the [table builder](#table-builder) and creates it with its indexes | Drops it and forgets the declaration |
+| **`create_table(name, comment: nil) { ... }`** | Declares the table with the [table builder](#table-builder) and creates it with its indexes and comments. `comment:` is the [table's comment](#comments) | Drops it and forgets the declaration |
 | **`drop_table(name) { ... }`** | Drops the table and forgets the declaration | Declares the table the block defines and creates it |
 | **`drop_table(name)`** | The same, for a table the schema need not declare | Raises `CQL::IrreversibleMigration`: give the definition in a block |
 | **`change_table(name) { ... }`** | `schema.alter(name) { ... }`: the [alter-table builder](#schemaalter) | The [inverse](#inverses) of each change, last first; raises when one was not told what it undoes |
@@ -98,7 +98,7 @@ As each inverse runs, the declaration of its table follows it; when the surround
 
 | Method | Behavior |
 | :--- | :--- |
-| **`schema.table(name, as: nil) { ... }`** | Declares (or replaces) the table in the schema with the [table builder](#table-builder); runs no SQL. Returns the `CQL::Table`. |
+| **`schema.table(name, as: nil, comment: nil) { ... }`** | Declares (or replaces) the table in the schema with the [table builder](#table-builder); runs no SQL. `comment:` is the [table's comment](#comments). Returns the `CQL::Table`. |
 | **`schema.<name>`**, `schema.fetch_table(name)`, `schema.tables[:name]` | The declared table. `schema.<name>` and `fetch_table` raise `CQL::UnknownTableError` for one that is not declared, naming the declared tables and the closest; `tables[:missing]` raises `KeyError`. `table.<name>` and `table.fetch_column(name)` do the same for columns with `CQL::UnknownColumnError`. |
 | **`schema.alter(name) { ... }`** | Runs the [alter-table builder](#schemaalter) statements; `CQL::Schema::Error` if the table is not declared. |
 | `schema.build` | `create_statements` of every declared table. |
@@ -242,6 +242,33 @@ schema.table :comments do
 end
 ```
 
+### Comments
+
+A table and each of its columns can carry a comment that the database keeps and its tools show.
+
+```crystal
+schema.table :posts, comment: "One row per published post" do
+  primary :id, Int64
+  varchar :status, size: 20, comment: "draft or live"
+end
+
+schema.alter :posts do
+  change_table_comment "One row per post, drafts included", from: "One row per published post"
+  change_comment :status, "draft, live or archived", from: "draft or live"
+end
+```
+
+| Call | Where | Behavior |
+| :--- | :--- | :--- |
+| `comment:` on `schema.table` and `create_table`, **`table_comment(text)`** | table block | The table's comment: `COMMENT ON TABLE <t> IS '...'` after `CREATE TABLE` on PostgreSQL and CockroachDB, `COMMENT='...'` at the end of `CREATE TABLE` on MySQL. `table_comment` inside the block replaces a `comment:` argument |
+| `comment:` on a column | table block, `add_column` | See [Column options](#column-options) |
+| `change_table_comment`, `change_comment` | [`schema.alter`](#schemaalter), `change_table`; table first in a migration: `change_comment :posts, :status, "..."` | Change a comment later; `nil` removes it |
+
+SQLite keeps no comments: the statements are left out and the comments stay in the declarations
+(`table.table_comment`, `column.comment`; a column named `table_comment` is reached with `table.fetch_column(:table_comment)`). The comment text is written as an escaped literal. Read comments back with
+[`schema.database`](database-introspection.md) (`table(:posts).comment`, `columns(:posts)`); the
+[schema dump](../../how-to/migrations/schema-dump-and-validation.md) writes them.
+
 ### Table methods
 
 | Method | Returns | Behavior |
@@ -251,11 +278,12 @@ end
 | `truncate!` | | `TRUNCATE TABLE <t>`; `DELETE FROM <t>` on SQLite |
 | `create_sql` | `String` | `CREATE TABLE IF NOT EXISTS <t> (...)` |
 | `create_index_sqls` | `Array(String)` | One `CREATE INDEX` per declared index |
-| `create_statements` | `Array(String)` | `create_sql` followed by `create_index_sqls` and, on PostgreSQL and CockroachDB, one `COMMENT ON COLUMN` per commented column. `create_sql` and `create_index_sqls` run by hand leave those comments out |
+| `create_statements` | `Array(String)` | `create_sql` followed by `create_index_sqls` and, on PostgreSQL and CockroachDB, `COMMENT ON TABLE` for a commented table and one `COMMENT ON COLUMN` per commented column. `create_sql` and `create_index_sqls` run by hand leave those comments out |
 | `drop_sql`, `truncate_sql` | `String` | The SQL of `drop!` / `truncate!` |
 | `columns`, `indexes`, `foreign_keys`, `unique_constraints`, `check_constraints` | collections | What the block declared |
 | `primary_key` | `BaseColumn?` | The key column declared with `primary`; nil for a table without one or with a composite key |
 | `composite_primary_key` | `Array(Symbol)?` | The columns declared with `primary_key [...]`, in key order |
+| `table_comment` | `String?` | The [table's comment](#comments); nil when it has none |
 | `version_columns` | `Array(BaseColumn)` | Columns declared with `lock_version` |
 | `<column>` | `BaseColumn` | A declared column by name (`schema.users.email`) |
 
@@ -290,6 +318,8 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 | **`remove_unique(columns, name: nil)`**, **`remove_unique(name: ...)`** | | Drops `uq_<t>_<columns>` or the constraint named (`DROP INDEX` on MySQL). A unique constraint declared without a name in a table block is dropped by `name:` |
 | **`change_default(column, to:)`**, **`change_default(column, from:, to:)`** | | `to: nil` drops the default. `from:` is the default the column had (`nil` for none), for the [inverse](#inverses). Existing rows keep their values. `"CURRENT_TIMESTAMP"` on a `Time` column is the database's current time. Raises on SQLite |
 | **`change_null(column, null, default: nil)`** | | `false` refuses NULL, `true` allows it. With `default:`, rows holding NULL get that value first (`UPDATE ... WHERE <column> IS NULL`, the value written as an escaped literal; `"CURRENT_TIMESTAMP"` on a `Time` column is the current time; a `Bytes` or non-finite float raises `ArgumentError`). `true` with a `default:` raises `ArgumentError`. MySQL restates the column with `MODIFY COLUMN`, which resets what CQL does not model (see the warning below). Raises on SQLite |
+| **`change_comment(column, comment)`**, **`change_comment(column, comment, from:)`** | | Sets the column's comment; `nil` removes it. `from:` is the comment it had (`nil` for none), for the [inverse](#inverses). `COMMENT ON COLUMN` on PostgreSQL and CockroachDB; MySQL restates the column (`MODIFY COLUMN`), so the column must be declared as the database has it; SQLite runs nothing and only the declaration changes. Raises `CQL::Error` for a column the schema does not declare. |
+| **`change_table_comment(comment)`**, **`change_table_comment(comment, from:)`** | | Sets the [table's comment](#comments); `nil` removes it. `from:` as above. `COMMENT ON TABLE` on PostgreSQL and CockroachDB, `ALTER TABLE <t> COMMENT = '...'` on MySQL (an empty comment is none there); SQLite runs nothing. |
 | **`rename_index(old_name, new_name)`** | | The old name may carry its schema (`"app.idx_users_phone"`); the new one is a plain name. Raises on SQLite: `remove_index`, then `add_index` |
 
 ### Index options
@@ -360,6 +390,7 @@ alter.inverse_statements(schema.new_generator)
 | `add_check`, `add_unique` | `remove_check`, `remove_unique` | always |
 | `remove_check "price > 0"`, `remove_unique [:a, :b]` (with `name:`) | `add_check`, `add_unique` | the condition or the columns are given |
 | `change_default :status, from: nil, to: "draft"` | `change_default` back to `from:` | `from:` is given |
+| `change_comment :status, "draft or live", from: nil`, `change_table_comment "posts", from: nil` | the same call back to `from:` | `from:` is given |
 | `change_null :bio, true` | `change_null :bio, false` | always; rows filled by `default:` keep the value. The inverse is the opposite call whatever the column was, so do not write a `change_null` that changes nothing |
 
 A change that was not told enough raises `CQL::IrreversibleMigration` (a `CQL::MigrationError`) when its inverse is asked for, and the message names the argument to add, for example `Migration error: remove_column :age cannot be reversed: give the column's type and options, as in remove_column :age, String, null: true`. The arguments that describe what is removed (`remove_column`'s type, `from:`, a removed index's `unique:`) are not compared with the database: they are what the inverse writes. An inverse runs the same statement its verb does, so it fails where that verb does: going back from `Int64` to `Int32` fails on values that do not fit, and `change_null ..., false` on rows holding NULL. An index removed under a schema-qualified `name:` cannot be created again by its inverse (`add_index` takes a plain name, and raises `ArgumentError`). A custom `Expression::AlterAction` must implement `inverse` (return `nil` when there is nothing to undo).
@@ -424,6 +455,8 @@ end
 | `change_default :level, to: 2` | raises | `... ALTER COLUMN level SET DEFAULT 2` | same |
 | `change_default :level, to: nil` | raises | `... ALTER COLUMN level DROP DEFAULT` | same |
 | `change_null :phone, false, default: ""` | raises | `UPDATE users SET phone = '' WHERE phone IS NULL`, then `... ALTER COLUMN phone SET NOT NULL` | the same `UPDATE`, then `... MODIFY COLUMN phone VARCHAR(255) NOT NULL` |
+| `change_comment :phone, "with country code"` | nothing | `COMMENT ON COLUMN users.phone IS 'with country code'` | `ALTER TABLE users MODIFY COLUMN phone VARCHAR(255) COMMENT 'with country code'` |
+| `change_table_comment "one row per member"` | nothing | `COMMENT ON TABLE users IS 'one row per member'` | `ALTER TABLE users COMMENT = 'one row per member'` |
 | `rename_index :idx_users_phone, :users_by_phone` | raises | `ALTER INDEX idx_users_phone RENAME TO users_by_phone` | `ALTER TABLE users RENAME INDEX idx_users_phone TO users_by_phone` |
 | `rename_table :members` | `ALTER TABLE users RENAME TO members` | same | `RENAME TABLE users TO members` |
 

@@ -224,6 +224,7 @@ module CQL
     private def generate_table_definition(table : TableInfo) : String
       String.build do |str|
         str << "  table #{symbol(table.name)} do\n"
+        table.comment.try { |text| str << "    table_comment " << text.inspect << '\n' }
 
         primary_columns = table.columns.select(&.primary_key?)
         single_key = primary_columns.size == 1 ? primary_columns.first : nil
@@ -429,6 +430,8 @@ module CQL
       property checks : Array(CheckInfo) = [] of CheckInfo
       # The primary key's columns, in key order.
       property primary_key : Array(String) = [] of String
+      # The table's comment, nil when it has none (SQLite keeps none).
+      property comment : String? = nil
       # What the table holds that CQL's table DSL cannot express (a partial index, say), one sentence each.
       property notes : Array(String) = [] of String
 

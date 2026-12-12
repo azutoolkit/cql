@@ -2111,13 +2111,14 @@
 - id: migrations.table-and-column-comments
   area: Migrations & schema
   feature: Table and column comments
-  status: partial
+  status: done
   evidence:
   - spec/core/column_options_spec.cr
+  - spec/core/table_comment_spec.cr
   source:
   - src/column.cr
+  - src/table.cr
   - src/expression/schema_operations.cr
-  gap: column comments on PostgreSQL, CockroachDB and MySQL (comment option, read back and dumped); no table comments, no change_comment
   phase: Schema S1-S13
 - id: migrations.introspection-table-exists-column-exists-columns-tables-prim
   area: Migrations & schema
