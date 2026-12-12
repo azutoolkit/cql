@@ -122,6 +122,7 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | `rename_table` | `ALTER TABLE ... RENAME TO` | same | `RENAME TABLE ... TO` | same as PostgreSQL |
 | Schema change inside an open transaction | SAVEPOINT | SAVEPOINT | raises | raises |
 | Failed migration run | rolled back | rolled back | earlier statements stay | earlier statements stay |
+| Lock between concurrent migrators | none (one writer) | `pg_advisory_xact_lock`, held by the run's transaction | `GET_LOCK` / `RELEASE_LOCK` on one connection for the run | none |
 
 See the [Migration DSL](api/migration-dsl.md) for the full statements.
 

@@ -6,9 +6,14 @@ module CQL
     property schema_symbol : Symbol
     property migration_table_name : Symbol
     property? auto_sync : Bool = true
-    # How long `Migrator.new` and a run wait for another migrator's PostgreSQL migration lock before raising; nil
-    # leaves the wait to the server's own `lock_timeout` (none by default). Only that wait: migrations keep theirs.
+    # How long `Migrator.new` and a run wait for another migrator's migration lock (PostgreSQL, MySQL) before
+    # raising; nil leaves the wait to the server's own `lock_timeout` on PostgreSQL (none by default) and waits
+    # up to a year on MySQL, which counts in whole seconds. Only that wait: migrations keep theirs.
     property lock_timeout : Time::Span?
+    # Whether migrators take turns through a session lock where the database has one (MySQL's `GET_LOCK`). Turn it
+    # off for a server that lacks it or a pool of one connection: migrators then run unlocked, as on SQLite, so
+    # run one at a time. PostgreSQL's transaction lock is not affected.
+    property? session_lock : Bool = true
     # The environment variable the schema file's `uri:` line reads.
     property schema_url_env : String
 
@@ -35,6 +40,7 @@ module CQL
       @lock_timeout : Time::Span? = 60.seconds,
       @schema_url_env : String = "DATABASE_URL",
       @migration_namespace : String? = nil,
+      @session_lock : Bool = true,
     )
     end
   end

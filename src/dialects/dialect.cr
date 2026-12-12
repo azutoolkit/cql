@@ -44,6 +44,23 @@ module Expression
       nil
     end
 
+    # The query that takes a lock held by the connection until it is released or closed, for a database whose DDL
+    # commits on its own: it binds the lock's name and the seconds to wait and answers 1 when taken,
+    # 0 when the wait ran out. nil takes no such lock. A dialect sets this or `migration_lock_sql`, not both.
+    def session_lock_sql : String?
+      nil
+    end
+
+    # The query that answers the connection's current database, which names the session lock; nil reads none.
+    def current_database_sql : String?
+      nil
+    end
+
+    # The query that releases the lock `session_lock_sql` took, binding its name; it answers 1 when it was held.
+    def session_unlock_sql : String?
+      nil
+    end
+
     # Reads the isolation level without taking a snapshot, before `migration_lock_sql` waits; nil reads none.
     def transaction_isolation_sql : String?
       nil

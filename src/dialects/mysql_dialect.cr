@@ -88,6 +88,20 @@ module Expression
       end
     end
 
+    # `GET_LOCK(name, seconds)`: held by the connection until `RELEASE_LOCK` or its end; 1 taken, 0 timed out.
+    # The name is shared by every database of the server.
+    def session_lock_sql : String?
+      "SELECT GET_LOCK(?, ?)"
+    end
+
+    def current_database_sql : String?
+      "SELECT DATABASE()"
+    end
+
+    def session_unlock_sql : String?
+      "SELECT RELEASE_LOCK(?)"
+    end
+
     # Yields the options a MySQL tool takes first (the password's option file) and last (user, server,
     # database) for *uri*; the option file is gone when the block returns.
     private def with_client(tool : String, uri : URI, & : Array(String), Array(String) -> String) : String

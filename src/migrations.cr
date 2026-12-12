@@ -115,7 +115,8 @@ module CQL
   # The `Migrator` class also provides methods to list applied and pending migrations.
   # It records applied migrations in its own table (`cql_schema_migrations` by default, see `MigratorConfig`),
   # creating it when missing. On PostgreSQL, building it and a run with migrations to apply or roll back first take
-  # an advisory lock, so migrators of one table take turns (see `MigratorConfig#lock_timeout`).
+  # a lock, so migrators of one table take turns (see `MigratorConfig#lock_timeout`); on MySQL a session lock
+  # (`GET_LOCK`) does the same.
   #
   # **Example** Creating a new migrator
   # ```
@@ -138,7 +139,7 @@ module CQL
       @config = MigrationLedger.resolve(@schema, config)
       @lock = MigrationLock.new(@schema, @config)
       reject_duplicate_versions!
-      schema.ddl_transaction { @lock.acquire; ensure_schema_migrations_table }
+      @lock.hold { ensure_schema_migrations_table }
       @repo = Repository(MigrationRecord, Int32).new(schema, @config.migration_table_name)
     end
 
@@ -602,8 +603,7 @@ module CQL
     # Picked before the lock, so a run with nothing to pick takes no lock (building the migrator still does).
     private def with_migration_lock(picked : Array(BaseMigration.class), &) : Nil
       return if picked.empty?
-      schema.ddl_transaction do
-        @lock.acquire
+      @lock.hold do
         reject_foreign_versions!
         yield
       end

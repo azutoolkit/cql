@@ -1667,7 +1667,7 @@
   source:
   - src/migration_lock.cr
   - src/dialects/postgres_dialect.cr
-  gap: advisory lock is private to the Migrator (PostgreSQL only); no public with_advisory_lock API, no MySQL GET_LOCK
+  gap: the lock is private to the Migrator (PostgreSQL advisory lock, MySQL GET_LOCK); no public with_advisory_lock API
   phase: Later
 - id: infrastructure.querylogs-with-context-tags-sql-comment-injection
   area: Infrastructure (locking, encryption, instrumentation, …)
@@ -1806,12 +1806,14 @@
   status: partial
   evidence:
   - spec/postgres/migrator_lock_live_spec.cr
+  - spec/core/migration_lock_spec.cr
   - spec/integration/dialects/cockroach_dialect_spec.cr
   source:
   - src/migration_lock.cr
   - src/migrations.cr
   - src/dialects/postgres_dialect.cr
-  gap: PostgreSQL only (pg_advisory_xact_lock + lock_timeout); MySQL, SQLite and CockroachDB migrators take no lock
+  - src/dialects/mysql_dialect.cr
+  gap: PostgreSQL (pg_advisory_xact_lock) and MySQL (GET_LOCK, not run against a server in CI); SQLite and CockroachDB migrators take no lock
   phase: Later
 - id: infrastructure.database-specific-types-postgresql-hstore
   area: Infrastructure (locking, encryption, instrumentation, …)
@@ -2295,11 +2297,12 @@
   status: partial
   evidence:
   - spec/postgres/migrator_lock_live_spec.cr
+  - spec/core/migration_lock_spec.cr
   - spec/integration/dialects/cockroach_dialect_spec.cr
   source:
   - src/migration_lock.cr
   - src/migrations.cr
-  gap: PostgreSQL only; MySQL GET_LOCK not used, other dialects run unlocked
+  gap: PostgreSQL (pg_advisory_xact_lock) and MySQL (GET_LOCK, not run against a server in CI); SQLite and CockroachDB migrators take no lock
   phase: Schema S1-S13
 - id: migrations.migration-file-generator-naming-conventions-addxtoy-createxs
   area: Migrations & schema

@@ -66,6 +66,33 @@ CQL::MigratorConfig.new(lock_timeout: 5.minutes) # wait longer for another proce
 CQL::MigratorConfig.new(lock_timeout: nil)       # wait as long as the server's lock_timeout allows
 ```
 
+On MySQL a session lock does the same job: `GET_LOCK('cql_migrations:<database>:<migrations table>', seconds)`,
+taken on one connection when the migrator is built and for each batch of a run, and released with `RELEASE_LOCK`
+when the batch ends. MySQL has no transaction around DDL, so the lock only makes migrators take turns: a run that
+fails halfway still leaves its earlier statements in place. As on PostgreSQL, a migration with
+`disable_ddl_transaction!` runs outside the lock. What differs:
+
+- The wait is counted in whole seconds, rounded up, at least one; `lock_timeout: nil` waits up to a year. A
+  `read_timeout` on the connection URL shorter than the wait ends it early with the driver's error.
+- The lock keeps one connection while the migrations use others, and a migrator waiting for the lock keeps one
+  too. The pool needs room for one connection per migrator in the process plus what the migrations use at once.
+  With `max_pool_size=1` the migrator raises `CQL::Migrator::Error` instead of waiting for itself.
+- `CQL::MigratorConfig.new(session_lock: false)` turns the lock off, for a pool of one connection or a server
+  without `GET_LOCK`. Migrators then run unlocked: run one at a time.
+- The lock lives on one server and ends with its connection. It does not hold migrators apart across the nodes
+  of a multi-primary cluster (Galera, Group Replication) or behind a proxy that spreads sessions over servers.
+  If the lock's connection is cut while a long migration runs (an idle timeout on a proxy or `wait_timeout`), the
+  run finishes and logs a warning when the release fails or finds the lock no longer held; check the applied
+  migrations then.
+- A migrator on another `Schema` object for the same database, or in a fiber a migration starts, waits for the
+  running one like any other process.
+
+Not run against a MySQL or MariaDB server by CQL's own tests: the statements are `GET_LOCK(name, seconds)`,
+`RELEASE_LOCK(name)` and `SELECT DATABASE()`.
+
+SQLite and CockroachDB take no lock: SQLite allows one writer, and CockroachDB has no advisory locks, so run one
+migrator at a time there.
+
 Run migrations at READ COMMITTED: inside a REPEATABLE READ or SERIALIZABLE transaction, or under such a
 `default_transaction_isolation`, building a migrator and a run that has migrations to apply or roll back raise
 `CQL::Migrator::Error`.
