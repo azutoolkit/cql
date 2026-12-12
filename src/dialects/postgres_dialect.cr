@@ -297,6 +297,24 @@ module Expression
       "SELECT attname::text FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped"
     end
 
+    # CQL's PostgreSQL driver percent-decodes the path.
+    def database_name(uri : URI) : String
+      URI.decode(uri.path.lstrip('/'))
+    end
+
+    def maintenance_database : String
+      "postgres"
+    end
+
+    def database_exists_query : String
+      "SELECT count(*) FROM pg_database WHERE datname = $1"
+    end
+
+    # `WITH (FORCE)` is PostgreSQL 13 and later.
+    def drop_database_sql(name : String, force : Bool = false) : String
+      "DROP DATABASE IF EXISTS #{quote_identifier(name)}#{" WITH (FORCE)" if force}"
+    end
+
     def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
       CQL::SchemaDump::PostgresInspector.new(reader)
     end

@@ -66,6 +66,10 @@ module CQL
       # Shortcut for log level (maps to logger.level)
       property log_level : Log::Severity = Log::Severity::Info
 
+      # Environments (compared whatever their case) in which a task that destroys data (`CQL::Database.drop`)
+      # raises `CQL::ProtectedEnvironmentError` unless `CQL_ALLOW_DESTRUCTIVE=1` is set.
+      property protected_environments : Array(String) = ["production"]
+
       # Directory containing schema files
       property schema_dir : String = "src/schemas"
 

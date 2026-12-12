@@ -199,6 +199,20 @@ module CQL
     end
   end
 
+  # ========== Database Task Errors ==========
+
+  # Raised by a task that destroys data (`CQL::Database.drop`) in a protected environment
+  # (`CQL.config.protected_environments`, `["production"]` unless set).
+  class ProtectedEnvironmentError < Error
+    getter task : String
+    getter environment : String
+
+    def initialize(@task : String, @environment : String)
+      super("#{@task} is refused in the #{@environment} environment, which is protected " \
+            "(CQL.config.protected_environments). To run it anyway, set CQL_ALLOW_DESTRUCTIVE=1 for this one command.")
+    end
+  end
+
   # ========== Migration Errors ==========
 
   # Raised when a migration operation fails

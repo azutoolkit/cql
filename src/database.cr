@@ -1,4 +1,5 @@
 require "./schema_dump"
+require "./database_admin"
 
 module CQL
   # What a live database holds, read from its catalog: `schema.database`. `schema.tables` is what the code
@@ -32,6 +33,48 @@ module CQL
     end
 
     def initialize(@schema : Schema)
+    end
+
+    # Whether the database *url* names is there. Needs no schema: use it, `create` and `drop` before one is
+    # built, since building a schema connects.
+    def self.exists?(url : String, adapter : Adapter) : Bool
+      admin(url, adapter).exists?
+    end
+
+    # Creates the database *url* names (SQLite: the file and its directory). False when it was already there.
+    def self.create(url : String, adapter : Adapter) : Bool
+      admin(url, adapter).create
+    end
+
+    # Drops the database *url* names (SQLite: deletes the file). False when there was none. *force* also ends
+    # the sessions connected to it (PostgreSQL 13 and later). Raises `CQL::ProtectedEnvironmentError` in a
+    # protected environment.
+    def self.drop(url : String, adapter : Adapter, force : Bool = false) : Bool
+      admin(url, adapter).drop(force)
+    end
+
+    protected def self.admin(url : String, adapter : Adapter) : DatabaseAdmin
+      adapter.dialect.database_admin(URI.parse(adapter.driver_uri(url)))
+    end
+
+    # Whether the schema's database is there.
+    def exists? : Bool
+      Database.exists?(@schema.uri, @schema.adapter)
+    end
+
+    # Creates the schema's database. False when it was already there.
+    def create : Bool
+      Database.create(@schema.uri, @schema.adapter)
+    end
+
+    # Closes the schema's connections, then drops its database; the schema is of no use afterwards, also when
+    # the drop itself fails. What can be refused (a protected environment, a schema without a URL, an
+    # in-memory database) is refused before anything is closed. See `.drop`.
+    def drop(force : Bool = false) : Bool
+      DatabaseAdmin.guard!("Dropping the database")
+      admin = Database.admin(@schema.uri, @schema.adapter)
+      @schema.close
+      admin.drop(force)
     end
 
     # The names of the database's tables, sorted.

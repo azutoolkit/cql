@@ -1847,12 +1847,15 @@
   evidence:
   - spec/core/schema_spec.cr
   - spec/core/migration_spec.cr
+  - spec/core/database_tasks_spec.cr
   source:
   - src/schema.cr
   - src/table.cr
   - src/migrations.cr
-  gap: Schema#build, Table#create!/drop!/truncate! and Migrator only; no create/drop database, purge or task layer
-  phase: Later
+  - src/database.cr
+  - src/database_admin.cr
+  gap: CQL::Database creates and drops a database (guarded in production); no purge, schema load or task layer yet
+  phase: Schema S1-S13
 - id: infrastructure.integration-cache-keys-and-to-param-cache-key-cache-version-
   area: Infrastructure (locking, encryption, instrumentation, …)
   feature: Integration cache keys and to_param (cache_key, cache_version, collection_cache_key)
@@ -2254,11 +2257,13 @@
   evidence:
   - spec/integration/dialects/postgres_dialect_spec.cr
   - spec/integration/dialects/sqlite_dialect_spec.cr
+  - spec/core/database_tasks_spec.cr
   source:
   - src/dialects/dialect.cr
   - src/dialects/postgres_dialect.cr
   - src/table.cr
-  gap: Dialect#structure_dump and Table#truncate! only (structure_dump has no caller in src/); no create/drop database, purge, setup/reset/prepare, truncate_all
+  - src/database_admin.cr
+  gap: create and drop database (CQL::Database), Dialect#structure_dump and Table#truncate!; structure_dump has no caller in src/ yet; no purge, setup/reset/prepare, truncate_all
   phase: Schema S1-S13
 - id: migrations.schema-format-configuration-ruby-vs-sql-and-db-schema-load-f
   area: Migrations & schema

@@ -59,6 +59,41 @@ database has, and `#table` is the name asked for.
 | **`UniqueConstraint`** | `columns`, `name` (nil when the database gives none) |
 | **`Check`** | `condition`, as the database stores it (`(price > 0)` on PostgreSQL); `name` |
 
+## Create and drop the database
+
+| Method | Returns | Behavior |
+| :--- | :--- | :--- |
+| `CQL::Database.exists?(url, adapter)`, `db.exists?` | `Bool` | Whether the database the URL names is there (SQLite: the file) |
+| `CQL::Database.create(url, adapter)`, `db.create` | `Bool` | Creates it; SQLite creates the file and its directories. `false` when it was already there |
+| `CQL::Database.drop(url, adapter, force: false)`, `db.drop(force: false)` | `Bool` | Drops it; SQLite deletes the file and its `-wal`, `-shm` and `-journal`. `false` when there was none. `db.drop` closes the schema's connections first, and the schema is of no use afterwards |
+
+```crystal
+url = "postgres://app@localhost/shop_development"
+CQL::Database.create(url, CQL::Adapter::Postgres) # => true
+CQL::Database.create(url, CQL::Adapter::Postgres) # => false: already there
+```
+
+Use the class methods before a schema exists: building a `CQL::Schema` connects, so it cannot be how a missing
+database is created. On a server the work runs over one short connection to the maintenance database of the
+same server, with the URL's user and options and a pool of one (`postgres` on PostgreSQL, `defaultdb` on CockroachDB, none on
+MySQL), and the database name is quoted, never interpolated bare.
+
+`drop` raises `CQL::ProtectedEnvironmentError` when `CQL.config.env` is one of
+`CQL.config.protected_environments` (`["production"]` unless you set it; compared whatever the case), before
+anything is closed or dropped; `CQL_ALLOW_DESTRUCTIVE=1` in the environment lifts it for that one command. The
+guard reads the environment's name, not the URL: a production host that runs without `CRYSTAL_ENV` is
+`development` to it. `db.drop` closes the schema once nothing can refuse the drop any more, so after a drop the
+server itself refuses, the schema stays closed; a schema bound to another connection or transaction keeps its
+session, which PostgreSQL then counts as connected. `force: true` also ends the sessions
+connected to the database (`DROP DATABASE ... WITH (FORCE)`, PostgreSQL 13 and later); without it PostgreSQL
+refuses to drop a database others are connected to. MySQL and CockroachDB drop it either way (MySQL may wait
+for open transactions that hold its tables). Two processes creating or dropping the same database at once
+both succeed: one gets `true`, the other `false`. An in-memory SQLite URL or one naming a directory raises
+`ArgumentError`, and a file that is neither empty nor a SQLite database is not deleted (`CQL::Error`). The
+database name is read as the driver reads it: percent-decoded on PostgreSQL and CockroachDB, as written on
+MySQL. The MySQL and CockroachDB statements are generated and have not been run
+against a server.
+
 ## What is and is not reported
 
 - `indexes` holds the indexes CQL's table DSL can express: columns and expressions, ascending, partial or not, not

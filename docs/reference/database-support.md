@@ -95,6 +95,8 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | Index on an expression | `(lower(email))` as written | same | functional key part `(lower(email))`, MySQL 8.0.13+ | same as PostgreSQL |
 | `concurrently: true` | ignored | `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`; no transaction | ignored | ignored (every index build is online) |
 | `drop!` | `DROP TABLE IF EXISTS` | same | same | same |
+| `CQL::Database.create` | creates the file and its directories | `CREATE DATABASE`, over a connection to `postgres` | `CREATE DATABASE`, over a connection to no database | as PostgreSQL, over `defaultdb` |
+| `CQL::Database.drop` | deletes the file and its `-wal`, `-shm`, `-journal` | `DROP DATABASE IF EXISTS`; `force: true` adds `WITH (FORCE)` (13+) | `DROP DATABASE IF EXISTS` | `DROP DATABASE IF EXISTS ... CASCADE` |
 | `truncate!` | `DELETE FROM` | `TRUNCATE TABLE` | `TRUNCATE TABLE` | `TRUNCATE TABLE` |
 | Auto-increment key | `INTEGER PRIMARY KEY AUTOINCREMENT` | `GENERATED ALWAYS AS IDENTITY` | `AUTO_INCREMENT` | `GENERATED ALWAYS AS IDENTITY` |
 | `Bool` default | `1` / `0` | `TRUE` / `FALSE` | `TRUE` / `FALSE` | `TRUE` / `FALSE` |

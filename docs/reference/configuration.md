@@ -63,6 +63,7 @@ end
 | `logger` | `Log` | `Log.for("CQL::<Env>")`, e.g. `CQL::Development` | `Schema`, `Table`, `AlterTable` and `Migrator` read it each time they log, so a logger assigned at any time receives their lines. |
 | `log_level` | `Log::Severity` | `Debug` (development and unknown), `Error` (test), `Info` (production) | Applied to `logger` by `effective_logger`. |
 | `migrations_table` | `Symbol` | `:cql_schema_migrations` | Table `CQL.build_migrator` records migrations in. A database migrated under an earlier default (`schema_migrations`, `test_migrations`) keeps that table, with a warning, until you set its name here or rename it: see [Run Migrations](../how-to/migrations/run-migrations.md). |
+| `protected_environments` | `Array(String)` | `["production"]` | Environments in which `CQL::Database.drop` raises `CQL::ProtectedEnvironmentError` unless `CQL_ALLOW_DESTRUCTIVE=1` is set: see [Create and drop the database](api/database-introspection.md#create-and-drop-the-database). |
 | `schema_dir` | `String` | `"src/schemas"` | Directory of the generated schema file. |
 | `schema_file` | `String` | `"app_schema.cr"` (`"test_schema.cr"` in test) | Generated schema file name; must end in `.cr`. |
 | `schema_class` | `Symbol` | `:AppSchema` (`:TestSchema` in test) | Constant written into the schema file (`MigratorConfig#schema_name`). |

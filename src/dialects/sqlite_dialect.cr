@@ -344,6 +344,11 @@ module Expression
       "SELECT name FROM pragma_table_info(?)"
     end
 
+    # The file the URL names, by the rule the driver opens it with.
+    def database_admin(uri : URI) : CQL::DatabaseAdmin
+      CQL::DatabaseAdmin::SqliteFile.new(URI.decode_www_form((uri.host || "") + uri.path))
+    end
+
     def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
       CQL::SchemaDump::SqliteInspector.new(reader)
     end

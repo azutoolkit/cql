@@ -33,6 +33,15 @@ module Expression
       nil
     end
 
+    def maintenance_database : String
+      "defaultdb"
+    end
+
+    # CockroachDB has no `WITH (FORCE)`: it drops a database whatever is connected to it.
+    def drop_database_sql(name : String, force : Bool = false) : String
+      "DROP DATABASE IF EXISTS #{quote_identifier(name)} CASCADE"
+    end
+
     # pg_dump does not work against CockroachDB.
     def structure_dump(uri : URI) : String
       raise CQL::DialectError.new("CockroachDB", "pg_dump-style structure dumps", "Run `SHOW CREATE ALL TABLES` instead.")

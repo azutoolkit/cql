@@ -98,6 +98,10 @@ end
 
 A failing statement inside `up` or `down` raises the driver's own exception. On SQLite and PostgreSQL the whole `up` / `down` run rolls back; on MySQL and CockroachDB each statement commits on its own. To refuse a rollback, raise any exception from `down`. `CQL::IrreversibleMigration` (a `CQL::MigrationError`) is raised when a migration written with `change` is rolled back and one of its changes was not told what it undoes (also by `CQL::AlterTable#inverse_statements`), and for a migration with `up` and neither `down` nor `change`; its message names what to add (see [Inverses](api/migration-dsl.md#inverses)). A migration with neither `change` nor `up` raises `CQL::MigrationError` when applied.
 
+`CQL::ProtectedEnvironmentError` is raised by `CQL::Database.drop` (and `schema.database.drop`) in a protected
+environment (`CQL.config.protected_environments`), before anything is dropped. It has `task` and `environment`;
+set `CQL_ALLOW_DESTRUCTIVE=1` for the one command to run it anyway.
+
 ## Native PostgreSQL driver errors
 
 All inherit from `CQL::Postgres::Error < CQL::Error`. Messages never contain credentials or bound values.

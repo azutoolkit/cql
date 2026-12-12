@@ -336,6 +336,15 @@ module Expression
       "SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=?"
     end
 
+    def database_exists_query : String
+      "SELECT count(*) FROM information_schema.schemata WHERE schema_name = ?"
+    end
+
+    # MySQL drops a database whatever is connected to it, so *force* asks for nothing more.
+    def drop_database_sql(name : String, force : Bool = false) : String
+      "DROP DATABASE IF EXISTS #{quote_identifier(name)}"
+    end
+
     def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
       CQL::SchemaDump::MysqlInspector.new(reader, self)
     end

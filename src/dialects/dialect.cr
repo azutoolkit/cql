@@ -1,4 +1,5 @@
 require "../constraint"
+require "../database_admin"
 
 module Expression
   # Handles general dialect-specific functionalities like placeholders and structure dumps.
@@ -110,6 +111,36 @@ module Expression
     # A query for the column names of the table named by its one parameter, in the current database (or
     # schema). nil, the default, for a dialect that cannot say.
     def table_columns_query : String?
+    end
+
+    # What creates and drops the database *uri* names. The default is a database on a server.
+    def database_admin(uri : URI) : CQL::DatabaseAdmin
+      CQL::DatabaseAdmin::Server.new(self, uri)
+    end
+
+    # The database *uri* names, as the driver reads it from the path: the `mysql` shard takes it as written.
+    def database_name(uri : URI) : String
+      uri.path.lstrip('/')
+    end
+
+    # The database a session connects to in order to create or drop another; empty for none (MySQL).
+    def maintenance_database : String
+      ""
+    end
+
+    # A query that counts the databases named by its one parameter.
+    def database_exists_query : String
+      raise CQL::DialectError.new(display_name, "asking whether a database exists")
+    end
+
+    def create_database_sql(name : String) : String
+      "CREATE DATABASE #{quote_identifier(name)}"
+    end
+
+    # *force* ends the sessions connected to the database first, where the database can.
+    def drop_database_sql(name : String, force : Bool = false) : String
+      raise CQL::DialectError.new(display_name, "dropping a database others are connected to (force: true)", "Close those sessions first.") if force
+      "DROP DATABASE IF EXISTS #{quote_identifier(name)}"
     end
 
     # The reader of this database's tables that `SchemaDump` writes a schema file from. A dialect
