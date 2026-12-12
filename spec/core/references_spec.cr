@@ -152,8 +152,8 @@ describe "references" do
       comments = references_schema(CQL::Adapter::Postgres, :references_pg).tables[:comments]
       comments.create_statements.should eq([
         "CREATE TABLE IF NOT EXISTS comments (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, user_id BIGINT NOT NULL, " \
-        "category_id BIGINT, written_by BIGINT NOT NULL, FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE, " \
-        "FOREIGN KEY (written_by) REFERENCES users (id))",
+        "category_id BIGINT, written_by BIGINT NOT NULL, CONSTRAINT fk_comments_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE, " \
+        "CONSTRAINT fk_comments_written_by FOREIGN KEY (written_by) REFERENCES users (id))",
         "CREATE INDEX IF NOT EXISTS idx_comments_user_id ON comments (user_id)",
         "CREATE INDEX IF NOT EXISTS idx_comments_category_id ON comments (category_id)",
       ])
@@ -165,8 +165,8 @@ describe "references" do
       notes = references_schema(CQL::Adapter::Postgres, :references_notes_pg).tables[:notes]
       notes.create_statements.should eq([
         "CREATE TABLE IF NOT EXISTS notes (id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY, comment_id BIGINT NOT NULL, " \
-        "user_id INTEGER NOT NULL, FOREIGN KEY (comment_id) REFERENCES comments (id), " \
-        "FOREIGN KEY (user_id) REFERENCES users (id) ON UPDATE CASCADE)",
+        "user_id INTEGER NOT NULL, CONSTRAINT fk_notes_comment_id FOREIGN KEY (comment_id) REFERENCES comments (id), " \
+        "CONSTRAINT fk_notes_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON UPDATE CASCADE)",
         "CREATE INDEX IF NOT EXISTS idx_notes_comment_id ON notes (comment_id)",
         "CREATE INDEX IF NOT EXISTS idx_notes_user_id ON notes (user_id)",
       ])

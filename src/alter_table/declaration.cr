@@ -5,7 +5,9 @@ module CQL
     # copies, so a snapshot taken before the change keeps the columns as they were.
     #
     # Indexes and foreign keys made by `add_index` and `add_foreign_key` are not recorded in the
-    # declaration, so those changes (and `FillNulls`) leave it alone.
+    # declaration, so those changes (and `FillNulls`) leave it alone. A dropped column takes the
+    # declared indexes, foreign keys and unique constraints that name it along, so the declaration
+    # never describes one on a column it no longer has.
     struct Declaration
       def initialize(@table : Table)
       end
@@ -23,7 +25,14 @@ module CQL
 
       def apply(action : Expression::DropColumn) : Nil
         undeclare(action.column_name)
+        forget_dependents(action.column_name)
         @table.columns_changed!
+      end
+
+      private def forget_dependents(column : String) : Nil
+        @table.indexes.reject!(&.keys.any? { |key| key.to_s == column })
+        @table.foreign_keys.reject!(&.columns.any? { |key| key.to_s == column })
+        @table.unique_constraints.reject!(&.columns.any? { |key| key.to_s == column })
       end
 
       def apply(action : Expression::RenameColumn) : Nil

@@ -46,6 +46,42 @@ module CQL
       {{ (word.id.stringify + "_id").id.symbolize }}
     end
 
+    # `:commentable` becomes `:commentable_type`: the column that names the table a polymorphic reference points at.
+    macro type_key(word)
+      {% unless word.is_a?(SymbolLiteral) %}
+        {% word.raise "the columns of a polymorphic reference are derived from a literal Symbol, not from #{word}" %}
+      {% end %}
+      {{ (word.id.stringify + "_type").id.symbolize }}
+    end
+
+    # The call `references`, `add_reference` and `remove_reference` expand to: *verb* with the derived
+    # column and table, or *polymorphic_verb* with the `_id` and `_type` columns.
+    macro reference(verb, polymorphic_verb, name, *, to, column, polymorphic, **options)
+      {% unless polymorphic.is_a?(BoolLiteral) %}
+        {% polymorphic.raise "polymorphic: takes true or false written out, not #{polymorphic}" %}
+      {% end %}
+      {% if polymorphic %}
+        {% if to || column %}
+          {% name.raise "a polymorphic reference points at any table and names its columns #{name.id}_id and #{name.id}_type: leave out to: and column:" %}
+        {% end %}
+        {% for option in %w[on_delete on_update] %}
+          {% unless options[option].is_a?(NilLiteral) %}
+            {% name.raise "a polymorphic reference has no foreign key (it points at any table): leave out #{option.id}:" %}
+          {% end %}
+        {% end %}
+        {{ polymorphic_verb }}(
+          ::CQL::Inflector.foreign_key({{ name }}), ::CQL::Inflector.type_key({{ name }}),
+          {{ options.double_splat }}
+        )
+      {% else %}
+        {{ verb }}(
+          {% if column %}{{ column }}{% else %}::CQL::Inflector.foreign_key({{ name }}){% end %},
+          references: {% if to %}{{ to }}{% else %}::CQL::Inflector.pluralize({{ name }}){% end %},
+          {{ options.double_splat }}
+        )
+      {% end %}
+    end
+
     # `:users` becomes `:user_id`. Only a plural with one possible singular is taken: `cases` could be
     # `cas` or `case`, `movies` could be `movy` or `movie`.
     macro join_key(table)

@@ -98,6 +98,11 @@ module CQL
       change_table({{ table }}) { add_reference({{ name }}, {{ options.double_splat }}) }
     end
 
+    # `remove_reference` in a `change_table` block of its own: `remove_reference :comments, :post`.
+    macro remove_reference(table, name, **options)
+      change_table({{ table }}) { remove_reference({{ name }}, {{ options.double_splat }}) }
+    end
+
     # Creates the table that joins two others: `posts_tags` (the names in alphabetical order) with
     # `post_id` and `tag_id`, both required, indexed together as unique, each a foreign key. A block adds
     # more to the table (it takes no argument: the table's methods are called bare, as in `create_table`).
@@ -112,8 +117,23 @@ module CQL
     # end
     # ```
     macro create_join_table(first, second, *, table_name = nil, columns = nil, type = nil, &block)
+      join_table_change(create_table, {{ first }}, {{ second }}, table_name: {{ table_name }}, columns: {{ columns }}, type: {{ type }}) {{ block }}
+    end
+
+    # Drops the table `create_join_table` creates. It takes the same arguments and block, which say what
+    # the table was, so the change can be reversed.
+    #
+    # ```
+    # drop_join_table :posts, :tags
+    # ```
+    macro drop_join_table(first, second, *, table_name = nil, columns = nil, type = nil, &block)
+      join_table_change(drop_table, {{ first }}, {{ second }}, table_name: {{ table_name }}, columns: {{ columns }}, type: {{ type }}) {{ block }}
+    end
+
+    # :nodoc:
+    macro join_table_change(verb, first, second, *, table_name, columns, type, &block)
       {% if !columns && first == second %}
-        {% first.raise "create_join_table #{first}, #{second} joins a table to itself: name the two columns with columns:" %}
+        {% first.raise "#{verb.name.gsub(/_table$/, "_join_table")} #{first}, #{second} joins a table to itself: name the two columns with columns:" %}
       {% end %}
       {% if columns %}
         {% keys = columns %}
@@ -121,7 +141,7 @@ module CQL
         {% keys = "{::CQL::Inflector.join_key(#{first}), ::CQL::Inflector.join_key(#{second})}".id %}
       {% end %}
       %keys = {{ keys }}
-      create_table({% if table_name %}{{ table_name }}{% else %}::CQL::Inflector.join_table({{ first }}, {{ second }}){% end %}) do
+      {{ verb }}({% if table_name %}{{ table_name }}{% else %}::CQL::Inflector.join_table({{ first }}, {{ second }}){% end %}) do
         reference_column(%keys[0], references: {{ first }}, type: {{ type || "Int64".id }}, index: false)
         reference_column(%keys[1], references: {{ second }}, type: {{ type || "Int64".id }}, index: false)
         index [%keys[0], %keys[1]], unique: true

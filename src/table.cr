@@ -86,9 +86,9 @@ module CQL
     # Captures the name, columns, indexes and constraints that `Schema#alter` may change; the returned proc puts them back.
     def declaration_snapshot : ->
       name, columns = @table_name, @columns.dup
-      indexes, uniques, checks = @indexes.dup, @unique_constraints.dup, @check_constraints.dup
+      indexes, uniques, checks, keys = @indexes.dup, @unique_constraints.dup, @check_constraints.dup, @foreign_keys.dup
       -> do
-        @indexes, @unique_constraints, @check_constraints = indexes, uniques, checks
+        @indexes, @unique_constraints, @check_constraints, @foreign_keys = indexes, uniques, checks, keys
         restore_declaration(name, columns)
       end
     end
@@ -243,12 +243,41 @@ module CQL
     #
     # Options: `type` (default `Int64`), `null` (default false), `index` (default true), `foreign_key`
     # (default true), `on_delete`, `on_update`.
-    macro references(name, *, to = nil, column = nil, **options)
-      reference_column(
-        {% if column %}{{ column }}{% else %}::CQL::Inflector.foreign_key({{ name }}){% end %},
-        references: {% if to %}{{ to }}{% else %}::CQL::Inflector.pluralize({{ name }}){% end %},
-        {{ options.double_splat }}
+    #
+    # `polymorphic: true` declares a reference to a row of any table: `<name>_id`, `<name>_type` (the
+    # table's or model's name, a string) and one index on the pair, type first. It has no foreign key.
+    #
+    # ```
+    # schema.table :comments do
+    #   references :commentable, polymorphic: true # commentable_id, commentable_type, indexed together
+    # end
+    # ```
+    macro references(name, *, to = nil, column = nil, polymorphic = false, **options)
+      ::CQL::Inflector.reference(
+        reference_column, polymorphic_reference, {{ name }},
+        to: {{ to }}, column: {{ column }}, polymorphic: {{ polymorphic }}, {{ options.double_splat }}
       )
+    end
+
+    # :nodoc:
+    def self.refuse_polymorphic_key! : NoReturn
+      raise ArgumentError.new("A polymorphic reference points at any table, so it has no foreign key: leave out foreign_key: true")
+    end
+
+    # What `references ..., polymorphic: true` declares, with both columns written out.
+    def polymorphic_reference(
+      id_column : Symbol,
+      type_column : Symbol,
+      type : T.class = Int64,
+      null : Bool = false,
+      index : Bool = true,
+      foreign_key constrained : Bool = false,
+    ) forall T
+      Table.refuse_polymorphic_key! if constrained
+      declared = column(id_column, type, null: null)
+      varchar(type_column, null: null)
+      index([type_column, id_column]) if index
+      declared
     end
 
     # What `references` declares, with both names written out.
@@ -265,8 +294,17 @@ module CQL
     ) forall T
       declared = column(name, type, null: null, index: index)
       declared.comment = comment
-      foreign_key(name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
+      if constrained
+        foreign_key(name, references: references_table, name: reference_key_name(name), on_delete: on_delete, on_update: on_update)
+      end
       declared
+    end
+
+    # The name `add_reference` gives the key, so `remove_reference` finds it whichever declared it.
+    # A name that is no plain identifier, or too long for one, is left to the database.
+    private def reference_key_name(column : Symbol) : String?
+      name = "fk_#{@table_name}_#{column}"
+      name if Identifier.valid?(name) && name.size <= Index::MAX_NAME_LENGTH
     end
 
     # The columns a foreign key to *references_table* points at: *references_columns* when given,

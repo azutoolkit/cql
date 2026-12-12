@@ -2056,24 +2056,24 @@
 - id: migrations.create-join-table-drop-join-table
   area: Migrations & schema
   feature: create_join_table / drop_join_table
-  status: partial
+  status: done
   evidence:
   - spec/core/references_spec.cr
+  - spec/core/remove_reference_spec.cr
   source:
   - src/migration/change.cr
-  gap: create_join_table (rolled back by change); no drop_join_table yet
   phase: Schema S1-S13
 - id: migrations.references-belongs-to-columns-in-migrations-add-reference-re
   area: Migrations & schema
   feature: references / belongs_to columns in migrations (add_reference, remove_reference, polymorphic)
-  status: partial
+  status: done
   evidence:
   - spec/core/references_spec.cr
+  - spec/core/remove_reference_spec.cr
   source:
   - src/table.cr
   - src/alter_table.cr
   - src/inflector.cr
-  gap: references and add_reference create column, index and foreign key; no remove_reference, no polymorphic
   phase: Schema S1-S13
 - id: migrations.add-timestamps-remove-timestamps-t-timestamps
   area: Migrations & schema
@@ -2082,10 +2082,11 @@
   evidence:
   - spec/core/table_spec.cr
   - spec/core/references_spec.cr
+  - spec/core/remove_reference_spec.cr
   source:
   - src/table.cr
   - src/alter_table.cr
-  gap: timestamps in a table block and add_timestamps in Schema#alter (not on SQLite); no remove_timestamps
+  gap: add_timestamps (and so the rollback of remove_timestamps) raises on SQLite, which cannot add a column whose default is the current time
   phase: Schema S1-S13
 - id: migrations.column-options-null-limit-precision-scale-comment-collation-
   area: Migrations & schema

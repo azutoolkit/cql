@@ -129,11 +129,31 @@ module CQL
     #
     # Options: `type` (default `Int64`), `null` (default true, as for `add_column`), `index` (default
     # true), `foreign_key` (default true), `on_delete`, `on_update`.
-    macro add_reference(name, *, to = nil, column = nil, **options)
-      add_reference_column(
-        {% if column %}{{ column }}{% else %}::CQL::Inflector.foreign_key({{ name }}){% end %},
-        references: {% if to %}{{ to }}{% else %}::CQL::Inflector.pluralize({{ name }}){% end %},
-        {{ options.double_splat }}
+    #
+    # `polymorphic: true` adds `<name>_id`, `<name>_type` and one index on the pair, and no foreign key.
+    macro add_reference(name, *, to = nil, column = nil, polymorphic = false, **options)
+      ::CQL::Inflector.reference(
+        add_reference_column, add_polymorphic_reference, {{ name }},
+        to: {{ to }}, column: {{ column }}, polymorphic: {{ polymorphic }}, {{ options.double_splat }}
+      )
+    end
+
+    # Removes what `add_reference` adds: the foreign key, the index, then the column. It takes the
+    # arguments `add_reference` takes, which say what the reference was, so the change can be reversed.
+    # SQLite cannot drop a foreign key and raises `CQL::SQLiteUnsupportedFeatureError`: pass
+    # `foreign_key: false` there, for a reference that was added without one.
+    #
+    # **Example**
+    # ```
+    # schema.alter :comments do
+    #   remove_reference :post, on_delete: :cascade
+    #   remove_reference :commentable, polymorphic: true
+    # end
+    # ```
+    macro remove_reference(name, *, to = nil, column = nil, polymorphic = false, **options)
+      ::CQL::Inflector.reference(
+        remove_reference_column, remove_polymorphic_reference, {{ name }},
+        to: {{ to }}, column: {{ column }}, polymorphic: {{ polymorphic }}, {{ options.double_splat }}
       )
     end
 
@@ -153,6 +173,52 @@ module CQL
       add_foreign_key(name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
     end
 
+    # What `remove_reference` removes, with both names written out.
+    def remove_reference_column(
+      name : Symbol,
+      references references_table : Symbol,
+      type : T.class = Int64,
+      null : Bool = true,
+      index : Bool = true,
+      foreign_key constrained : Bool = true,
+      on_delete : Symbol = :no_action,
+      on_update : Symbol = :no_action,
+      comment : String? = nil,
+    ) forall T
+      remove_foreign_key(columns: name, references: references_table, on_delete: on_delete, on_update: on_update) if constrained
+      remove_column(name, type, null: null, index: index, comment: comment)
+    end
+
+    # What `add_reference ..., polymorphic: true` adds, with both columns written out.
+    def add_polymorphic_reference(
+      id_column : Symbol,
+      type_column : Symbol,
+      type : T.class = Int64,
+      null : Bool = true,
+      index : Bool = true,
+      foreign_key constrained : Bool = false,
+    ) forall T
+      Table.refuse_polymorphic_key! if constrained
+      add_column(id_column, type, null: null)
+      add_column(type_column, String, null: null)
+      add_index([type_column, id_column]) if index
+    end
+
+    # What `remove_reference ..., polymorphic: true` removes, with both columns written out.
+    def remove_polymorphic_reference(
+      id_column : Symbol,
+      type_column : Symbol,
+      type : T.class = Int64,
+      null : Bool = true,
+      index : Bool = true,
+      foreign_key constrained : Bool = false,
+    ) forall T
+      Table.refuse_polymorphic_key! if constrained
+      remove_index([type_column, id_column]) if index
+      remove_column(type_column, String, null: null)
+      remove_column(id_column, type, null: null)
+    end
+
     # Adds `created_at` and `updated_at`, filled with the current time, as `timestamps` declares them in
     # a table block. SQLite cannot add a column whose default is the current time and raises
     # `CQL::SQLiteUnsupportedFeatureError`, which says what to write instead. `precision:` is the
@@ -167,6 +233,20 @@ module CQL
     def add_timestamps(null : Bool = false, precision : Int32? = nil)
       add_column(:created_at, Time, null: null, default: "CURRENT_TIMESTAMP", precision: precision)
       add_column(:updated_at, Time, null: null, default: "CURRENT_TIMESTAMP", precision: precision)
+    end
+
+    # Removes `created_at` and `updated_at`. `null:` and `precision:` say what they were, as
+    # `add_timestamps` takes them, so the change can be reversed.
+    #
+    # **Example**
+    # ```
+    # schema.alter :posts do
+    #   remove_timestamps
+    # end
+    # ```
+    def remove_timestamps(null : Bool = false, precision : Int32? = nil)
+      remove_column(:updated_at, Time, null: null, default: "CURRENT_TIMESTAMP", precision: precision)
+      remove_column(:created_at, Time, null: null, default: "CURRENT_TIMESTAMP", precision: precision)
     end
 
     # Like `add_index`, the index is created but not recorded in the table's declared indexes.

@@ -185,6 +185,39 @@ A foreign key in `schema.alter` raises `CQL::SQLiteUnsupportedFeatureError` whil
 {% endtab %}
 {% endtabs %}
 
+## Remove a Foreign Key Column or the Timestamps
+
+`remove_reference` and `remove_timestamps` take the arguments their `add_` forms take, so a migration's `change` can roll them back:
+
+```crystal
+schema.alter :posts do
+  remove_reference :category, on_delete: :set_null
+  remove_timestamps
+end
+# ALTER TABLE posts DROP CONSTRAINT fk_posts_category_id
+# DROP INDEX IF EXISTS idx_posts_category_id
+# ALTER TABLE posts DROP COLUMN category_id
+# ALTER TABLE posts DROP COLUMN updated_at
+# ALTER TABLE posts DROP COLUMN created_at
+```
+
+On SQLite write `remove_reference :category, foreign_key: false`: it has no statement that drops a foreign key, so only a reference added without one can be removed there.
+
+## Add a Reference to Rows of Any Table
+
+A comment that can belong to a post or to a photo keeps the id and the name of what it belongs to. `polymorphic: true` declares both columns and one index on the pair:
+
+```crystal
+schema.alter :comments do
+  add_reference :commentable, polymorphic: true
+end
+# ALTER TABLE comments ADD COLUMN commentable_id BIGINT
+# ALTER TABLE comments ADD COLUMN commentable_type VARCHAR
+# CREATE INDEX idx_comments_commentable_type_commentable_id ON comments (commentable_type, commentable_id)
+```
+
+There is no foreign key, because the id points at a different table per row; this also runs on SQLite. In a table block the same is `references :commentable, polymorphic: true`, with both columns required. Models have no polymorphic association yet, so set and query the two columns yourself.
+
 ## Change a Default, Nullability or Constraint
 
 On PostgreSQL, CockroachDB and MySQL, `schema.alter` changes these in place:
