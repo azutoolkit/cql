@@ -28,6 +28,11 @@ module Expression
       raise CQL::DialectError.new(display_name, "exclusion constraints")
     end
 
+    # CockroachDB computes a virtual column when read.
+    def generated_column(expression : String, stored : Bool) : String
+      "AS (#{expression}) #{stored ? "STORED" : "VIRTUAL"}"
+    end
+
     # CockroachDB builds in what it has of PostgreSQL's extensions; there is none to enable.
     def enable_extension(name : String) : String
       raise extensions_unsupported

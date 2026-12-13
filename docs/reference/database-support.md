@@ -114,6 +114,9 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | `time` column | `TIME`, kept and read as text | `TIME(p)`, read as `Time::Span` by CQL's driver | `TIME(p)`, read as `Time::Span`; read back by introspection as an interval | as PostgreSQL |
 | `enum_column` | `TEXT` and a check constraint | `VARCHAR` and a check constraint | `ENUM(...)`, no check | as PostgreSQL |
 | `enum_column ..., type:` | raises `SQLiteUnsupportedFeatureError` | a column of the enum type | raises `MySqlUnsupportedFeatureError` | as PostgreSQL |
+| `generated:` | `GENERATED ALWAYS AS (...) STORED` | same | same | `AS (...) STORED` |
+| `generated:` with `stored: false` | `... VIRTUAL` | raises `CQL::DialectError`: stored only | `... VIRTUAL` | `AS (...) VIRTUAL` |
+| `add_column ..., generated:` | virtual only: a stored one raises `SQLiteUnsupportedFeatureError`, also when a rollback adds back a removed stored column | yes | yes | yes |
 | `array: true` | raises `SQLiteUnsupportedFeatureError` | `<type>[]`: declared, read back and dumped; values are not bound or read by the query builder | raises `MySqlUnsupportedFeatureError` | as PostgreSQL |
 | `create_view`, `drop_view` | `CREATE VIEW` / `DROP VIEW` | same | same | same |
 | `create_view ..., or_replace: true` | raises `SQLiteUnsupportedFeatureError` | `CREATE OR REPLACE VIEW` | same | same |

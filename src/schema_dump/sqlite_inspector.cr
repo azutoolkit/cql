@@ -33,13 +33,16 @@ module CQL
         integer_columns = [] of String
 
         # Get columns
-        @db.query_each(%(SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)), table_name) do |col_rs|
+        # `table_xinfo` lists the generated columns too (hidden 2 and 3), which `table_info` leaves out.
+        @db.query_each(%(SELECT name, type, "notnull", dflt_value, pk, hidden FROM pragma_table_xinfo(?) WHERE hidden IN (0, 2, 3)), table_name) do |col_rs|
           column_name = col_rs.read(String)
-          column_type = col_rs.read(String)
+          # SQLite reads the words into a generated column's type: `INTEGER GENERATED ALWAYS`.
+          column_type = col_rs.read(String).sub(/(?:\A|\s+)GENERATED\s+ALWAYS\z/i, "")
           not_null = col_rs.read(Int32) == 1
           integer_columns << column_name if column_type.compare("INTEGER", case_insensitive: true).zero?
           default_value = col_rs.read(String?)
           is_primary = col_rs.read(Int32) > 0
+          hidden = col_rs.read(Int32)
           decimal = Inspector.decimal_size(column_type)
 
           column_info = ColumnInfo.new(
@@ -52,9 +55,12 @@ module CQL
             collation: table_sql.collation(column_name),
             precision: decimal.try(&.first),
             scale: decimal.try(&.last),
-            time_of_day: Inspector.time_of_day(column_type).first
+            time_of_day: Inspector.time_of_day(column_type).first,
+            generated: hidden.zero? ? nil : table_sql.generated(column_name),
+            stored: hidden != 2
           )
           table_info.columns << column_info
+          note_unread_expression(table_info, column_info) unless hidden.zero?
           note_untyped_collation(table_info, column_info)
         end
 
@@ -65,6 +71,13 @@ module CQL
         read_indexes(table_info, table_sql)
 
         table_info
+      end
+
+      # A generated column whose expression could not be read from the table's SQL would be declared as a
+      # column that is written.
+      private def note_unread_expression(table : TableInfo, column : ColumnInfo) : Nil
+        return if column.generated
+        table.notes << "column #{column.name.dump} is a generated column whose expression could not be read: it is written as an ordinary column"
       end
 
       # CQL takes a collation on text columns only; SQLite lets any column name one.

@@ -239,6 +239,7 @@ module CQL
         str << ", array: true" if column.array?
         str << ", collation: " << column.collation.inspect if writable_collation?(table, column)
         column.comment.try { |text| str << ", comment: " << text.inspect }
+        column.generated.try { |expression| str << ", generated: " << expression.dump << (column.stored? ? "" : ", stored: false") }
       end
     end
 
@@ -564,12 +565,17 @@ module CQL
       # The enum type the column is of (PostgreSQL, CockroachDB), nil for any other column. Its `type` is
       # `"String"`.
       property enum_type : String?
+      # The expression a generated column is computed from, as the database keeps it; nil for a column that
+      # is written.
+      property generated : String?
+      # A generated column keeps its value in the row, or computes it when read (`stored?` is false).
+      property? stored : Bool
 
       def initialize(@name : String, @type : String, @nullable : Bool = false, @default : String? = nil,
                      @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true,
                      @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil, @scale : Int32? = nil,
                      @array : Bool = false, @time_of_day : Bool = false, @values : Array(String)? = nil,
-                     @enum_type : String? = nil)
+                     @enum_type : String? = nil, @generated : String? = nil, @stored : Bool = true)
       end
 
       def null? : Bool

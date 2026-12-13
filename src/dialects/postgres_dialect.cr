@@ -364,6 +364,12 @@ module Expression
       name
     end
 
+    # PostgreSQL keeps every generated column in the row (up to version 17).
+    def generated_column(expression : String, stored : Bool) : String
+      return super if stored
+      raise CQL::DialectError.new(display_name, "virtual generated columns", "Leave out stored: false: the column is kept in the row.")
+    end
+
     def enable_extension(name : String) : String
       "CREATE EXTENSION IF NOT EXISTS #{quote_identifier(name)}"
     end

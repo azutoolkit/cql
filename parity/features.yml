@@ -2254,8 +2254,13 @@
 - id: migrations.generated-virtual-stored-columns
   area: Migrations & schema
   feature: Generated (virtual/stored) columns
-  status: missing
-  gap: no generated/virtual column option
+  status: partial
+  evidence:
+  - spec/core/generated_columns_spec.cr
+  source:
+  - src/base_column.cr
+  - src/dialects/dialect.cr
+  gap: declared, added, read back and dumped; a model that maps the column cannot be saved (models do not skip it yet)
   phase: Schema S1-S13
 - id: migrations.execute-raw-ddl-inside-a-migration-and-schema-qualified-tabl
   area: Migrations & schema

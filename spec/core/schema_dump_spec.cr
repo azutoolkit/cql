@@ -326,16 +326,21 @@ describe CQL::SchemaDump do
       end
     end
 
-    it "leaves out, with a note, an index on a generated column, which SQLite does not list as a column" do
+    it "dumps a generated column and the index on it" do
       with_sqlite_dump(
-        %(CREATE TABLE gen (id INTEGER PRIMARY KEY, a INTEGER, "x\n    puts 1" INTEGER GENERATED ALWAYS AS (a + 1) VIRTUAL)),
-        %(CREATE INDEX gen_x ON gen ("x\n    puts 1"))) do |dumper|
+        "CREATE TABLE gen (id INTEGER PRIMARY KEY, a INTEGER, x INTEGER GENERATED ALWAYS AS (a + 1) VIRTUAL)",
+        "CREATE INDEX gen_x ON gen (x)") do |dumper|
         table = dumped_table(dumper.generate_schema_content(:GenDB, :gen_db), "gen")
 
-        table.should_not contain("    index ")
-        table.lines.select(&.includes?("puts 1")).should eq([
-          %q(    # index "gen_x" on ("x\n    puts 1") is not dumped: the dump does not write column "x\n    puts 1"),
-        ])
+        table.should contain(%(    integer :x, null: true, generated: "a + 1", stored: false\n))
+        table.should contain("    index [:x]")
+      end
+    end
+
+    it "refuses a generated column whose name is more than a name, like any other column" do
+      with_sqlite_dump(
+        %(CREATE TABLE gen (id INTEGER PRIMARY KEY, a INTEGER, "x\n    puts 1" INTEGER GENERATED ALWAYS AS (a + 1) VIRTUAL))) do |dumper|
+        expect_raises(CQL::SchemaDump::Error, /is not a plain identifier/) { dumper.generate_schema_content(:GenDB, :gen_db) }
       end
     end
 

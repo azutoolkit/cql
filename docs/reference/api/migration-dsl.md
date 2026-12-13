@@ -218,6 +218,8 @@ end
 | `comment` | `String` | none | Kept with the column: `COMMENT ON COLUMN t.c IS '...'` after the table on PostgreSQL and CockroachDB, `COMMENT '...'` in the definition on MySQL. SQLite has no column comments, so there it stays in the declaration only. On `column`, the typed helpers of the table above (not `primary`, `lock_version` or `timestamps`), `references`, `reference_column`, `add_column` and `add_reference`. An empty comment is no comment: PostgreSQL removes it |
 | `precision` | `Int32` | none | Fractional seconds digits of a timestamp, 0 to 6 (`timestamp`, `timestamps`, `column ..., Time`, `add_column`, `add_timestamps`): `TIMESTAMP(p)` on PostgreSQL and CockroachDB (their default keeps 6), `DATETIME(p)` on MySQL (CQL's default is 3), with a current-time default written `NOW(p)` there. SQLite keeps what it is given and the type stays `TIMESTAMP`. Another type or a value outside 0 to 6 raises `ArgumentError`. On a `decimal` it is the number of digits kept in all (1 or more) |
 | `array` | `Bool` | `false` | An array of the column's type: `integer :scores, array: true` is `INTEGER[]`. On `column`, the typed helpers (not `enum_column`, `primary` or `lock_version`) and `add_column`. `change_column` keeps it. PostgreSQL and CockroachDB only: MySQL and SQLite raise `CQL::MySqlUnsupportedFeatureError` / `CQL::SQLiteUnsupportedFeatureError` when the table's SQL is built. Declared, read back and dumped; see the note under [Column types](#column-types) for values |
+| `generated` | `String` | none | A column the database computes from this expression: `integer :total, generated: "price * quantity"` is `total INTEGER GENERATED ALWAYS AS (price * quantity) STORED` (CockroachDB: `AS (...) STORED`). On `column`, the typed helpers (not `enum_column`, `primary` or `lock_version`) and `add_column`. The expression is trusted SQL, like a check's condition. `default:` beside it raises `ArgumentError`. See [Generated columns](#generated-columns) |
+| `stored` | `Bool` | `true` | With `generated:`: `false` computes the value when the column is read (`VIRTUAL`) instead of keeping it in the row. PostgreSQL has stored ones only and raises `CQL::DialectError`; SQLite adds only virtual ones to an existing table and raises `CQL::SQLiteUnsupportedFeatureError` for `add_column ..., generated:` without `stored: false` |
 | `zone` | `Bool` | `false` | On `timestamp`, `column ..., Time` and `add_column ..., Time`: the column is a `timestamptz`. Another type raises `ArgumentError` |
 | `scale` | `Int32` | none | Digits a `decimal` keeps after the point, 0 to its `precision` (which it needs): `decimal :price, precision: 10, scale: 2` is `NUMERIC(10, 2)`. Without `precision` the column is a bare `NUMERIC` / `DECIMAL`: any size on PostgreSQL and SQLite, `DECIMAL(10, 0)` on MySQL |
 
@@ -271,6 +273,21 @@ What the newer types do with values:
   Queries and models read and write it as a `String`.
 - **`enum_column`**: an ordinary `String` to queries and models. A value outside the list is refused by the database, not by CQL. In `schema.alter` add the column and its check yourself (`add_column :status, String` and `add_check "status IN ('draft', 'live')"`): there is no `add_column` form that writes MySQL's `ENUM`. The check names the column, and `rename_column` does not rewrite it: drop and add the check when you rename an enum column. `change_column` does not touch the check either, and on MySQL replaces the `ENUM` type with the one you name.
 - **`array: true`**: CQL declares, reads back (`schema.database`) and dumps the column (a `VARCHAR(n)[]` element's size is not read back, as for a plain `VARCHAR(n)`). The query builder and models neither bind nor read `Array(T)` values: write and read such a column with `schema.exec` and SQL array literals (`'{1,2}'`) or through the driver.
+
+### Generated columns
+
+A generated column is computed by the database from the other columns of its row; nothing writes it.
+
+- Rows are read with it like any column: `schema.query.from(:lines).select(:total)`, `where(total: 15)`.
+- An insert or update that names it is refused by the database.
+- `remove_column :total, Int32, generated: "price * quantity"` gives a rollback what it needs to add the column
+  back. `change_column` changes the type and leaves the expression as it is.
+  `stored: false` without `generated:` raises `ArgumentError`.
+- A model that declares a property for the column cannot be saved: `save` and `update!(record)` send every
+  property, and the database refuses the write. Leave the property out of the model (it then saves, updates and
+  finds as usual) and read the value with a query.
+- `schema.database` reports the expression (`Column#generated`, `stored?`) and the schema dump writes the option
+  back, with the expression as the database keeps it (PostgreSQL and MySQL rewrite it).
 
 ### Indexes and constraints
 
@@ -364,7 +381,7 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 
 | Method | Defaults | Notes |
 | :--- | :--- | :--- |
-| **`add_column(name, type, as: nil, null: true, default: nil, unique: false, size: nil, index: false, collation: nil, comment: nil, precision: nil, enum_type: nil)`** | `null: true` | The same column definition as `CREATE TABLE`: `default` emits `DEFAULT`, which fills existing rows, and `size`, `collation`, `comment` and `precision` follow [Column options](#column-options). On PostgreSQL and CockroachDB a comment is a second statement, `COMMENT ON COLUMN`. `index: true` then runs `CREATE INDEX idx_<t>_<column>`. On SQLite, a `"CURRENT_TIMESTAMP"` default on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError` (SQLite takes it only on an empty table): add the column without a default and backfill it with `exec`, or rebuild the table. |
+| **`add_column(name, type, as: nil, null: true, default: nil, unique: false, size: nil, index: false, collation: nil, comment: nil, precision: nil, enum_type: nil, generated: nil, stored: true)`** | `null: true` | The same column definition as `CREATE TABLE`: `default` emits `DEFAULT`, which fills existing rows, and `size`, `collation`, `comment` and `precision` follow [Column options](#column-options). On PostgreSQL and CockroachDB a comment is a second statement, `COMMENT ON COLUMN`. `index: true` then runs `CREATE INDEX idx_<t>_<column>`. On SQLite, a `"CURRENT_TIMESTAMP"` default on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError` (SQLite takes it only on an empty table): add the column without a default and backfill it with `exec`, or rebuild the table. |
 | **`remove_column(name)`**, **`remove_column(name, type, ...)`** | | Emits `DROP COLUMN` whether or not the schema declares the column; the name must be an identifier. The second form takes `add_column`'s arguments and says what the column was, for the [inverse](#inverses); with `index: true` it drops `idx_<t>_<column>` first |
 | **`rename_column(old, new)`** | | Raises `CQL::Error` for an undeclared column. MySQL's `CHANGE` restates the column's `DEFAULT`, `NOT NULL` and a primary key's `AUTO_INCREMENT`, never `UNIQUE` or `PRIMARY KEY` (its indexes stay) |
 | **`change_column(name, type)`**, **`change_column(name, type, from: Type)`** | | `from:` is the type the column had, for the [inverse](#inverses) (with `from_size:` and `from_sql_type:` when it had a size or a verbatim type). Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite. The declaration keeps the column's `null`, `default`, `unique` and `index`, and a primary key stays the primary key; its `size` starts over and its `as:` alias is dropped. A column the schema does not declare is declared nullable. MySQL's `MODIFY COLUMN` restates what `CHANGE` does |

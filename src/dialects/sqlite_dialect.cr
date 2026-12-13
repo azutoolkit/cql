@@ -384,6 +384,12 @@ module Expression
       CQL::SQLiteUnsupportedFeatureError.new("enum types", ENUM_TYPE_WORKAROUND)
     end
 
+    # SQLite cannot fill a stored column for the rows a table already has.
+    def check_added_generated_column(stored : Bool) : Nil
+      return unless stored
+      raise CQL::SQLiteUnsupportedFeatureError.new("adding a stored generated column to an existing table", "Add it with stored: false.")
+    end
+
     protected def extensions_unsupported : CQL::DialectError
       CQL::SQLiteUnsupportedFeatureError.new("extensions", EXTENSION_WORKAROUND)
     end

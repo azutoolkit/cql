@@ -45,6 +45,26 @@ module CQL
         end
       end
 
+      # The expression of the generated *column*: what stands in the parentheses after its `AS`.
+      def generated(column : String) : String?
+        open = @tokens.index { |token| token.kind == :mark && token.text == "(" } || return
+        depth = 0
+        first = nil.as(Token?)
+        ((open + 1)...@tokens.size).each do |index|
+          token = @tokens[index]
+          first ||= token if depth.zero?
+          if token.kind == :mark
+            depth += 1 if token.text == "("
+            depth -= 1 if token.text == ")"
+            return if depth < 0
+            first = nil if depth.zero? && token.text == ","
+          elsif depth.zero? && keyword?(token, "AS") && first.try { |name| named?(name, column) }
+            close = closing(index + 1) || return
+            return text_between(@tokens[index + 1].stop, @tokens[close].start)
+          end
+        end
+      end
+
       # Of a `CREATE INDEX` statement: the text of each key, in order, as it is written.
       def index_keys : Array(String)
         open = @tokens.index { |token| token.kind == :mark && token.text == "(" } || return [] of String

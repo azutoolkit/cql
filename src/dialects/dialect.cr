@@ -754,6 +754,16 @@ module Expression
       CQL::DialectError.new(display_name, "enum types", ENUM_TYPE_WORKAROUND)
     end
 
+    # What follows a generated column's type: the expression it is computed from, kept in the row
+    # (*stored*) or computed when read.
+    def generated_column(expression : String, stored : Bool) : String
+      "GENERATED ALWAYS AS (#{expression}) #{stored ? "STORED" : "VIRTUAL"}"
+    end
+
+    # Whether `ALTER TABLE ... ADD COLUMN` takes a generated column of this kind; raises where it does not.
+    def check_added_generated_column(stored : Bool) : Nil
+    end
+
     EXTENSION_WORKAROUND = "Extensions are PostgreSQL's: leave the call out for this database."
     NAMESPACE_WORKAROUND = "CREATE SCHEMA is PostgreSQL's and CockroachDB's: here, use another database."
 

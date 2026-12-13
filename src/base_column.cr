@@ -24,8 +24,23 @@ module CQL
     # Declared with `zone: true` or `timestamptz`: a timestamp kept with its time zone where the database has one.
     getter? zone : Bool = false
 
+    # The expression a generated column is computed from (`generated:`), nil for a column that is written.
+    getter generated : String? = nil
+    # A generated column keeps its value in the row (`stored: true`) or computes it when read.
+    getter? stored : Bool = true
+
     # :nodoc:
     def array=(@array : Bool) : Nil
+    end
+
+    # :nodoc:
+    # Makes the column a generated one: the database computes it from *expression*, trusted SQL like a
+    # check's condition.
+    def generate(expression : String, stored : Bool = true) : Nil
+      raise ArgumentError.new("generated: needs the expression #{name} is computed from, and got an empty one") if expression.blank?
+      raise ArgumentError.new("#{name} takes default: or generated:, not both: the database computes a generated column") unless default.nil?
+      @generated = expression.strip
+      @stored = stored
     end
 
     # :nodoc:

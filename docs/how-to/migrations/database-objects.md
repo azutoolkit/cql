@@ -122,6 +122,27 @@ CockroachDB. Views and enum types go into it by their qualified name; tables do 
 another namespace by setting the connection's `search_path`. `disable_extension` and `drop_schema` write no
 `CASCADE`: the database refuses while something still uses the extension or lives in the namespace.
 
+## Add a Generated Column
+
+```crystal
+class AddLineTotal < CQL::Migration(20260105)
+  def change
+    add_column :lines, :total, Int32, generated: "price * quantity", stored: false
+  end
+end
+```
+
+The database computes `total` from the row's other columns. In a table block it is
+`integer :total, generated: "price * quantity"`. A stored column (the default) keeps its value in the row; a
+virtual one (`stored: false`) computes it when read. PostgreSQL has stored columns only, and SQLite adds only
+virtual ones to a table that exists, so the migration above runs on SQLite, MySQL and CockroachDB, and on
+PostgreSQL without `stored: false`.
+
+{% hint style="warning" %}
+Do not declare a property for a generated column in a model: `save` sends every property and the database
+refuses to write the column. Read it with a query (`AppDB.query.from(:lines).select(:total)`).
+{% endhint %}
+
 ## Check What the Database Has
 
 ```crystal
@@ -129,6 +150,7 @@ AppDB.database.view?(:active_users)              # => true
 AppDB.database.views.map(&.name)                 # => ["active_users", "order_totals"]
 AppDB.database.view(:order_totals).materialized? # => true
 AppDB.database.enums.map { |type| {type.name, type.values} } # => [{"mood", ["sad", "fine", "happy"]}]
+AppDB.database.table(:lines).column(:total).try(&.generated) # => "price * quantity"
 AppDB.database.extension?("pgcrypto")            # => true
 AppDB.database.schemas                           # => ["audit", "public"]
 ```

@@ -73,6 +73,14 @@ module CQL
       end
     {% end %}
 
+    # `generated: "price * quantity"` makes the column one the database computes; `stored: false` computes
+    # it when read instead of keeping it in the row.
+    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp timestamptz date time json interval blob decimal] %}
+      def {{helper.id}}(*args, generated : String, stored : Bool = true, **options)
+        {{helper.id}}(*args, **options).tap(&.generate(generated, stored))
+      end
+    {% end %}
+
     # `zone: true` keeps the time zone where the database has a type for it: `timestamptz`.
     {% for helper in %w[column timestamp] %}
       def {{helper.id}}(*args, zone : Bool, **options)

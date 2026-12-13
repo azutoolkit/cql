@@ -674,6 +674,7 @@ module Expression
 
     def visit(node : AddColumn) : String
       column = node.column
+      @dialect.check_added_generated_column(column.stored?) if column.generated
       @dialect.add_column(column_definition(column), column.is_a?(CQL::PrimaryKey), current_time_default?(column))
     end
 
@@ -686,7 +687,13 @@ module Expression
       column.comment.try { |comment| @dialect.commented_column(definition, comment) } || definition
     end
 
+    # The type as a definition writes it: with its collation, and with the expression of a generated column.
     private def declared_type(column : CQL::BaseColumn) : String
+      type = collated_type(column)
+      column.generated.try { |expression| "#{type} #{@dialect.generated_column(expression, column.stored?)}" } || type
+    end
+
+    private def collated_type(column : CQL::BaseColumn) : String
       column.collation.try { |collation| @dialect.collated_type(column.type, collation) } || column.type
     end
 
@@ -746,7 +753,8 @@ module Expression
       definition = column_definition(column, unique: false)
       raise CQL::Error.new("Column definition #{definition} does not start with #{name}") unless definition.starts_with?(name)
       auto_increment = column.is_a?(CQL::PrimaryKey) && column.auto_increment?
-      @dialect.column_redefinition(declared_type(column), definition.lchop(name), auto_increment)
+      # A statement that changes only the type takes it bare: the expression of a generated column stays as it is.
+      @dialect.column_redefinition(collated_type(column), definition.lchop(name), auto_increment)
     end
 
     def visit(node : AddForeignKey) : String

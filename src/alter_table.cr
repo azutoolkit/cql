@@ -74,20 +74,24 @@ module CQL
       array : Bool = false,
       zone : Bool = false,
       enum_type : (String | Symbol)? = nil,
+      generated : String? = nil,
+      stored : Bool = true,
     ) forall T
+      refuse_stored_alone!(name, generated, stored)
       # A marker type is told apart here, not by an overload: the compiler picks this method for
       # `CQL::Decimal` and `CQL::TimeOfDay` whenever the call names none of the other overload's own options.
       {% if T == CQL::TimeOfDay %}
         refuse_string_and_zone_options!("time of day", name, size, sql_type, collation, zone, enum_type)
-        return add_time_of_day(name, as_name, null, default, unique, index, comment, precision, array)
+        return add_time_of_day(name, as_name, null, default, unique, index, comment, precision, array, generated, stored)
       {% elsif T == CQL::Decimal %}
         refuse_string_and_zone_options!("decimal", name, size, sql_type, collation, zone, enum_type)
-        return add_column(name, type, as_name, null, default, unique, index, comment, precision, scale: nil, array: array)
+        return add_column(name, type, as_name, null, default, unique, index, comment, precision, scale: nil, array: array, generated: generated, stored: stored)
       {% end %}
       new_column = plain_or_enum_typed(T, name, as_name, null, default, unique, size, sql_type, enum_type, collation, precision, zone)
       new_column.table = @table
       new_column.collation, new_column.comment, new_column.precision = collation, comment, precision
       new_column.array, new_column.zone = array, zone
+      generated.try { |expression| new_column.generate(expression, stored) }
       change Expression::AddColumn.new(new_column)
       comment_on(new_column, comment, previous: nil) if comment
       add_column_index(@table.columns[name], unique) if index
@@ -113,25 +117,31 @@ module CQL
       precision : Int32? = nil,
       scale : Int32? = nil,
       array : Bool = false,
+      generated : String? = nil,
+      stored : Bool = true,
     )
+      refuse_stored_alone!(name, generated, stored)
       new_column = DecimalColumn(String).new(name, as_name, null, default, unique).decimal(precision, scale)
       new_column.table = @table
       new_column.comment, new_column.array = comment, array
+      generated.try { |expression| new_column.generate(expression, stored) }
       change Expression::AddColumn.new(new_column)
       comment_on(new_column, comment, previous: nil) if comment
       add_column_index(@table.columns[name], unique) if index
     end
 
     # `add_column :opens_at, CQL::TimeOfDay`: a time of day, as `time` declares it in a table block.
-    private def add_time_of_day(name, as_name, null, default, unique, index, comment, precision, array) : Nil
+    private def add_time_of_day(name, as_name, null, default, unique, index, comment, precision, array, generated, stored) : Nil
       new_column = time_of_day(@table, name, as_name, null, default, unique, comment, precision, array)
+      generated.try { |expression| new_column.generate(expression, stored) }
       change Expression::AddColumn.new(new_column)
       comment_on(new_column, comment, previous: nil) if comment
       add_column_index(@table.columns[name], unique) if index
     end
 
-    private def remove_time_of_day(name, as_name, null, default, unique, index, comment, precision, array) : Nil
+    private def remove_time_of_day(name, as_name, null, default, unique, index, comment, precision, array, generated, stored) : Nil
       removed = time_of_day(as_declared, name, as_name, null, default, unique, comment, precision, array)
+      generated.try { |expression| removed.generate(expression, stored) }
       remove_index(name, unique: unique) if index
       comment_on(removed, nil, previous: comment) if comment
       drop_column_action(name, Expression::AddColumn.new(removed))
@@ -146,6 +156,11 @@ module CQL
         raise ArgumentError.new("size:, sql_type:, collation:, precision: and zone: do not apply to #{name}, a column of the enum type #{enum_type}")
       end
       EnumColumn(T).new(name, as_name, null, default, unique).tap(&.enum_type=(enum_type))
+    end
+
+    # `stored: false` says how a generated column is kept: without `generated:` it would be dropped silently.
+    private def refuse_stored_alone!(name : Symbol, generated : String?, stored : Bool) : Nil
+      raise ArgumentError.new("stored: belongs to generated:, and #{name} has no expression") unless stored || generated
     end
 
     # The options of the general `add_column` that mean nothing for a time of day or a decimal.
@@ -358,18 +373,22 @@ module CQL
       array : Bool = false,
       zone : Bool = false,
       enum_type : (String | Symbol)? = nil,
+      generated : String? = nil,
+      stored : Bool = true,
     ) forall T
+      refuse_stored_alone!(name, generated, stored)
       {% if T == CQL::TimeOfDay %}
         refuse_string_and_zone_options!("time of day", name, size, sql_type, collation, zone, enum_type)
-        return remove_time_of_day(name, as_name, null, default, unique, index, comment, precision, array)
+        return remove_time_of_day(name, as_name, null, default, unique, index, comment, precision, array, generated, stored)
       {% elsif T == CQL::Decimal %}
         refuse_string_and_zone_options!("decimal", name, size, sql_type, collation, zone, enum_type)
-        return remove_column(name, type, as_name, null, default, unique, index, comment, precision, scale: nil, array: array)
+        return remove_column(name, type, as_name, null, default, unique, index, comment, precision, scale: nil, array: array, generated: generated, stored: stored)
       {% end %}
       removed = plain_or_enum_typed(T, name, as_name, null, default, unique, size, sql_type, enum_type, collation, precision, zone)
       removed.table = as_declared
       removed.collation, removed.comment, removed.precision = collation, comment, precision
       removed.array, removed.zone = array, zone
+      generated.try { |expression| removed.generate(expression, stored) }
       remove_index(name, unique: unique) if index
       # Clearing the comment first gives the inverse the statement that sets it again after the column is back.
       comment_on(removed, nil, previous: comment) if comment
@@ -389,10 +408,14 @@ module CQL
       precision : Int32? = nil,
       scale : Int32? = nil,
       array : Bool = false,
+      generated : String? = nil,
+      stored : Bool = true,
     )
+      refuse_stored_alone!(name, generated, stored)
       removed = DecimalColumn(String).new(name, as_name, null, default, unique).decimal(precision, scale)
       removed.table = as_declared
       removed.comment, removed.array = comment, array
+      generated.try { |expression| removed.generate(expression, stored) }
       remove_index(name, unique: unique) if index
       comment_on(removed, nil, previous: comment) if comment
       drop_column_action(name, Expression::AddColumn.new(removed))
@@ -518,6 +541,7 @@ module CQL
         column.precision = declared.precision if T == Time && !declared.is_a?(DecimalColumn)
         column.array = declared.array?
         column.zone = declared.zone? if T == Time
+        declared.generated.try { |expression| column.generate(expression, declared.stored?) }
       end
     end
 

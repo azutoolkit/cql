@@ -90,7 +90,8 @@ module CQL
                     JOIN pg_type et ON et.oid = CASE WHEN ct.typcategory = 'A' THEN ct.typelem ELSE ct.oid END
                     JOIN pg_namespace en ON en.oid = et.typnamespace
                     WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
-                      AND att.attname = column_name AND NOT att.attisdropped AND et.typtype = 'e')
+                      AND att.attname = column_name AND NOT att.attisdropped AND et.typtype = 'e'),
+                   CASE WHEN is_generated = 'ALWAYS' THEN generation_expression END
             FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name = $1
             ORDER BY ordinal_position
@@ -110,6 +111,7 @@ module CQL
           formatted = col_rs.read(String?)
           # A column of an enum type, or an array of one, is a string to CQL; the catalog names the type.
           enum_type = col_rs.read(String?)
+          generated = col_rs.read(String?)
           # An array reports no size of its own: `format_type` writes its element, `numeric(4,1)[]`.
           if enum_type
             column_type = "character varying"
@@ -137,17 +139,31 @@ module CQL
             scale: decimal && numeric_precision ? numeric_scale : nil,
             array: array,
             time_of_day: time_of_day,
-            enum_type: enum_type
+            enum_type: enum_type,
+            generated: generated
           )
           table_info.columns << column_info
         end
 
+        mark_virtual_columns(table_info) if table_info.columns.any?(&.generated)
         table_info.foreign_keys.concat(postgres_foreign_keys(table_name))
         read_constraint_states(table_info)
         read_checks(table_info)
         read_indexes(table_info)
 
         table_info
+      end
+
+      # PostgreSQL 18 also has generated columns computed when read (`attgenerated` is `v`); before it every
+      # one is stored. Asked only for a table that has a generated column, so a catalog without the
+      # column (PostgreSQL 11, which has none to ask about) is never asked.
+      private def mark_virtual_columns(table : TableInfo) : Nil
+        virtual = @db.query_all(<<-SQL, table.name, as: String)
+          SELECT attname::text FROM pg_attribute
+          WHERE attrelid = (quote_ident(current_schema()) || '.' || quote_ident($1))::regclass
+            AND NOT attisdropped AND attgenerated = 'v'
+          SQL
+        table.columns.map! { |column| virtual.includes?(column.name) ? column.tap(&.stored=(false)) : column }
       end
 
       # PostgreSQL reports an enum column's default as `'fine'::mood`: the label is the default, and the cast

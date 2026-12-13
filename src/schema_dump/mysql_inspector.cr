@@ -90,6 +90,24 @@ module CQL
         rows.map { |(name, definition)| ViewInfo.new(name, definition || "") }
       end
 
+      GENERATED_COLUMNS_SQL = <<-SQL
+        SELECT COLUMN_NAME, GENERATION_EXPRESSION, EXTRA FROM INFORMATION_SCHEMA.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND GENERATION_EXPRESSION <> ''
+        SQL
+
+      private def mysql_generated_rows(table_name : String) : Array({String, String?, String?})
+        @db.query_all(GENERATED_COLUMNS_SQL, table_name, as: {String, String?, String?})
+      end
+
+      # Each generated column's expression and whether it is stored, from the rows of `GENERATED_COLUMNS_SQL`:
+      # `EXTRA` reads `STORED GENERATED` or `VIRTUAL GENERATED`.
+      def self.generated_columns(rows : Array({String, String?, String?})) : Hash(String, {String, Bool})
+        rows.each_with_object({} of String => {String, Bool}) do |(name, expression, extra), found|
+          next if expression.nil? || expression.empty?
+          found[name] = {expression, !extra.to_s.upcase.includes?("VIRTUAL")}
+        end
+      end
+
       def read_table(table_name : String) : TableInfo
         table_info = TableInfo.new(table_name)
         foreign_key_rows = mysql_foreign_key_rows(table_name)
@@ -97,6 +115,7 @@ module CQL
         indexes = self.class.classify(mysql_index_rows(table_name), key_columns)
 
         options = mysql_column_options(table_name)
+        generated = self.class.generated_columns(mysql_generated_rows(table_name))
 
         # Get columns
         @db.query_each("DESCRIBE #{@dialect.quote_identifier(table_name)}") do |col_rs|
@@ -105,7 +124,7 @@ module CQL
           nullable = col_rs.read(String) == "YES"
           key = col_rs.read(String?)
           default_value = col_rs.read(String?)
-          _extra = col_rs.read(String?)
+          col_rs.read(String?)
 
           is_primary = key == "PRI"
           decimal = Inspector.decimal_size(column_type)
@@ -121,7 +140,9 @@ module CQL
             comment: options[column_name]?.try(&.comment),
             precision: decimal.try(&.first) || options[column_name]?.try(&.precision),
             scale: decimal.try(&.last),
-            values: Inspector.enum_values(column_type)
+            values: Inspector.enum_values(column_type),
+            generated: generated[column_name]?.try(&.first),
+            stored: generated[column_name]?.try(&.last) != false
           )
           table_info.columns << column_info
         end
