@@ -8,6 +8,7 @@ module CQL
     # - Before/after callbacks for validation, save, create, update and destroy
     # - Halting the chain when a callback returns false (`save` then returns false)
     # - Several callbacks per event, run in declaration order
+    # - A model subclass runs its parent's callbacks first, then its own; the parent never runs a subclass's
     #
     # **Example** Using the Callbacks module
     #
@@ -35,229 +36,69 @@ module CQL
     # end
     # ```
     module Callbacks
-      # Define class methods to be added to the model
+      # The callback lists, one constant per event. Each model class has its own (a subclass gets
+      # empty ones from `inherited`), and a class runs its ancestors' callbacks before its own.
+      EVENTS = %w[before_validation after_validation before_save after_save before_create after_create
+        before_update after_update before_destroy after_destroy]
+
       macro included
-        # Define callback arrays for all callback types
-        BEFORE_VALIDATION = [] of Symbol
-        AFTER_VALIDATION  = [] of Symbol
-        BEFORE_SAVE       = [] of Symbol
-        AFTER_SAVE        = [] of Symbol
-        BEFORE_CREATE     = [] of Symbol
-        AFTER_CREATE      = [] of Symbol
-        BEFORE_UPDATE     = [] of Symbol
-        AFTER_UPDATE      = [] of Symbol
-        BEFORE_DESTROY    = [] of Symbol
-        AFTER_DESTROY     = [] of Symbol
+        {% for event in ::CQL::ActiveRecord::Callbacks::EVENTS %}
+          {{ event.upcase.id }} = [] of Symbol
+        {% end %}
+
+        macro inherited
+          {% for event in ::CQL::ActiveRecord::Callbacks::EVENTS %}
+            {{ event.upcase.id }} = [] of Symbol
+          {% end %}
+        end
 
         # Whether the model declares before_destroy or after_destroy callbacks. Bulk deletes
         # load and delete record by record only then, so the callbacks run.
         def self.destroy_callbacks? : Bool
-          \{{ !BEFORE_DESTROY.empty? || !AFTER_DESTROY.empty? }}
+          \{{ ([@type] + @type.ancestors).any? { |type| !type.module? && type.has_constant?(:BEFORE_DESTROY) && !(type.constant(:BEFORE_DESTROY).empty? && type.constant(:AFTER_DESTROY).empty?) } }}
         end
 
-        # Define before validation callback
-        # - **@param** method [Symbol] The method to call before validation
-        # - **@return** [Nil]
-        #
-        # **Example** Defining a before validation callback
-        #
-        # ```
-        # before_validation :normalize_email
-        # ```
-        macro before_validation(method)
-          \{% BEFORE_VALIDATION << method %}
-        end
+        {% for event in ::CQL::ActiveRecord::Callbacks::EVENTS %}
+          # Registers a method to run on `{{ event.id }}`. Returning `false` from a `before_*` callback
+          # stops the operation.
+          #
+          # ```
+          # {{ event.id }} :method_name
+          # ```
+          macro {{ event.id }}(method)
+            \{% @type.constant({{ event.upcase }}) << method %}
+          end
+        {% end %}
 
-        # Define after validation callback
-        # - **@param** method [Symbol] The method to call after validation
-        # - **@return** [Nil]
-        #
-        # **Example** Defining an after validation callback
-        #
-        # ```
-        # after_validation :log_validation
-        # ```
-        macro after_validation(method)
-          \{% AFTER_VALIDATION << method %}
-        end
-
-        # Define before save callback
-        # - **@param** method [Symbol] The method to call before save
-        # - **@return** [Nil]
-        #
-        # **Example** Defining a before save callback
-        #
-        # ```
-        # before_save :encrypt_password
-        # ```
-        macro before_save(method)
-          \{% BEFORE_SAVE << method %}
-        end
-
-        # Define after save callback
-        # - **@param** method [Symbol] The method to call after save
-        # - **@return** [Nil]
-        #
-        # **Example** Defining an after save callback
-        #
-        # ```
-        # after_save :log_save
-        # ```
-        macro after_save(method)
-          \{% AFTER_SAVE << method %}
-        end
-
-        # Define before create callback
-        # - **@param** method [Symbol] The method to call before create
-        # - **@return** [Nil]
-        #
-        # **Example** Defining a before create callback
-        #
-        # ```
-        # before_create :set_defaults
-        # ```
-        macro before_create(method)
-          \{% BEFORE_CREATE << method %}
-        end
-
-        # Define after create callback
-        # - **@param** method [Symbol] The method to call after create
-        # - **@return** [Nil]
-        #
-        # **Example** Defining an after create callback
-        #
-        # ```
-        # after_create :send_welcome_email
-        # ```
-        macro after_create(method)
-          \{% AFTER_CREATE << method %}
-        end
-
-        # Define before update callback
-        # - **@param** method [Symbol] The method to call before update
-        # - **@return** [Nil]
-        #
-        # **Example** Defining a before update callback
-        #
-        # ```
-        # before_update :check_version
-        # ```
-        macro before_update(method)
-          \{% BEFORE_UPDATE << method %}
-        end
-
-        # Define after update callback
-        # - **@param** method [Symbol] The method to call after update
-        # - **@return** [Nil]
-        #
-        # **Example** Defining an after update callback
-        #
-        # ```
-        # after_update :log_changes
-        # ```
-        macro after_update(method)
-          \{% AFTER_UPDATE << method %}
-        end
-
-        # Define before destroy callback
-        # - **@param** method [Symbol] The method to call before destroy
-        # - **@return** [Nil]
-        #
-        # **Example** Defining a before destroy callback
-        #
-        # ```
-        # before_destroy :check_dependencies
-        # ```
-        macro before_destroy(method)
-          \{% BEFORE_DESTROY << method %}
-        end
-
-        # Define after destroy callback
-        # - **@param** method [Symbol] The method to call after destroy
-        # - **@return** [Nil]
-        #
-        # **Example** Defining an after destroy callback
-        #
-        # ```
-        # after_destroy :log_destroy
-        # ```
-        macro after_destroy(method)
-          \{% AFTER_DESTROY << method %}
-        end
-
-        # Run callbacks of a specific type
-        # - **@param** type [Symbol] The type of callbacks to run
-        # - **@return** [Bool] Whether all callbacks completed successfully
-        #
-        # **Example** Running callbacks
+        # Runs the callbacks registered for *type*, the ancestors' first, in declaration order;
+        # returns `false` as soon as one returns `false`.
         #
         # ```
         # user.run_callbacks(:before_save)
         # ```
         def run_callbacks(type : Symbol) : Bool
+          \{% begin %}
+          \{% chain = ([@type] + @type.ancestors).select { |type| !type.module? && type.has_constant?(:BEFORE_SAVE) } %}
           case type
-          when :before_validation
-            \{% for method in BEFORE_VALIDATION %}
-              result = self.\{{method.id}}
-              return false if result == false
+          \{% for event in ::CQL::ActiveRecord::Callbacks::EVENTS %}
+          when :\{{ event.id }}
+            \{% methods = [] of Nil %}
+            \{% for index in (1..chain.size) %}
+              \{% methods = methods + chain[chain.size - index].constant(event.upcase) %}
             \{% end %}
-          when :after_validation
-            \{% for method in AFTER_VALIDATION %}
-              result = self.\{{method.id}}
-              return false if result == false
+            \{% for method in methods.uniq %}
+              return false if self.\{{ method.id }} == false
             \{% end %}
-          when :before_save
-            \{% for method in BEFORE_SAVE %}
-              result = self.\{{method.id}}
-              return false if result == false
-            \{% end %}
-          when :after_save
-            \{% for method in AFTER_SAVE %}
-              result = self.\{{method.id}}
-              return false if result == false
-            \{% end %}
-          when :before_create
-            \{% for method in BEFORE_CREATE %}
-              result = self.\{{method.id}}
-              return false if result == false
-            \{% end %}
-          when :after_create
-            \{% for method in AFTER_CREATE %}
-              result = self.\{{method.id}}
-              return false if result == false
-            \{% end %}
-          when :before_update
-            \{% for method in BEFORE_UPDATE %}
-              result = self.\{{method.id}}
-              return false if result == false
-            \{% end %}
-          when :after_update
-            \{% for method in AFTER_UPDATE %}
-              result = self.\{{method.id}}
-              return false if result == false
-            \{% end %}
-          when :before_destroy
-            \{% for method in BEFORE_DESTROY %}
-              result = self.\{{method.id}}
-              return false if result == false
-            \{% end %}
-          when :after_destroy
-            \{% for method in AFTER_DESTROY %}
-              result = self.\{{method.id}}
-              return false if result == false
-            \{% end %}
+          \{% end %}
           end
-
-          # All callbacks succeeded
+          \{% end %}
           true
         end
 
         # Run the destroy callbacks in order
         # - **@return** [Bool] Whether all callbacks completed successfully
         def run_destroy_callbacks : Bool
-          return false unless run_callbacks(:before_destroy)
-          # Return true to continue with the destroy operation
-          true
+          run_callbacks(:before_destroy)
         end
 
         # Run the after destroy callbacks

@@ -103,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A model subclass no longer adds its callbacks, validations, validators and `dependent:` associations to its parent. Before, `class Admin < User` with a `before_save` of its own put that method on `User`'s list, so `User` failed to compile (or ran the subclass's methods), and a subclass's rules were checked on every `User`. Each class now keeps its own lists; a subclass runs the parent's first, then its own, and the parent never runs a subclass's. A callback, validator or association registered more than once along the class chain (in one class too, which ran twice before) runs once. A model class that defines `macro inherited` of its own keeps CQL's hook: both run.
 - `schema.database.table`, `columns` and the schema dump raised on a live MySQL 8.0 server (`not supported read`: the driver
   cannot read `INFORMATION_SCHEMA.COLUMNS.DATA_TYPE` as MySQL 8 sends it) and on a live CockroachDB server
   (`ColumnTypeMismatchError`: CockroachDB reports `numeric_precision` and the other precisions as INT8). Both

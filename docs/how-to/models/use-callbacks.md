@@ -89,6 +89,16 @@ To undo the write from an `after_create`, `after_update` or `after_save`, raise:
 These callbacks run before `COMMIT`, and a transaction of yours around the `save` can still roll back after them. Send mail, enqueue jobs and notify other processes once your outermost transaction has committed, not from an `after_*` callback.
 {% endhint %}
 
+## Callbacks in a Subclass
+
+A subclass of a model keeps its own callbacks. Saving it runs the parent's callbacks of each event first, then its own; saving the parent never runs a subclass's.
+
+```crystal
+class Admin < User
+  before_save :log_admin_change   # runs after User's before_save callbacks, for admins only
+end
+```
+
 ## Know What Skips Callbacks
 
 `save`, `save!` and the instance `delete!` (soft delete: `delete!`, `force_delete!`) run callbacks. `create!`, `update!`, `touch` and most class-level writes skip them; the [Callback Hooks Reference](../../reference/api/callback-hooks.md) lists every call.

@@ -211,7 +211,7 @@ module CQL
 
       macro use(*validators)
         {% for validator in validators %}
-        {% SCHEMA_VALIDATORS << validator %}
+        {% @type.constant(:SCHEMA_VALIDATORS) << validator %}
         {% end %}
       end
 
@@ -225,7 +225,7 @@ module CQL
         {% if options[:on] && !options[:on].is_a?(SymbolLiteral) %}
           {{ raise "CQL validation error in #{@type}: `on:` for `#{attribute}` must be a symbol such as :create or :update, got #{options[:on]}." }}
         {% end %}
-        {% SCHEMA_VALIDATIONS << {attribute, options} %}
+        {% @type.constant(:SCHEMA_VALIDATIONS) << {attribute, options} %}
       end
 
       # Whether a rule declared with `on: on` runs in *context*; a rule without `on:` runs in every context.
@@ -245,22 +245,38 @@ module CQL
         end
       end
 
+      # Builds the model's `Validator` from its own rules and its ancestors' (ancestors first), so a
+      # subclass checks the parent's rules and its own, and the parent never checks a subclass's.
       macro create_validator
         {% type_validator = @type %}
-        {% for validation in type_validator.constant(:SCHEMA_VALIDATIONS) %}
+        {% chain = ([type_validator] + type_validator.ancestors).select { |type| !type.module? && type.has_constant?(:SCHEMA_VALIDATIONS) } %}
+        {% all_validations = [] of Nil %}
+        {% all_validators = [] of Nil %}
+        {% for index in (1..chain.size) %}
+          {% all_validations = all_validations + chain[chain.size - index].constant(:SCHEMA_VALIDATIONS) %}
+          {% all_validators = all_validators + chain[chain.size - index].constant(:SCHEMA_VALIDATORS) %}
+        {% end %}
+        {% all_validators = all_validators.uniq %}
+        {% for validation in all_validations %}
           {% name = validation[0] %}
           {% options = validation[1] %}
-          {% unless type_validator.methods.any? { |method| method.name == name.id.stringify } %}
+          {% unless chain.any? { |type| type.methods.any? { |method| method.name == name.id.stringify } } %}
             {{ raise "CQL validation error in #{type_validator}: unknown attribute `#{name}`. Define a readable property or getter for `#{name}` before calling `validate :#{name}`." }}
           {% end %}
           {% for predicate, expected_value in options %}
             {% if predicate.stringify == "confirmation" %}
-              {% unless type_validator.methods.any? { |method| method.name == expected_value.id.stringify } %}
+              {% unless chain.any? { |type| type.methods.any? { |method| method.name == expected_value.id.stringify } } %}
                 {{ raise "CQL validation error in #{type_validator}: confirmation target `#{expected_value}` for `#{name}` does not exist. Define a readable property or getter for `#{expected_value}` before the validation." }}
               {% end %}
             {% end %}
           {% end %}
         {% end %}
+
+        # Runs this class's `Validator`; defined here so the name resolves in the class itself, not
+        # in the scope of the parent that defines `errors`.
+        private def cql_validation_errors(context : Symbol?)
+          Validator.validate(self, context)
+        end
 
         class Validator
           def self.validate(instance : {{type_validator}}, context : Symbol? = nil)
@@ -272,12 +288,12 @@ module CQL
           end
 
           private def self.validations(rules, instance, context : Symbol?)
-            {% for validtor in type_validator.constant(:SCHEMA_VALIDATORS) %}
-            rules << {{validtor}}.new(instance)
+            {% for validator in all_validators %}
+            rules << {{validator}}.new(instance)
             {% end %}
 
             rules << Constraint.new do |rule, errors|
-              {% for validation in type_validator.constant(:SCHEMA_VALIDATIONS) %}
+              {% for validation in all_validations %}
                 {% name = validation[0] %}
                 {% options = validation[1] %}
                 if ::CQL::ActiveRecord::Validations.applies?({{options[:on]}}, context)
@@ -331,6 +347,16 @@ module CQL
         SCHEMA_VALIDATORS  = [] of Nil
         SCHEMA_VALIDATIONS = [] of Nil
 
+        # A subclass declares its own rules and gets its own `Validator`, which also checks the parent's.
+        macro inherited
+          SCHEMA_VALIDATORS  = [] of Nil
+          SCHEMA_VALIDATIONS = [] of Nil
+
+          macro finished
+            create_validator
+          end
+        end
+
         # Check if the record is valid
         # @param context [Symbol?] Optional validation context
         # @return [Bool] True if valid, false otherwise
@@ -352,7 +378,7 @@ module CQL
         # @param context [Symbol?] Optional validation context
         # @return [Array(Error)] Array of validation errors
         def errors(context : Symbol? = nil)
-          Validator.validate(self, context || default_validation_context)
+          cql_validation_errors(context || default_validation_context)
         end
 
         macro finished

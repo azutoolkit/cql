@@ -109,6 +109,19 @@ class User
 end
 ```
 
+## Validate a Subclass
+
+A subclass of a model checks the parent's rules and validators, then its own. The parent never checks a subclass's rules.
+
+```crystal
+class Admin < User
+  validate :email, match: /@example\.com\z/, message: "admins use a company address"
+end
+
+Admin.new("Ada", "ada@gmail.com").valid?   # => false
+User.new("Ada", "ada@gmail.com").valid?    # => true
+```
+
 ## See Also
 
 - [Validation Options Reference](../../reference/api/validation-options.md)
