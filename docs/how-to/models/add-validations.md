@@ -47,6 +47,8 @@ user.valid?                   # => false
 user.errors.map(&.message)    # => ["name must be present", "email must match the pattern /@/",
                               #     "Age must be between 1 and 119"]
 user.errors.first.field       # => :name
+user.errors[:name]            # => ["name must be present"]
+user.errors.details[:name]    # => [{error: :presence}]
 
 begin
   user.validate!
@@ -55,7 +57,37 @@ rescue ex : CQL::ActiveRecord::Validations::ValidationError
 end
 ```
 
-`errors` runs the rules again on every call and returns an `Array(CQL::ActiveRecord::Validations::Error)`, each with a `field` (`Symbol`) and a `message`. There is no `errors.add`.
+`errors` returns a `CQL::Errors` holding what the last `valid?`, `validate!` or `save` found: each error has a
+`field` (`Symbol`), a `message` and, for a built-in predicate, its `type` (`:presence`, `:match`, ...). It is not
+recomputed when an attribute changes, so call `valid?` again after one; a record never validated is validated when
+`errors` is first read. It reads like an array (`each`, `map`, `first`, `size`, `empty?`) and adds `[](field)`,
+`add`, `added?`, `delete`, `details`, `to_h` and `to_json`.
+
+## Add an Error From a Callback
+
+```crystal
+class User
+  before_validation :check_domain
+
+  private def check_domain
+    errors.add(:email, "email domain is not allowed", :domain) if email.ends_with?("@example.test")
+  end
+end
+
+user = User.new("Ada", "ada@example.test")
+user.save                     # => false
+user.errors[:email]           # => ["email domain is not allowed"]
+```
+
+`save` starts with no errors before `before_validation`, so an error added there, in `after_validation` or by a
+validator stops the save as a failed rule does (`save!` raises `ValidationError` with it). An error added in
+`before_save` or later does not stop it: return `false` there instead. Do not call `valid?` from a validation callback:
+it starts new errors and drops the ones added before it.
+
+{% hint style="info" %}
+A struct model's copy (from a getter, `try`, or assignment) shares its errors object until one of them is validated
+again, and `==` between two struct records also compares their errors.
+{% endhint %}
 
 ## Save With Validation
 

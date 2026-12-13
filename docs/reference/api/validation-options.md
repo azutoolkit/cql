@@ -85,12 +85,28 @@ end
 
 | Method | Returns | Behavior |
 | :--- | :--- | :--- |
-| **`record.errors`** | `Array(CQL::ActiveRecord::Validations::Error)` | Runs every rule and custom validator; rebuilt on each call. Each `Error` has `field : Symbol` and `message : String`. |
-| **`record.valid?`** | `Bool` | `errors.empty?`. |
+| **`record.errors`** | `CQL::Errors` | What the last `valid?`, `validate!` or `save` found, with errors added by `errors.add`; not recomputed when an attribute changes. A record never validated is validated when it is read; `errors(context)` runs that context's rules now. Each `Error` has `field : Symbol`, `message : String` and `type : Symbol?` (the predicate's name). |
+| **`record.valid?`** | `Bool` | Runs every rule and custom validator into new errors; `true` when there are none. `invalid?` is its opposite. |
 | **`record.validate!`** | `Bool` | `true`, or raises `CQL::ActiveRecord::Validations::ValidationError`, whose `message` joins the error messages with `,`. |
 | `save` | | Returns `false` on an invalid record; `errors` lists what failed. |
 | `save!`, instance `create!`, `collection.create(**attrs)` | | Call `validate!`, so an invalid record raises `ValidationError` (a `CQL::RecordInvalid`). |
 | `Model.create!(**attrs)`, `update!`, `insert_all`, `upsert_all` | | Do not validate. |
+
+### `CQL::Errors`
+
+| Method | Returns | Behavior |
+| :--- | :--- | :--- |
+| `add(field, message, type = nil)` | `Error` | Adds an error; `type` is what `details` and `added?` report (`:invalid` when nil). |
+| `[](field)`, `messages_for(field)` | `Array(String)` | The field's messages. `[](index)` still returns the `Error` at that position. |
+| `include?(field)` | `Bool` | Whether the field has an error. |
+| `added?(field, type)`, `added?(field, message)` | `Bool` | Whether the field has an error of that type, or with that message. |
+| `delete(field)` | `Array(Error)` | Removes and returns the field's errors. |
+| `merge!(other)` | `self` | Adds another `CQL::Errors`' errors. |
+| `clear`, `size`, `empty?`, `each`, `map`, `first`, `to_a` | | As an `Array(Error)` would. |
+| `messages`, `full_messages` | `Array(String)` | Every message; CQL's messages name their field, so the two are equal. |
+| `attribute_names`, `group_by_attribute` | | The fields with errors; the errors by field. |
+| `details` | `Hash(Symbol, Array({error: Symbol}))` | Each field's error types. |
+| `to_h`, `to_json` | | Each field's messages: `{"email":["email must be present"]}`. |
 
 `errors`, `valid?` and `validate!` take an optional context. Without one, a model uses `:create` for a new record and `:update` for a saved one, the contexts `save` uses; a class that includes only `Validations` then runs only the rules without `on:`.
 

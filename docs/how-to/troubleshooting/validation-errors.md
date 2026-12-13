@@ -34,7 +34,7 @@ user.errors.each { |error| puts "#{error.field}: #{error.message}" }
 # age: age must be greater than 0
 ```
 
-`errors` returns `Array(CQL::ActiveRecord::Validations::Error)`, one per failing predicate; [Validation Options Reference](../../reference/api/validation-options.md) lists each predicate's default message and `message:`.
+`errors` returns a `CQL::Errors` with one error per failing predicate, as the last `valid?` or `save` found them (call `valid?` again after changing an attribute); [Validation Options Reference](../../reference/api/validation-options.md) lists each predicate's default message and `message:`.
 
 ## Handle a save that fails
 
@@ -82,7 +82,8 @@ A unique index raises these on save; every engine's error is a `CQL::RecordNotUn
 begin
   user.save!
 rescue ex : CQL::RecordNotUnique
-  render_errors [{field: :email, message: "email is already taken"}]
+  user.errors.add(:email, "email is already taken", :taken)
+  render_errors user.errors.to_h
 end
 ```
 

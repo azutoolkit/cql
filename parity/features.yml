@@ -3597,23 +3597,31 @@
   feature: Errors API (add, [], full_messages, where, of_type, include?, attribute_names, group_by_attribute, merge!, to_hash, to_json)
   status: partial
   evidence:
+  - spec/patterns/active_record/errors_spec.cr
   - spec/patterns/active_record/validations_spec.cr
-  - spec/patterns/active_record/persistence_spec.cr
   source:
+  - src/active_record/errors.cr
   - src/active_record/validations.cr
-  gap: errors is a freshly computed Array(Error) (field, message); no add, [], full_messages, where, of_type, merge!, to_hash.
+  gap: CQL::Errors has add, [], full_messages, include?, attribute_names, group_by_attribute, merge!, to_h, to_json; no where or of_type.
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.errors-details-ar8-structured-type-options-per-error
   area: Validations & callbacks
   feature: errors.details (AR8 structured type+options per error)
-  status: missing
-  gap: Error holds field and message only; no type/options details.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/errors_spec.cr
+  source:
+  - src/active_record/errors.cr
+  gap: "details gives each error's type ({error: :presence}); no per-error options (count, value)."
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.invalid-method
   area: Validations & callbacks
   feature: invalid? method
-  status: missing
-  gap: No invalid? (only valid?).
+  status: done
+  evidence:
+  - spec/patterns/active_record/errors_spec.cr
+  source:
+  - src/active_record/validations.cr
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.strict-option-on-validators-raises-instead-of-adding-to-erro
   area: Validations & callbacks
@@ -3770,8 +3778,12 @@
 - id: validations.errors-extras-delete-added-of-type-by-type-messages-for-full
   area: Validations & callbacks
   feature: Errors extras (delete, added?, of_type by type, messages_for, full_message, import/copy!, objects, uniq!, count by attribute)
-  status: missing
-  gap: errors is a plain Array(Error); none of delete/added?/messages_for/full_message/import.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/errors_spec.cr
+  source:
+  - src/active_record/errors.cr
+  gap: delete, added?, messages_for and full_messages exist; no of_type, full_message(attr, msg), import/copy!, objects, uniq!.
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.activemodel-error-object-api-attribute-type-options-raw-type
   area: Validations & callbacks

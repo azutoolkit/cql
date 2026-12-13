@@ -145,6 +145,7 @@ Within one event, callbacks run in declaration order. In a model subclass the pa
 | Callback returns | Effect |
 | :--- | :--- |
 | `false` from a `before_*` or `after_validation` | `save` returns `false` and `save!` raises `CQL::RecordNotSaved`; `delete!` returns `false`. Nothing is added to `errors`. |
+| `errors.add` in `before_validation` or `after_validation` | `save` returns `false` and `save!` raises `CQL::RecordInvalid`, as a failed rule does. In `before_save` and later it does not stop the save. |
 | `false` from an `after_*` | The remaining callbacks of that event are skipped; the next event still runs (`after_save` follows a halted `after_create`). The database change stays. |
 | anything else, including `nil` | The chain continues. Return `true` explicitly so a trailing `false` cannot halt by accident. |
 

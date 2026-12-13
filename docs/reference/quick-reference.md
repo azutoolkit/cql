@@ -161,7 +161,7 @@ grace.save                        # => true; validates, runs callbacks, sets id 
 grace.name = "Grace H."
 grace.save!                       # raises CQL::RecordInvalid if invalid, RecordNotSaved if a callback halts
 grace.valid?                      # => true
-grace.errors                      # => [] of CQL::ActiveRecord::Validations::Error
+grace.errors.empty?               # => true
 
 User.find(ada.id!)                # => User?
 User.find!(ada.id!)               # raises DB::NoResultsError when missing

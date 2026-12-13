@@ -201,17 +201,21 @@ module CQL
         # user.save || puts(user.errors.map(&.message).join(", "))
         # ```
         def save : Bool
-          save_record { valid? }
+          save_record(strict: false)
         end
 
-        # Shared body of `save` and `save!`; the block validates the record (`valid?` or `validate!`).
-        private def save_record(& : -> Bool) : Bool
+        # Shared body of `save` and `save!` (*strict*: raise `ValidationError` instead of answering false). The
+        # errors start empty before `before_validation`, so an `errors.add` in either validation callback or in a
+        # validator stops the save as a failed rule does.
+        private def save_record(strict : Bool) : Bool
           # Set timestamps before running callbacks
           set_timestamps!
 
+          reset_errors
           return false unless run_callbacks(:before_validation)
-          return false unless yield
+          return false unless validation_passed?(run_validations(nil, fresh: false), strict)
           return false unless run_callbacks(:after_validation)
+          return false unless validation_passed?(errors, strict)
 
           # Run before save callbacks
           return false unless run_callbacks(:before_save)
@@ -232,6 +236,12 @@ module CQL
             clear_id! if creating && !saved
           end
           saved
+        end
+
+        private def validation_passed?(errors : CQL::Errors, strict : Bool) : Bool
+          return true if errors.empty?
+          raise CQL::ActiveRecord::Validations::ValidationError.new(errors) if strict
+          false
         end
 
         # The write and the callbacks after it, which `save_record` runs in one transaction (a savepoint
@@ -279,7 +289,7 @@ module CQL
         # end
         # ```
         def save!
-          save_record { validate! } || raise CQL::RecordNotSaved.new("Failed to save the record")
+          save_record(strict: true) || raise CQL::RecordNotSaved.new("Failed to save the record")
         end
       end
     end

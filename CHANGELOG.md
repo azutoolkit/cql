@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `record.errors` is a `CQL::Errors` kept on the record: `add(field, message, type = nil)`, `[](field)`,
+  `include?`, `added?`, `delete`, `merge!`, `details` (`{:email => [{error: :presence}]}`), `to_h`, `to_json`,
+  `messages`, `full_messages`, `attribute_names`, `group_by_attribute`, and the commonly used array methods (`each`,
+  `map` and the other `Enumerable` methods, `first`, `last`, `size`, `empty?`, `[0]`, `+`). An error added in `before_validation`, `after_validation` or a validator stops
+  `save` (and makes `save!` raise `ValidationError`). `Validations::Error` gains `type` (the predicate's name), and
+  models gain `invalid?`.
 - Constraint violations raise the same names on every database and driver: `CQL::RecordNotUnique`,
   `CQL::InvalidForeignKey`, `CQL::NotNullViolation` and `CQL::CheckViolation`, modules that include
   `CQL::StatementInvalid` (`message`, `constraint`, `table`), so `rescue ex : CQL::RecordNotUnique` works on SQLite,
@@ -64,6 +70,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `record.errors` no longer runs the rules on every call: it holds what the last `valid?`, `validate!` or `save`
+  found (a record never validated is validated when it is first read), so call `valid?` again after changing an
+  attribute. It returns `CQL::Errors` instead of `Array(Validations::Error)`; code that types it as an array uses
+  `.to_a` (also for `Array` methods it lacks: ranges in `[]`, `sort!`, `index`). `Validations::Errors`, a class that
+  forwarded to an array, is now an alias of `CQL::Errors`. Two `Validations::Error`s are equal when their field and
+  message are. A struct model's `==` and `hash` now also compare the record's errors.
 - A constraint violation from the `sqlite3`, `mysql` or `pg` shard is raised as a `CQL::ConstraintError` (see Added)
   instead of the driver's `SQLite3::Exception`, bare `Exception` or `PQ::PQError`, which is now its `cause`. Rescue
   `CQL::RecordNotUnique` and the other new names, or `CQL::Error`.

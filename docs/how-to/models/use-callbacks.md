@@ -77,7 +77,7 @@ user.status = "banned"
 
 user.save         # => false: reject_banned returned false, nothing is written
 user.persisted?   # => false
-user.errors       # => [] (a halt adds no error)
+user.errors.empty? # => true (a halt adds no error)
 user.save!        # raises CQL::RecordNotSaved: Failed to save the record
 ```
 
