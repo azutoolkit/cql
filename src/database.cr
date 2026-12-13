@@ -128,6 +128,26 @@ module CQL
       enums.any? { |type| type.name == name.to_s }
     end
 
+    # The names of the enabled extensions, sorted; empty where the database has none (every one but
+    # PostgreSQL).
+    def extensions : Array(String)
+      inspector.extensions.sort!
+    end
+
+    def extension?(name : String | Symbol) : Bool
+      extensions.includes?(name.to_s)
+    end
+
+    # The names of the database's namespaces (`create_schema`), sorted, the system's own left out; empty on
+    # MySQL, where a schema is a database, and on SQLite.
+    def schemas : Array(String)
+      inspector.namespaces.sort!
+    end
+
+    def schema?(name : String | Symbol) : Bool
+      schemas.includes?(name.to_s)
+    end
+
     def columns(table : String | Symbol) : Array(Column)
       self.table(table).columns
     end

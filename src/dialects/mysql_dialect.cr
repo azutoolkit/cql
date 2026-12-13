@@ -400,6 +400,14 @@ module Expression
       CQL::MySqlUnsupportedFeatureError.new("enum types", ENUM_TYPE_WORKAROUND)
     end
 
+    protected def extensions_unsupported : CQL::DialectError
+      CQL::MySqlUnsupportedFeatureError.new("extensions", EXTENSION_WORKAROUND)
+    end
+
+    protected def namespaces_unsupported : CQL::DialectError
+      CQL::MySqlUnsupportedFeatureError.new("schemas (namespaces)", NAMESPACE_WORKAROUND)
+    end
+
     protected def materialized_views_unsupported : CQL::DialectError
       CQL::MySqlUnsupportedFeatureError.new("materialized views", MATERIALIZED_VIEW_WORKAROUND)
     end

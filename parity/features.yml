@@ -2244,11 +2244,12 @@
   - spec/core/table_spec.cr
   - spec/core/native_sql_types_spec.cr
   - spec/core/enum_types_spec.cr
+  - spec/core/extensions_and_schemas_spec.cr
   source:
   - src/table.cr
   - src/cql.cr
   - src/database_objects.cr
-  gap: jsonb/interval/uuid/time/timestamptz columns, enum_column, and enum types (create_enum, drop_enum, add_enum_value, rename_enum_value, enum_column type:); no enable_extension, citext/hstore/inet/ltree/money
+  gap: jsonb/interval/uuid/time/timestamptz columns, enum_column, enum types (create_enum and its verbs, enum_column type:) and enable_extension / disable_extension; no citext/hstore/inet/ltree/money column helpers (the sql_type option names them)
   phase: Schema S1-S13
 - id: migrations.generated-virtual-stored-columns
   area: Migrations & schema

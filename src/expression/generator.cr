@@ -910,6 +910,23 @@ module Expression
       @query = @dialect.rename_enum_value(qualified_ident(node.name, "enum type name"), node.from, node.to)
     end
 
+    # The dialect quotes an extension's name itself: `uuid-ossp` is not a plain identifier.
+    def visit(node : EnableExtension) : String
+      @query = @dialect.enable_extension(node.name)
+    end
+
+    def visit(node : DisableExtension) : String
+      @query = @dialect.disable_extension(node.name)
+    end
+
+    def visit(node : CreateNamespace) : String
+      @query = @dialect.create_namespace(ident(CQL::Identifier.validate!(node.name, "schema name")))
+    end
+
+    def visit(node : DropNamespace) : String
+      @query = @dialect.drop_namespace(ident(CQL::Identifier.validate!(node.name, "schema name")))
+    end
+
     def visit(node : RenameIndex) : String
       @query = @dialect.rename_index(
         ident(node.table),

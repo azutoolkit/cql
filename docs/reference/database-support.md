@@ -119,6 +119,8 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | `create_view ..., or_replace: true` | raises `SQLiteUnsupportedFeatureError` | `CREATE OR REPLACE VIEW` | same | same |
 | `create_materialized_view`, `refresh_materialized_view`, `drop_materialized_view` | raise `SQLiteUnsupportedFeatureError` | `CREATE` / `REFRESH [CONCURRENTLY]` / `DROP MATERIALIZED VIEW` | raise `MySqlUnsupportedFeatureError` | same as PostgreSQL |
 | `create_enum`, `drop_enum`, `add_enum_value`, `rename_enum_value` | raise `SQLiteUnsupportedFeatureError` | `CREATE TYPE ... AS ENUM` / `DROP TYPE` / `ALTER TYPE ... ADD VALUE` / `RENAME VALUE` | raise `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| `enable_extension`, `disable_extension` | raise `SQLiteUnsupportedFeatureError` | `CREATE EXTENSION IF NOT EXISTS` / `DROP EXTENSION IF EXISTS` | raise `MySqlUnsupportedFeatureError` | raise `CQL::DialectError` |
+| `create_schema`, `drop_schema` | raise `SQLiteUnsupportedFeatureError` | `CREATE SCHEMA` / `DROP SCHEMA` | raise `MySqlUnsupportedFeatureError` | same as PostgreSQL |
 | `add_column` | `ADD COLUMN`, with `DEFAULT`; `index: true` adds `CREATE INDEX` | same | same | same |
 | `remove_column` | `DROP COLUMN` (3.35+) | yes | yes | yes |
 | `rename_column` | `RENAME COLUMN` | `RENAME COLUMN` | `CHANGE old new <type> [DEFAULT ...] [NOT NULL] [AUTO_INCREMENT]` | `RENAME COLUMN` |

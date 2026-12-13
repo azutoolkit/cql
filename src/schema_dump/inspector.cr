@@ -57,6 +57,17 @@ module CQL
         [] of EnumInfo
       end
 
+      # The names of the enabled extensions; none where the database has no extensions.
+      def extensions : Array(String)
+        [] of String
+      end
+
+      # The names of the database's namespaces (`CREATE SCHEMA`), the system's own left out; none where a
+      # database has no namespaces.
+      def namespaces : Array(String)
+        [] of String
+      end
+
       # The name of the Crystal type a column of *sql_type* is read as; `String` for a type it does not know.
       abstract def crystal_type(sql_type : String) : String
 

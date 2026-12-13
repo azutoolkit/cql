@@ -754,6 +754,35 @@ module Expression
       CQL::DialectError.new(display_name, "enum types", ENUM_TYPE_WORKAROUND)
     end
 
+    EXTENSION_WORKAROUND = "Extensions are PostgreSQL's: leave the call out for this database."
+    NAMESPACE_WORKAROUND = "CREATE SCHEMA is PostgreSQL's and CockroachDB's: here, use another database."
+
+    # Enables the extension *name* (not quoted yet); enabling one that is enabled changes nothing.
+    def enable_extension(name : String) : String
+      raise extensions_unsupported
+    end
+
+    def disable_extension(name : String) : String
+      raise extensions_unsupported
+    end
+
+    protected def extensions_unsupported : CQL::DialectError
+      CQL::DialectError.new(display_name, "extensions", EXTENSION_WORKAROUND)
+    end
+
+    # Creates a namespace (`CREATE SCHEMA`) for tables, types and views; *name* is already quoted.
+    def create_namespace(name : String) : String
+      raise namespaces_unsupported
+    end
+
+    def drop_namespace(name : String) : String
+      raise namespaces_unsupported
+    end
+
+    protected def namespaces_unsupported : CQL::DialectError
+      CQL::DialectError.new(display_name, "schemas (namespaces)", NAMESPACE_WORKAROUND)
+    end
+
     # The type of an exact decimal column: `NUMERIC`, `NUMERIC(precision)` or `NUMERIC(precision, scale)`.
     def decimal_type(precision : Int32?, scale : Int32?) : String
       "NUMERIC#{decimal_size(precision, scale)}"

@@ -131,6 +131,7 @@ module CQL
       tables.each { |table| check_names(table) }
       views = noted(inspector, "views", &.views)
       enums = noted(inspector, "enum types", &.enums)
+      extensions = noted(inspector, "extensions", &.extensions)
 
       String.build do |str|
         str << "#{schema_name} = CQL::Schema.define(\n"
@@ -141,6 +142,7 @@ module CQL
         tables.each do |table|
           str << generate_table_definition(table)
         end
+        extensions.each { |name| str << extension_note(name) }
         enums.each { |enum_type| str << enum_note(enum_type) }
         views.each { |view| str << view_note(view) }
 
@@ -155,6 +157,13 @@ module CQL
     rescue error
       Log.warn { "Schema dump: the #{what} could not be read, so the file does not name them (#{error.message})" }
       [] of T
+    end
+
+    # `plpgsql` comes with every PostgreSQL database.
+    private def extension_note(name : String) : String
+      return "" if name == "plpgsql"
+      "  # The extension #{name.dump} is not enabled here: a schema file declares tables. " \
+      "A migration enables it (enable_extension).\n"
     end
 
     private def enum_note(enum_type : EnumInfo) : String

@@ -83,5 +83,9 @@ module Expression
     abstract def visit(node : DropEnum) : String
     abstract def visit(node : AddEnumValue) : String
     abstract def visit(node : RenameEnumValue) : String
+    abstract def visit(node : EnableExtension) : String
+    abstract def visit(node : DisableExtension) : String
+    abstract def visit(node : CreateNamespace) : String
+    abstract def visit(node : DropNamespace) : String
   end
 end

@@ -28,6 +28,15 @@ module Expression
       raise CQL::DialectError.new(display_name, "exclusion constraints")
     end
 
+    # CockroachDB builds in what it has of PostgreSQL's extensions; there is none to enable.
+    def enable_extension(name : String) : String
+      raise extensions_unsupported
+    end
+
+    def disable_extension(name : String) : String
+      raise extensions_unsupported
+    end
+
     # There is no exclusion constraint to drop.
     def drop_constraint(name : String, kind : CQL::ConstraintKind) : String
       raise CQL::DialectError.new(display_name, "exclusion constraints") if kind.exclusion?

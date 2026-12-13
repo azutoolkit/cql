@@ -110,6 +110,10 @@ Verbs for what is not a table. They are methods of the migration and, with the s
 | **`drop_enum(name, values = nil)`** | `DROP TYPE <name>` | Creates the type from *values*; raises `CQL::IrreversibleMigration` without them |
 | **`add_enum_value(name, value, before: nil, after: nil)`** | `ALTER TYPE <name> ADD VALUE '<value>' [BEFORE \| AFTER '<other>']`; both `before:` and `after:` raises `ArgumentError` | Raises `CQL::IrreversibleMigration`: PostgreSQL cannot remove a value from an enum type |
 | **`rename_enum_value(name, from:, to:)`** | `ALTER TYPE <name> RENAME VALUE '<from>' TO '<to>'` | Renames it back |
+| **`enable_extension(name)`** | `CREATE EXTENSION IF NOT EXISTS "<name>"`: enabling one that is enabled changes nothing | `DROP EXTENSION IF EXISTS`, also when the extension was enabled before the migration |
+| **`disable_extension(name)`** | `DROP EXTENSION IF EXISTS "<name>"`, without `CASCADE`: the database refuses while something uses it | Enables it |
+| **`create_schema(name)`** | `CREATE SCHEMA <name>`, a namespace | `DROP SCHEMA` |
+| **`drop_schema(name)`** | `DROP SCHEMA <name>`, without `CASCADE`: the database refuses one that holds something | Creates it, empty |
 
 - *name* is a `Symbol` or `String`, validated as an identifier; `"reports.totals"` names a view in another
   database (MySQL) or namespace (PostgreSQL).
@@ -122,6 +126,12 @@ Verbs for what is not a table. They are methods of the migration and, with the s
   [Column types](#column-types).
 - PostgreSQL does not let a value added by `add_enum_value` be used before the transaction that added it
   commits, and a migration runs in one: use the value in a later migration, or call `disable_ddl_transaction!`.
+- Extensions are PostgreSQL's: CockroachDB, MySQL and SQLite raise. An extension's name holds letters, digits,
+  underscores and hyphens (`"uuid-ossp"`) and is always written quoted.
+- Namespaces exist on PostgreSQL and CockroachDB; MySQL (where a schema is a database) and SQLite raise. A
+  view or an enum type goes into one by its qualified name (`create_enum "audit.mood", ...`). A table does
+  not: `table :"audit.events"` is not supported, and a table of another namespace is reached by setting the
+  connection's `search_path`.
 - A rollback writes every inverse before it runs the first, so a verb that has none, or that the database
   cannot do, raises with nothing changed.
 

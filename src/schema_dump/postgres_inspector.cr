@@ -39,6 +39,18 @@ module CQL
         rows.group_by(&.first).map { |name, labels| EnumInfo.new(name, labels.compact_map(&.last)) }
       end
 
+      def extensions : Array(String)
+        @db.query_all("SELECT extname::text FROM pg_extension ORDER BY extname", as: String)
+      end
+
+      def namespaces : Array(String)
+        @db.query_all(<<-SQL, as: String)
+          SELECT nspname::text FROM pg_namespace
+          WHERE nspname NOT LIKE 'pg\\_%' AND nspname NOT IN ('information_schema', 'crdb_internal')
+          ORDER BY nspname
+          SQL
+      end
+
       def read_table(table_name : String) : TableInfo
         table_info = TableInfo.new(table_name)
         primary_keys = @db.query_all(<<-SQL, table_name, as: String)

@@ -65,6 +65,31 @@ module CQL
       database_change(Expression::RenameEnumValue.new(name.to_s, from, to))
     end
 
+    # Enables a PostgreSQL extension; one that is enabled already stays as it is.
+    #
+    # ```
+    # enable_extension "pgcrypto"
+    # ```
+    def enable_extension(name : Symbol | String) : Nil
+      database_change(Expression::EnableExtension.new(name.to_s))
+    end
+
+    # Disables an extension; the database refuses while a column, index or function still uses it.
+    def disable_extension(name : Symbol | String) : Nil
+      database_change(Expression::DisableExtension.new(name.to_s))
+    end
+
+    # Creates a namespace, `CREATE SCHEMA` (PostgreSQL, CockroachDB): a view or an enum type is put in it
+    # by its qualified name, `"audit.mood"`.
+    def create_schema(name : Symbol | String) : Nil
+      database_change(Expression::CreateNamespace.new(name.to_s))
+    end
+
+    # Drops a namespace that holds nothing; the database refuses one that does.
+    def drop_schema(name : Symbol | String) : Nil
+      database_change(Expression::DropNamespace.new(name.to_s))
+    end
+
     # :nodoc:
     def self.view_query(name : Symbol | String, query : String?) : String?
       query

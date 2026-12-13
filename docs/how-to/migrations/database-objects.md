@@ -103,6 +103,25 @@ MySQL and SQLite have no enum types and raise. There, and wherever one schema fi
 use `enum_column :mood, values: %w[sad ok happy]`: `ENUM(...)` on MySQL, a check constraint elsewhere.
 {% endhint %}
 
+## Enable an Extension, Create a Schema
+
+```crystal
+class PrepareDatabase < CQL::Migration(20260104)
+  def change
+    enable_extension "pgcrypto"
+    create_schema :audit
+    create_enum "audit.level", %w[low high]
+  end
+end
+```
+
+`enable_extension` leaves an extension that is already enabled alone. Rolling back disables it, also when it
+was enabled before the migration ran. PostgreSQL asks for a superuser, or an extension it marks as trusted. Extensions
+are PostgreSQL's; CockroachDB, MySQL and SQLite raise. `create_schema` makes a namespace on PostgreSQL and
+CockroachDB. Views and enum types go into it by their qualified name; tables do not yet, so reach a table of
+another namespace by setting the connection's `search_path`. `disable_extension` and `drop_schema` write no
+`CASCADE`: the database refuses while something still uses the extension or lives in the namespace.
+
 ## Check What the Database Has
 
 ```crystal
@@ -110,9 +129,11 @@ AppDB.database.view?(:active_users)              # => true
 AppDB.database.views.map(&.name)                 # => ["active_users", "order_totals"]
 AppDB.database.view(:order_totals).materialized? # => true
 AppDB.database.enums.map { |type| {type.name, type.values} } # => [{"mood", ["sad", "fine", "happy"]}]
+AppDB.database.extension?("pgcrypto")            # => true
+AppDB.database.schemas                           # => ["audit", "public"]
 ```
 
-The schema file declares tables only: the dump names each view and each enum type in a comment, and
+The schema file declares tables only: the dump names each view, enum type and extension in a comment, and
 [`structure_dump`](database-tasks.md) carries their definitions (CockroachDB has no structure dump).
 
 ## See Also

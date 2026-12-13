@@ -48,6 +48,10 @@ db.columns(:posts).map(&.name)    # => ["id", "user_id", "title"]
 | **`view?(name)`** | `Bool` | |
 | **`view(name)`** | `View`; raises `CQL::Database::ViewNotFound` for a missing one | |
 | **`enums`** | `Array(EnumType)`: the enum types of the current namespace, by name. Empty on SQLite and MySQL, which have none | |
+| **`extensions`** | `Array(String)`: the names of the enabled extensions, sorted (PostgreSQL lists `plpgsql` too). Empty on MySQL and SQLite; CockroachDB is asked the same catalog query, which has not been run against a server | |
+| **`extension?(name)`** | `Bool` | |
+| **`schemas`** | `Array(String)`: the namespaces of the database, sorted, `pg_*`, `information_schema` and CockroachDB's `crdb_internal` left out. Empty on MySQL and SQLite | |
+| **`schema?(name)`** | `Bool` | |
 | **`enum?(name)`** | `Bool`, for a type of the current namespace: a qualified name (`"audit.mood"`) is never found | |
 
 "Raises" is `CQL::Database::TableNotFound` (a `CQL::Error`); its message names the table and lists the ones the
@@ -179,7 +183,8 @@ lines go to `STDOUT`, whatever `io` is. `structure:dump` replaces the file at it
   declares tables and names each view in a comment. `views` runs in the specs on SQLite and PostgreSQL; its MySQL
   (`INFORMATION_SCHEMA.VIEWS`, where a definition the account may not see reads as empty) and CockroachDB
   (`pg_views`, `pg_matviews`) queries have not been run against a server.
-- Sequences and extensions are not read. Enum types are read on PostgreSQL; the CockroachDB query (`pg_type`,
+- Sequences are not read. The schema dump names each enabled extension but `plpgsql` in a comment, and does
+  not name the namespaces. Enum types are read on PostgreSQL; the CockroachDB query (`pg_type`,
   `pg_enum`) is the same one and has not been run against a server.
 - The schema dump writes a column of an enum type as `enum_column :mood, type: :mood` and names each type and
   its values in a comment: the type is created by a migration (`create_enum`), not by the schema file.

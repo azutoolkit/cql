@@ -661,4 +661,78 @@ module Expression
       RenameEnumValue.new(@name, @to, @from)
     end
   end
+
+  # `CREATE EXTENSION IF NOT EXISTS`: enabling an extension that is enabled changes nothing.
+  class EnableExtension < DatabaseAction
+    # An extension's name may hold a hyphen (`uuid-ossp`), so it is always written quoted.
+    NAME = /\A[A-Za-z_][A-Za-z0-9_-]{0,62}\z/
+
+    getter name : String
+
+    def initialize(@name : String)
+      EnableExtension.validate!(@name)
+    end
+
+    def self.validate!(name : String) : String
+      return name if name.matches?(NAME)
+      raise ArgumentError.new("Invalid extension name: #{name.inspect}. It holds letters, digits, underscores and hyphens, and starts with a letter or an underscore.")
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      DisableExtension.new(@name)
+    end
+  end
+
+  # `DROP EXTENSION IF EXISTS`, without `CASCADE`: the database refuses while something uses the extension.
+  class DisableExtension < DatabaseAction
+    getter name : String
+
+    def initialize(@name : String)
+      EnableExtension.validate!(@name)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      EnableExtension.new(@name)
+    end
+  end
+
+  # `CREATE SCHEMA`: a namespace for tables, types and views.
+  class CreateNamespace < DatabaseAction
+    getter name : String
+
+    def initialize(@name : String)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      DropNamespace.new(@name)
+    end
+  end
+
+  # `DROP SCHEMA`, without `CASCADE`: the database refuses a namespace that still holds something.
+  class DropNamespace < DatabaseAction
+    getter name : String
+
+    def initialize(@name : String)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      CreateNamespace.new(@name)
+    end
+  end
 end

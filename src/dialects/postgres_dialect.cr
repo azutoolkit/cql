@@ -364,6 +364,22 @@ module Expression
       name
     end
 
+    def enable_extension(name : String) : String
+      "CREATE EXTENSION IF NOT EXISTS #{quote_identifier(name)}"
+    end
+
+    def disable_extension(name : String) : String
+      "DROP EXTENSION IF EXISTS #{quote_identifier(name)}"
+    end
+
+    def create_namespace(name : String) : String
+      "CREATE SCHEMA #{name}"
+    end
+
+    def drop_namespace(name : String) : String
+      "DROP SCHEMA #{name}"
+    end
+
     # The clause starts a line of its own: a query may end in a `--` comment.
     def create_materialized_view(name : String, query : String, with_data : Bool = true) : String
       "CREATE MATERIALIZED VIEW #{name} AS #{query}#{"\nWITH NO DATA" unless with_data}"
