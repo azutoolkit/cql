@@ -4,6 +4,8 @@ module CQL
   abstract class BaseMigration
     # Set while `change` is recorded to be rolled back; nil while changes run as they are written.
     @reversal : Reversal? = nil
+    # Set inside `suppress_messages`.
+    @quiet : Bool = false
 
     # Applies the migration. Without an `up` of its own, a migration runs `change`.
     def up
@@ -198,7 +200,7 @@ module CQL
       reversal = @reversal
       # While the migration is recorded for a rollback the block is a step of it: it runs as written
       # when its turn comes, and recording is over by then.
-      return reversal.step(&block) if reversal
+      return defer(reversal, &block) if reversal
       undo_recorded { block.call }
     end
 
@@ -210,15 +212,93 @@ module CQL
     # ```
     def revert(migration : BaseMigration.class) : Nil
       reversal = @reversal
-      return reversal.step { migration.new(schema).up } if reversal
-      migration.new(schema).down
+      return defer(reversal) { nested(migration).up } if reversal
+      nested(migration).down
+    end
+
+    # *migration* built to say what it says where this one does, or nothing inside `suppress_messages`.
+    private def nested(migration : BaseMigration.class) : BaseMigration
+      instance = migration.new(schema)
+      instance.output = output
+      instance.verbose = verbose? && !@quiet
+      instance
+    end
+
+    # Queues the block as a step of the rollback being recorded. It runs later, as silent as the code
+    # around it is now.
+    private def defer(reversal : Reversal, &block : ->) : Nil
+      quiet = @quiet
+      reversal.step { with_quiet(quiet) { block.call } }
+    end
+
+    private def with_quiet(quiet : Bool, &)
+      previous = @quiet
+      @quiet = quiet
+      begin
+        yield
+      ensure
+        @quiet = previous
+      end
+    end
+
+    # Writes `-- message` to the migrator's output (`   -> message` for a *subitem*). While the migration is
+    # rolled back through `change`, the line is written when the changes around it are undone.
+    #
+    # ```
+    # say "backfilling slugs"
+    # ```
+    def say(message : String, subitem : Bool = false) : Nil
+      write_line("#{subitem ? "   ->" : "--"} #{message}")
+    end
+
+    # Writes a heading for the migration: `== CreatePosts: message ====...`, 75 characters wide.
+    def announce(message : String) : Nil
+      heading = "== #{self.class.name}: #{message} "
+      write_line(heading.ljust(75, '='))
+    end
+
+    private def write_line(line : String) : Nil
+      return if @quiet || !verbose?
+      reversal = @reversal
+      return reversal.step { output.puts(line) } if reversal
+      output.puts(line)
+    end
+
+    # Says *message*, runs the block, then says how long it took, and how many rows when the block returns
+    # an integer. Returns what the block returns.
+    #
+    # The block runs at once, also while a `change` is recorded for a rollback: only the migration verbs in
+    # it are recorded. Put a statement of your own in `up`, or in a `dir.up` block:
+    #
+    # ```
+    # reversible do |dir|
+    #   dir.up { say_with_time("backfilling slugs") { schema.exec("UPDATE posts SET slug = lower(title)").rows_affected } }
+    # end
+    # ```
+    def say_with_time(message : String, & : -> T) : T forall T
+      say(message)
+      started = Time.instant
+      result = yield
+      elapsed = Time.instant - started
+      # Timing means nothing while the changes are only recorded for a rollback
+      unless @reversal
+        say("%.4fs" % elapsed.total_seconds, subitem: true)
+        say("#{result} rows", subitem: true) if result.is_a?(Int)
+      end
+      result
+    end
+
+    # Runs the block with `say`, `announce` and `say_with_time` silent, also for what the block queues for
+    # a rollback and for a migration it reverts.
+    def suppress_messages(&)
+      with_quiet(true) { yield }
     end
 
     # :nodoc:
     def run_direction(forward : Proc(Nil)?, backward : Proc(Nil)?) : Nil
       reversal = @reversal
       return forward.try(&.call) unless reversal
-      backward.try { |block| reversal.step(&block) }
+      backward.try { |block| defer(reversal, &block) }
     end
 
     # Records the changes of the block, then undoes them last first. Nothing runs unless every change

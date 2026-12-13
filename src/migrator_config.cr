@@ -17,6 +17,11 @@ module CQL
     # The environment variable the schema file's `uri:` line reads.
     property schema_url_env : String
 
+    # Where the migrator prints its tables and a migration's `say` lines.
+    property output : IO
+    # Whether a migration's `say` and `say_with_time` lines are written. The migrator's tables are not affected.
+    property? verbose : Bool = true
+
     property migration_namespace : String?
 
     def namespace_prefix : String?
@@ -41,6 +46,8 @@ module CQL
       @schema_url_env : String = "DATABASE_URL",
       @migration_namespace : String? = nil,
       @session_lock : Bool = true,
+      @output : IO = STDOUT,
+      @verbose : Bool = true,
     )
     end
   end

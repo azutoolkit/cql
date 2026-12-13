@@ -72,6 +72,10 @@ Methods of the migration itself, for `change` (they also work in `up` and `down`
 | **`reversible { \|dir\| dir.up { ... }; dir.down { ... } }`** | Runs the `dir.up` block | Runs the `dir.down` block, in the place the `reversible` has among the other changes |
 | **`revert { ... }`** | Undoes the changes of the block, last first, as a rollback of them would; raises `CQL::IrreversibleMigration` before anything of the block runs when one has no inverse | Runs the block as written, in the place the `revert` has among the other changes. The block is recorded like a rollback: its tables must be declared in the schema, and a concurrent index change in it needs `disable_ddl_transaction!` on this migration (refused before anything runs otherwise) |
 | **`revert(MigrationClass)`** | Undoes that migration: its `down`, or its `change` undone (`CQL::IrreversibleMigration` for one with only `up`) | Applies that migration again (its `up`). Both run inside this migration's transaction, whatever `disable_ddl_transaction!` the other class has; a hand-written `down` is run as it is, with no check beforehand |
+| **`say(message, subitem = false)`** | Writes `-- message` (`   -> message` for a subitem) to the migrator's output | Writes it when the changes around it are undone |
+| **`announce(message)`** | Writes a heading, `== ClassName: message ===...` (75 characters wide) | The same, at its place |
+| **`say_with_time(message) { ... }`** | Says the message, runs the block, says the seconds it took and, when the block returns an integer, `n rows`. Returns the block's value | Says the message at its place and records the verbs of the block; no time is said. The block itself runs while `change` is recorded, so a statement of your own in it belongs in a `dir.up` block |
+| **`suppress_messages { ... }`** | Runs the block with `say`, `announce` and `say_with_time` silent, a migration it reverts included | The same, also for a `dir.down` or `revert` block inside it, which runs later |
 | **`execute(sql)`** | `schema.exec(sql)` | Raises `CQL::IrreversibleMigration` outside a `dir.up` / `dir.down` block |
 
 ```crystal
@@ -629,7 +633,7 @@ migrator.up_to(20250125001401_i64)  # apply the pending ones up to and including
 | `applied_migrations` | `Array(CQL::MigrationRecord)` (`id`, `name`, `version`). |
 | `last` | The newest applied migration class, or `nil`. |
 | `status` | `Array(CQL::Migrator::Status)`, oldest first: one row per loaded migration (`applied?` or `pending?`) and one per ledger row whose class is not loaded (`missing?`, named as the ledger recorded it). A row has `version`, `name` and `state`; the ledger does not record when a migration ran. One read of the ledger. With a `namespace_prefix`, only that namespace's classes and rows are listed. Raises `CQL::Migrator::Error` when two loaded migrations share a version, like `pending_migrations`. |
-| `print_status(io = STDOUT)` | Prints `status` as a table: ✔ applied, ⏱ pending, ? missing. Prints nothing when there are no rows. |
+| `print_status(io = config.output)` | Prints `status` as a table: ✔ applied, ⏱ pending, ? missing. Prints nothing when there are no rows. |
 | `print_applied_migrations`, `print_pending_migrations`, `print_rolled_back_migrations(list)` | Print a status table. |
 | `update_schema_file` | Dumps the database to `schema_file_path`; `CQL::Migrator::Error` on failure. |
 | `verify_schema_consistency` | `Bool`: the dump equals the file. `false` when the file is missing or the dump fails. |
@@ -647,6 +651,8 @@ migrator.up_to(20250125001401_i64)  # apply the pending ones up to and including
 | `auto_sync?` | `Bool` | `true`: rewrite the schema file after `up` / `down` |
 | `lock_timeout` | `Time::Span?` | `60.seconds`: how long `Migrator.new` and a run wait for another migrator's migration lock before raising `CQL::Migrator::Error`. PostgreSQL: replaces the server's `lock_timeout` for that wait only, and under 1 ms counts as 1 ms; `nil` leaves the wait to the server's `lock_timeout`. MySQL (`GET_LOCK`): whole seconds, rounded up, at least 1; `nil` waits up to a year. `CQL.configure` does not set it |
 | `session_lock` | `Bool` | `true`: on MySQL, migrators take turns through `GET_LOCK`; `false` runs them unlocked (a pool of one connection, a server without `GET_LOCK`). PostgreSQL's lock is not affected |
+| `output` | `IO` | `STDOUT`: where the migrator prints its tables and a migration's `say` lines. A migration built by hand (`MyMigration.new(schema)`) says to `STDOUT` unless its `output` is set |
+| `verbose?` | `Bool` | `true`: `false` silences `say`, `announce` and `say_with_time` (the block still runs); the tables are still printed. `CQL.build_migrator` sets neither this nor `output`: build the config yourself to change them |
 | `schema_url_env` | `String` | `"DATABASE_URL"`: the environment variable the schema file's `uri:` line reads, for the file written and for `verify_schema_consistency` |
 
 `CQL.build_migrator(schema)` builds the config from `CQL.configure` instead (the same table unless `migrations_table` is set); see the [Configuration Reference](../configuration.md#helpers).

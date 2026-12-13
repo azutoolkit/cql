@@ -29,6 +29,11 @@ module CQL
 
     getter schema : CQL::Schema
 
+    # Where `say` writes: the migrator's `MigratorConfig#output`, `STDOUT` for a migration built by hand.
+    property output : IO = STDOUT
+    # Whether `say` writes at all: the migrator's `MigratorConfig#verbose?`.
+    property? verbose : Bool = true
+
     # `Migrator` calls `new(schema)` on every registered class, which must resolve even when no
     # migration class exists.
     def initialize(@schema : CQL::Schema); end
@@ -197,7 +202,7 @@ module CQL
           end
           migration = applied_migration_classes.find { |item| item.version == version } || raise Error.new("Reviewed migration source is missing")
           raise Error.new("Reviewed execution does not support disable_ddl_transaction! migrations") unless migration.ddl_transaction?
-          migration.new(schema).down
+          build(migration).down
           remove_migration_record(migration)
         else
           pending = pending_migrations
@@ -341,7 +346,7 @@ module CQL
     end
 
     # Prints `status` as a table: ✔ applied, ⏱ pending, ? applied with no class loaded.
-    def print_status(io : IO = STDOUT) : Nil
+    def print_status(io : IO = config.output) : Nil
       MigrationTable.new(status).print(io)
     end
 
@@ -435,7 +440,7 @@ module CQL
     end
 
     private def print_table(m : Array(MigrationRecord), status : String = "✔".colorize.green.to_s)
-      MigrationTable.new(m, status).print
+      MigrationTable.new(m, status).print(config.output)
     end
 
     private def build_migration_record(migration : BaseMigration.class) : MigrationRecord
@@ -518,8 +523,16 @@ module CQL
       migrate_up(->pending_among(Array(BaseMigration.class))) { [migration] of BaseMigration.class }
     end
 
+    # The migration, saying what it says where this migrator prints.
+    private def build(migration : BaseMigration.class) : BaseMigration
+      instance = migration.new(schema)
+      instance.output = config.output
+      instance.verbose = config.verbose?
+      instance
+    end
+
     private def apply(migration : BaseMigration.class) : Nil
-      migration.new(schema).up
+      build(migration).up
       record_migration(migration)
     end
 
@@ -529,7 +542,7 @@ module CQL
       alone = [migration] of BaseMigration.class
       return if still_pending.call(alone).empty?
       with_migration_lock(alone) { reject_foreign_versions! }
-      migration.new(schema).up
+      build(migration).up
       with_migration_lock(alone) { record_migration(migration) if still_pending.call(alone).any? }
     end
 
@@ -566,14 +579,14 @@ module CQL
     end
 
     private def revert(migration : BaseMigration.class) : Nil
-      migration.new(schema).down
+      build(migration).down
       remove_migration_record(migration)
     end
 
     private def revert_alone(migration : BaseMigration.class, check : ->) : Nil
       alone = [migration] of BaseMigration.class
       with_migration_lock(alone) { check.call }
-      migration.new(schema).down
+      build(migration).down
       with_migration_lock(alone) { remove_migration_record(migration) }
     end
 

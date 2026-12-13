@@ -2176,13 +2176,14 @@
 - id: migrations.migration-output-and-helpers-say-say-with-time-announce-supp
   area: Migrations & schema
   feature: 'Migration output and helpers: say, say_with_time, announce, suppress_messages'
-  status: partial
+  status: done
   evidence:
   - spec/core/migration_spec.cr
+  - spec/core/migration_output_spec.cr
   source:
   - src/migrations.cr
+  - src/migration/change.cr
   - src/migration_table.cr
-  gap: only print_applied/pending/rolled_back tables and Log lines; no say, say_with_time or suppress_messages
   phase: Schema S1-S13
 - id: migrations.pending-migration-check-and-maintain-test-schema
   area: Migrations & schema
