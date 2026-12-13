@@ -2192,9 +2192,12 @@
   evidence:
   - spec/core/migration_spec.cr
   - spec/core/migration_namespace_spec.cr
+  - spec/core/migrator_status_spec.cr
+  - spec/core/tasks_spec.cr
   source:
   - src/migrations.cr
-  gap: pending_migrations and Migrator.ready? exist; nothing raises on pending migrations, no maintain_test_schema
+  - src/tasks.cr
+  gap: pending? and check_pending! raise on pending migrations, and a pending task exits 1; no maintain_test_schema (nothing loads the schema file into a test database by itself)
   phase: Schema S1-S13
 - id: migrations.ar-internal-metadata-environment-protection
   area: Migrations & schema

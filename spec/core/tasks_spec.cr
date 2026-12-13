@@ -117,7 +117,7 @@ describe CQL::Tasks do
         %w[rollback 1 2], %w[rollback +2], %w[rollback -1], %w[rollback 1_000], %w[rollback 99999999999], ["rollback", " 2"],
         %w[drop --now], %w[drop -f], %w[drop --force --force], %w[reset force],
         %w[structure:dump -x], ["structure:dump", ""], %w[structure:load --file],
-        %w[seed --help], %w[create x], %w[setup now], %w[redo 2], %w[status all],
+        %w[seed --help], %w[create x], %w[setup now], %w[redo 2], %w[status all], %w[pending now],
       ]
       refused.each do |args|
         tasks.run(args).first.should eq(2), "#{args} was not refused"
@@ -129,11 +129,24 @@ describe CQL::Tasks do
 
   it "builds the schema once for a task that needs it, and not at all for one that does not" do
     with_tasks do |tasks|
-      {["create"] => 0, ["setup"] => 1, ["seed"] => 1, ["migrate"] => 1, ["status"] => 1, ["rollback"] => 1, ["redo"] => 1,
+      {["create"] => 0, ["setup"] => 1, ["seed"] => 1, ["migrate"] => 1, ["status"] => 1, ["pending"] => 1, ["rollback"] => 1, ["redo"] => 1,
        ["reset", "--force"] => 1, ["drop", "--force"] => 0, ["help"] => 0}.each do |args, built|
         tasks.run(args).first.should eq(0), "#{args} failed"
         tasks.built.should eq(built), "#{args} built #{tasks.built} schemas"
       end
+    end
+  end
+
+  it "answers pending with exit code 1 and the pending migrations, 0 when there are none" do
+    with_tasks do |tasks|
+      tasks.run("create")
+      code, output = tasks.run("pending")
+      code.should eq(1)
+      output.should eq("2 migrations are pending: SetupSpecCreateNotes (#{SetupSpecCreateNotes.version}), " \
+                       "SetupSpecCreateTags (#{SetupSpecCreateTags.version}). Apply them with Migrator#up, or the migrate task.\n")
+
+      tasks.run("migrate")
+      tasks.run("pending").should eq({0, "No migration is pending\n"})
     end
   end
 

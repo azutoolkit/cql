@@ -14,6 +14,12 @@ class StatusSpecFirst < StatusSpecMigration
   end
 end
 
+class StatusSpecFirstAgain < StatusSpecMigration
+  def self.version : Int64
+    10_i64
+  end
+end
+
 class StatusSpecSecond < StatusSpecMigration
   def self.version : Int64
     20_i64
@@ -126,6 +132,49 @@ describe "CQL::Migrator#status" do
       lines[0].should contain("StatusSpecFirst")
       lines[1].should contain("⏱")
       lines[1].should contain("StatusSpecSecond")
+    end
+  end
+
+  describe "#pending? and #check_pending!" do
+    it "answers whether a loaded migration is not applied, and raises naming each one" do
+      with_status_migrator(ALL_STATUS) do |migrator|
+        migrator.up(1)
+        migrator.pending?.should be_true
+        error = expect_raises(CQL::PendingMigrationError) { migrator.check_pending! }
+        error.pending.should eq([{20_i64, "StatusSpecSecond"}, {30_i64, "StatusSpecThird"}])
+        error.message.should eq("Migration error: 2 migrations are pending: StatusSpecSecond (20), StatusSpecThird (30). " \
+                                "Apply them with Migrator#up, or the migrate task.")
+        error.should be_a(CQL::MigrationError)
+
+        migrator.up(1)
+        error = expect_raises(CQL::PendingMigrationError) { migrator.check_pending! }
+        error.message.to_s.should contain("1 migration is pending: StatusSpecThird (30).")
+      end
+    end
+
+    it "does not count an applied version whose class is no longer loaded" do
+      with_status_migrator(ALL_STATUS) do |migrator|
+        migrator.up
+        CQL::Migrator.migrations = [StatusSpecFirst, StatusSpecThird] of CQL::BaseMigration.class
+        migrator.pending?.should be_false
+        migrator.check_pending!.should be_nil
+      end
+    end
+
+    it "raises like pending_migrations when two loaded migrations share a version" do
+      with_status_migrator(ALL_STATUS) do |migrator|
+        CQL::Migrator.migrations = [StatusSpecFirst, StatusSpecFirstAgain] of CQL::BaseMigration.class
+        expect_raises(CQL::Migrator::Error) { migrator.pending? }
+        expect_raises(CQL::Migrator::Error) { migrator.check_pending! }
+      end
+    end
+
+    it "passes when every loaded migration is applied" do
+      with_status_migrator(ALL_STATUS) do |migrator|
+        migrator.up
+        migrator.pending?.should be_false
+        migrator.check_pending!.should be_nil
+      end
     end
   end
 end

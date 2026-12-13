@@ -154,13 +154,14 @@ named by `args.first`, with the rest as its arguments, and returns an exit code;
 | `reset [--force]` | `CQL::Database.reset` |
 | `seed`, `migrate` | `db.seed`, `db.migrate(config)` |
 | `rollback [n]`, `redo`, `status` | `migrator.rollback(n)` (1 by default), `migrator.redo`, `migrator.print_status(io)` |
+| `pending` | `migrator.check_pending!`: writes `No migration is pending` (exit code 0), or the pending migrations (exit code 1) |
 | `structure:dump [path]`, `structure:load [path]` | `db.structure_dump(path, config)`, `db.structure_load(path)`; `db/structure.sql` by default |
 | `help`, `--help`, `-h`, or nothing | Lists the tasks; exit code 0 |
 
 | Exit code | When |
 | :--- | :--- |
 | 0 | The task ran |
-| 1 | The task raised: `<task> failed: <message>` is written to `io`, with the messages of what caused the error. Also when `io` itself cannot be written to |
+| 1 | The task raised: `<task> failed: <message>` is written to `io`, with the messages of what caused the error. Also when `io` itself cannot be written to, and when `pending` finds migrations that are not applied (it writes `2 migrations are pending: ...`, without `failed:`) |
 | 2 | Unknown task, or an argument the task does not take (any argument for a task that takes none, a second one, `rollback` with anything but digits from 1 to 2147483647, a path that is empty or starts with `-`): the reason and the task list are written to `io`; nothing is built or connected |
 
 The block is called at most once per run, by the tasks that need a schema (`create`, `drop` and `help` do not).

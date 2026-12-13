@@ -633,6 +633,8 @@ migrator.up_to(20250125001401_i64)  # apply the pending ones up to and including
 | `applied_migrations` | `Array(CQL::MigrationRecord)` (`id`, `name`, `version`). |
 | `last` | The newest applied migration class, or `nil`. |
 | `status` | `Array(CQL::Migrator::Status)`, oldest first: one row per loaded migration (`applied?` or `pending?`) and one per ledger row whose class is not loaded (`missing?`, named as the ledger recorded it). A row has `version`, `name` and `state`; the ledger does not record when a migration ran. One read of the ledger. With a `namespace_prefix`, only that namespace's classes and rows are listed. Raises `CQL::Migrator::Error` when two loaded migrations share a version, like `pending_migrations`. |
+| `pending?` | `Bool`: whether a loaded migration is not applied. One read of the ledger. A ledger row whose class is not loaded does not count; two loaded migrations with one version raise `CQL::Migrator::Error`, as for `pending_migrations`. |
+| `check_pending!` | Raises `CQL::PendingMigrationError` naming the pending migrations (`pending`: `{version, name}` pairs, oldest first); returns `nil` when there are none. |
 | `print_status(io = config.output)` | Prints `status` as a table: ✔ applied, ⏱ pending, ? missing. Prints nothing when there are no rows. |
 | `print_applied_migrations`, `print_pending_migrations`, `print_rolled_back_migrations(list)` | Print a status table. |
 | `update_schema_file` | Dumps the database to `schema_file_path`; `CQL::Migrator::Error` on failure. |

@@ -96,13 +96,16 @@ exit CQL::Tasks.run(ARGV, URL, CQL::Adapter::Postgres) { AppDB }
 | `create`, `drop [--force]` | create or drop the database |
 | `setup`, `reset [--force]` | create, migrate and seed; `reset` drops first |
 | `migrate`, `rollback [n]`, `redo`, `status` | the migrator's `up`, `rollback(n)`, `redo` and status table |
+| `pending` | exit code 1 and the list when a migration is not applied, 0 otherwise: a check for a deploy script or CI |
 | `seed` | run the seeds |
 | `structure:dump [path]`, `structure:load [path]` | write (replacing the file) or run a structure file (`db/structure.sql`) |
 | `help`, or no task | list the tasks |
 
 `run` writes what it did to its `io` (`STDOUT`) and returns the exit code: 0 when the task ran, 1 when it failed
 (the message is printed, nothing is raised), 2 for an unknown task or an argument the task does not take, before
-anything connects. The block is called at most once and only by a task that needs the schema.
+anything connects. `pending` also answers 1 when it could not check (`pending failed: ...`, for a database that
+is not there or a role that may not create the migrations table, which it creates when missing, as `status`
+does): the output tells the two apart. The block is called at most once and only by a task that needs the schema.
 
 ## Keep Destructive Tasks Out of Production
 

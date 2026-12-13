@@ -345,6 +345,22 @@ module CQL
       rows.sort_by!(&.version)
     end
 
+    # Whether a loaded migration is not applied. One read of the ledger.
+    def pending? : Bool
+      !pending_migrations.empty?
+    end
+
+    # Raises `CQL::PendingMigrationError`, naming them, when loaded migrations are not applied: for a boot
+    # check, a deploy script or a test helper. One read of the ledger.
+    #
+    # ```
+    # AppDB.migrator.check_pending!
+    # ```
+    def check_pending! : Nil
+      pending = pending_migrations
+      raise PendingMigrationError.new(pending.map { |migration| {migration.version, migration.name} }) unless pending.empty?
+    end
+
     # Prints `status` as a table: ✔ applied, ⏱ pending, ? applied with no class loaded.
     def print_status(io : IO = config.output) : Nil
       MigrationTable.new(status).print(io)

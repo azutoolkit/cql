@@ -318,6 +318,20 @@ module CQL
     end
   end
 
+  # Raised by `Migrator#check_pending!` when loaded migrations are not applied. `pending` holds the version
+  # and name of each, oldest first; `summary` is the message without the "Migration error" prefix.
+  class PendingMigrationError < MigrationError
+    getter pending : Array({Int64, String})
+    getter summary : String
+
+    def initialize(@pending : Array({Int64, String}))
+      count = @pending.size == 1 ? "1 migration is" : "#{@pending.size} migrations are"
+      names = @pending.join(", ") { |(version, name)| "#{name} (#{version})" }
+      @summary = "#{count} pending: #{names}. Apply them with Migrator#up, or the migrate task."
+      super(@summary)
+    end
+  end
+
   # Raised when a schema change is asked for its inverse and was not given what the inverse needs.
   # The message names the change and the argument that makes it reversible.
   class IrreversibleMigration < MigrationError

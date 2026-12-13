@@ -8,7 +8,8 @@ module CQL
   # ```
   #
   # `run` writes what it did to *io* (results and failures alike) and returns an exit code: 0 when the task
-  # ran, 1 when it failed, 2 for an unknown task or an argument the task does not take. It never raises and
+  # ran, 1 when it failed (and for `pending`, when a migration is not applied), 2 for an unknown task or an
+  # argument the task does not take. It never raises and
   # never exits the process. The block builds the schema and is called at most once, only by the tasks that
   # need one, after `create`, `setup` and `reset` made sure the database is there; a refused argument
   # connects to nothing.
@@ -50,6 +51,7 @@ module CQL
       "rollback"       => Task.new(:steps, "Roll back the newest migration, or the n newest", ->(tasks : Tasks) { tasks.rollback }),
       "redo"           => Task.new(:none, "Roll back the newest migration and apply it again", ->(tasks : Tasks) { tasks.redo }),
       "status"         => Task.new(:none, "Show where every migration stands", ->(tasks : Tasks) { tasks.status }),
+      "pending"        => Task.new(:none, "Fail (exit code 1) when a migration is not applied", ->(tasks : Tasks) { tasks.pending }),
       "structure:dump" => Task.new(:path, "Write the structure to a SQL file (#{DEFAULT_STRUCTURE_FILE}), replacing it", ->(tasks : Tasks) { tasks.structure_dump }),
       "structure:load" => Task.new(:path, "Run a structure file against the database", ->(tasks : Tasks) { tasks.structure_load }),
     }
@@ -64,6 +66,8 @@ module CQL
     end
 
     @built : Schema?
+    # What `run` answers when the task did not raise.
+    @code = 0
     @force = false
     @steps = 1
     @path = DEFAULT_STRUCTURE_FILE
@@ -83,7 +87,7 @@ module CQL
       task = TASKS[name]? || raise UsageError.new("Unknown task #{name.inspect}")
       accept(task.arguments, args[1..])
       task.action.call(self)
-      0
+      @code
     rescue error : UsageError
       say error.message.to_s
       usage(2)
@@ -167,6 +171,14 @@ module CQL
 
     protected def status : Nil
       migrator.print_status(@io)
+    end
+
+    protected def pending : Nil
+      migrator.check_pending!
+      say "No migration is pending"
+    rescue error : PendingMigrationError
+      say error.summary
+      @code = 1
     end
 
     protected def structure_dump : Nil

@@ -128,6 +128,17 @@ MySQL, CockroachDB, and `disable_ddl_transaction!` migrations require a manual p
 Rollback still depends on the migration's `down` implementation and can discard data. This API validates database
 state, not source hashes or operator identity: the calling tool must bind those to its reviewed plan.
 
+### Fail when migrations are pending
+
+```crystal
+migrator.pending?        # => true when a loaded migration is not applied
+migrator.check_pending!  # raises CQL::PendingMigrationError naming each one
+```
+
+Call `check_pending!` where running on an old schema would be worse than not starting: at boot, in a spec
+helper, before a deploy step. The error's `pending` lists `{version, name}` pairs, oldest first. From a shell,
+the [`pending` task](database-tasks.md#run-the-tasks-from-the-command-line) does the same and exits with 1.
+
 ### Read applied and pending versions
 
 ```crystal
