@@ -826,3 +826,15 @@ describe CQL::SchemaDump do
     end
   end
 end
+
+# The column queries as each server needs them; validation/migration_dsl_live_spec.cr runs them on live servers.
+describe "the inspectors' column queries" do
+  it "casts DATA_TYPE to a sized CHAR, which the MySQL driver reads from MySQL 8 (an unsized cast stays long text)" do
+    CQL::SchemaDump::MysqlInspector::COLUMN_OPTIONS_SQL.should contain("CAST(DATA_TYPE AS CHAR(64))")
+  end
+
+  it "casts the precisions to int4, which CockroachDB reports as INT8" do
+    sql = CQL::SchemaDump::PostgresInspector::COLUMNS_SQL
+    %w[datetime_precision numeric_precision numeric_scale].each { |column| sql.should contain("#{column}::int4") }
+  end
+end

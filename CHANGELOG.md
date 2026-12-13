@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `validation/migration_dsl_live_spec.cr` runs every verb of the migration DSL, and its inverse, against a live
+  server (SQLite, PostgreSQL, MySQL, CockroachDB), plus a `change` migration up and down through `Migrator` with
+  decimals and a generated column read back through a model. CI's live-dialect job runs it on each server.
 - `Migrator#pending?` and `Migrator#check_pending!`, which raises the new `CQL::PendingMigrationError` (a `MigrationError`; `pending` holds each `{version, name}`) when loaded migrations are not applied, and a `pending` task in `CQL::Tasks` that prints them and exits with 1, or with 0 when there are none.
 - `say`, `announce`, `say_with_time` and `suppress_messages` in a migration. `say "backfilling slugs"` writes `-- backfilling slugs` (`say "done", subitem: true` writes `   -> done`); `announce "backfill"` writes a heading with the class name; `say_with_time("backfilling") { ... }` adds the seconds the block took and `n rows` when it returns an integer, and returns the block's value; `suppress_messages { ... }` silences both. They write to the new `MigratorConfig#output` (`STDOUT`), where the migrator now also prints its tables, and `MigratorConfig#verbose: false` silences them. In a `change` that is rolled back, each line is written when the changes around it are undone.
 - `revert` in a migration. `revert { add_index :posts, :title }` undoes the changes of its block, last first, as a rollback of them would, and `revert CreateTags` undoes that migration (its `down`, or its `change` undone). When the migration that holds the `revert` is itself rolled back, the block runs as written, or the migration is applied again, at the place the `revert` has among the other changes. A change with no inverse raises `CQL::IrreversibleMigration` before anything of the block runs. A block's `change_table` verbs read the declared schema, as a rollback does, and a migration that reverts a concurrent index change needs `disable_ddl_transaction!` itself.
@@ -100,6 +103,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `schema.database.table`, `columns` and the schema dump raised on a live MySQL 8.0 server (`not supported read`: the driver
+  cannot read `INFORMATION_SCHEMA.COLUMNS.DATA_TYPE` as MySQL 8 sends it) and on a live CockroachDB server
+  (`ColumnTypeMismatchError`: CockroachDB reports `numeric_precision` and the other precisions as INT8). Both
+  queries now cast the column, and both servers read back.
+- `remove_unique`, and rolling back `add_unique`, on CockroachDB sent `ALTER TABLE ... DROP CONSTRAINT`, which
+  CockroachDB refuses for a UNIQUE constraint. They now send `DROP INDEX <table>@<name> CASCADE` (new dialect hook
+  `drop_constraint_statement`). CockroachDB refuses a `DROP INDEX` of a unique constraint without `CASCADE`, and with it
+  also drops a foreign key that relies on the constraint, where PostgreSQL refuses: drop such a key first.
 - On MySQL, `schema.database.tables`, `table?` and the schema dump listed views as tables (they read `SHOW TABLES`), so a dump declared each view as a table. They now leave the views out (`INFORMATION_SCHEMA.TABLES`; not run against a MySQL server here); views are in `schema.database.views`.
 - `add_column :balance, CQL::Decimal` and `remove_column :balance, CQL::Decimal` without `precision:` or `scale:` built a column of no SQL type and raised `KeyError` when the statement was generated; they now add and remove a bare `NUMERIC` / `DECIMAL`.
 - The tables `Migrator` prints (`print_applied_migrations` and its siblings) keep their right border in line: a migration name was not padded to the column, a name over 45 characters overran it, and the status mark was centred counting its colour codes.

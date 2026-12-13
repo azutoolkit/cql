@@ -669,7 +669,13 @@ module Expression
 
     # Add support for AlterTable
     def visit(node : AlterTable) : String
-      @query = @dialect.alter_table(ident(node.table), node.action.accept(self))
+      table = ident(node.table)
+      action = node.action
+      @query = if action.is_a?(DropConstraint)
+                 @dialect.drop_constraint_statement(table, ident(validate_constraint_name!(action.name)), action.kind)
+               else
+                 @dialect.alter_table(table, action.accept(self))
+               end
     end
 
     def visit(node : AddColumn) : String
@@ -843,6 +849,8 @@ module Expression
       @dialect.add_constraint(@dialect.define_unique_constraint(node.constraint, @quote_identifiers))
     end
 
+    # The ALTER TABLE action alone. `visit(AlterTable)` asks the dialect for the whole statement instead
+    # (`drop_constraint_statement`), since CockroachDB drops a unique constraint with a statement of its own.
     def visit(node : DropConstraint) : String
       @dialect.drop_constraint(ident(validate_constraint_name!(node.name)), node.kind)
     end

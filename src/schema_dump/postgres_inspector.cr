@@ -6,6 +6,31 @@ module CQL
     # Reads the current schema of a PostgreSQL (or CockroachDB) database from `information_schema` and
     # the `pg_*` catalogs. Each query finishes before the next starts, so one connection is enough.
     class PostgresInspector < Inspector
+      # One row per column of a table ($1), in the order of the table. CockroachDB reports the precisions as
+      # INT8 and PostgreSQL as INT4: they are cast so both read as Int32.
+      COLUMNS_SQL = <<-SQL
+        SELECT column_name, data_type, is_nullable, column_default, is_identity,
+               collation_name, datetime_precision::int4, numeric_precision::int4, numeric_scale::int4,
+               (SELECT col_description(att.attrelid, att.attnum) FROM pg_attribute att
+                WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
+                  AND att.attname = column_name AND NOT att.attisdropped),
+               (SELECT format_type(att.atttypid, att.atttypmod) FROM pg_attribute att
+                WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
+                  AND att.attname = column_name AND NOT att.attisdropped),
+               (SELECT CASE WHEN en.nspname = current_schema() THEN et.typname::text
+                            ELSE en.nspname || '.' || et.typname END
+                FROM pg_attribute att
+                JOIN pg_type ct ON ct.oid = att.atttypid
+                JOIN pg_type et ON et.oid = CASE WHEN ct.typcategory = 'A' THEN ct.typelem ELSE ct.oid END
+                JOIN pg_namespace en ON en.oid = et.typnamespace
+                WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
+                  AND att.attname = column_name AND NOT att.attisdropped AND et.typtype = 'e'),
+               CASE WHEN is_generated = 'ALWAYS' THEN generation_expression END
+        FROM information_schema.columns
+        WHERE table_schema = current_schema() AND table_name = $1
+        ORDER BY ordinal_position
+        SQL
+
       def table_names : Array(String)
         @db.query_all(<<-SQL, as: String)
           SELECT table_name
@@ -74,28 +99,7 @@ module CQL
         table_info.unique_constraints.concat(unique_constraints)
 
         # Get columns
-        @db.query_each(<<-SQL, table_name) do |col_rs|
-            SELECT column_name, data_type, is_nullable, column_default, is_identity,
-                   collation_name, datetime_precision, numeric_precision, numeric_scale,
-                   (SELECT col_description(att.attrelid, att.attnum) FROM pg_attribute att
-                    WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
-                      AND att.attname = column_name AND NOT att.attisdropped),
-                   (SELECT format_type(att.atttypid, att.atttypmod) FROM pg_attribute att
-                    WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
-                      AND att.attname = column_name AND NOT att.attisdropped),
-                   (SELECT CASE WHEN en.nspname = current_schema() THEN et.typname::text
-                                ELSE en.nspname || '.' || et.typname END
-                    FROM pg_attribute att
-                    JOIN pg_type ct ON ct.oid = att.atttypid
-                    JOIN pg_type et ON et.oid = CASE WHEN ct.typcategory = 'A' THEN ct.typelem ELSE ct.oid END
-                    JOIN pg_namespace en ON en.oid = et.typnamespace
-                    WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
-                      AND att.attname = column_name AND NOT att.attisdropped AND et.typtype = 'e'),
-                   CASE WHEN is_generated = 'ALWAYS' THEN generation_expression END
-            FROM information_schema.columns
-            WHERE table_schema = current_schema() AND table_name = $1
-            ORDER BY ordinal_position
-            SQL
+        @db.query_each(COLUMNS_SQL, table_name) do |col_rs|
           column_name = col_rs.read(String)
           column_type = col_rs.read(String)
           nullable = col_rs.read(String) == "YES"

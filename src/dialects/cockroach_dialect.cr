@@ -48,6 +48,12 @@ module Expression
       super
     end
 
+    # CockroachDB keeps a UNIQUE constraint as an index, and drops it only as one.
+    def drop_constraint_statement(table_name : String, name : String, kind : CQL::ConstraintKind) : String
+      return super unless kind.unique?
+      "DROP INDEX #{table_name}@#{name} CASCADE"
+    end
+
     # Every index build is online, and `CONCURRENTLY` is only accepted for compatibility: it is left out.
     def concurrent_index? : Bool
       false

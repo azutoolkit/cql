@@ -6,6 +6,13 @@ module CQL
     # Reads the current MySQL database with `DESCRIBE` and `INFORMATION_SCHEMA`. Each query
     # finishes before the next starts, so one connection is enough.
     class MysqlInspector < Inspector
+      # The rows of `OptionRow`. MySQL 8 sends DATA_TYPE as a long text the driver cannot read in the binary
+      # protocol, and an unsized CHAR cast stays long text: it is cast to CHAR(64).
+      COLUMN_OPTIONS_SQL = <<-SQL
+        SELECT COLUMN_NAME, CAST(DATA_TYPE AS CHAR(64)), COLLATION_NAME, COLUMN_COMMENT, CAST(DATETIME_PRECISION AS SIGNED)
+        FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
+        SQL
+
       def initialize(db : Reader, @dialect : Expression::MySqlDialect)
         super(db)
       end
@@ -162,10 +169,7 @@ module CQL
         table_collation = @db.query_all(<<-SQL, table_name, as: String?).first?
           SELECT TABLE_COLLATION FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
           SQL
-        rows = @db.query_all(<<-SQL, table_name, as: {String, String, String?, String, Int64?})
-          SELECT COLUMN_NAME, DATA_TYPE, COLLATION_NAME, COLUMN_COMMENT, CAST(DATETIME_PRECISION AS SIGNED)
-          FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?
-          SQL
+        rows = @db.query_all(COLUMN_OPTIONS_SQL, table_name, as: {String, String, String?, String, Int64?})
         self.class.column_options(rows, table_collation)
       end
 

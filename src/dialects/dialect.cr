@@ -653,6 +653,11 @@ module Expression
       "DROP CONSTRAINT #{name}"
     end
 
+    # The whole statement that drops constraint *name* of *table_name*: `ALTER TABLE` with `drop_constraint`.
+    def drop_constraint_statement(table_name : String, name : String, kind : CQL::ConstraintKind) : String
+      alter_table(table_name, drop_constraint(name, kind))
+    end
+
     # The ALTER TABLE action that sets a column's default, or drops it when *default* is nil.
     # *expression* is SQL to use in place of the literal (the dialect's current-time call).
     def change_default(column_name : String, default : DB::Any, expression : String? = nil) : String

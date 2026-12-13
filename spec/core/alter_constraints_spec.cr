@@ -114,14 +114,17 @@ describe "CQL::AlterTable constraints, defaults and nullability" do
       expect_raises(CQL::Error, /remove_check name:/) { alter_statements(table, CQL::Adapter::Postgres) { remove_check "price > 0" } }
     end
 
-    it "generates the PostgreSQL statements on CockroachDB" do
-      alter_statements(cockroach_items, CQL::Adapter::CockroachDB) do
-        add_unique :name
-        remove_unique :name
-        rename_index :idx_alter_items_name, :by_name
-      end.should eq(["ALTER TABLE alter_items ADD CONSTRAINT uq_alter_items_name UNIQUE (name)",
-                     "ALTER TABLE alter_items DROP CONSTRAINT uq_alter_items_name",
-                     "ALTER INDEX idx_alter_items_name RENAME TO by_name"])
+    it "drops a unique constraint as an index on CockroachDB, which refuses DROP CONSTRAINT for one" do
+      alter = CQL::AlterTable.new(cockroach_items, cockroach_items.schema)
+      alter.add_unique :name
+      alter.remove_unique :name
+      alter.rename_index :idx_alter_items_name, :by_name
+      generator = Expression::Generator.new(CQL::Adapter::CockroachDB)
+      alter.statements(generator).should eq(["ALTER TABLE alter_items ADD CONSTRAINT uq_alter_items_name UNIQUE (name)",
+                                             "DROP INDEX alter_items@uq_alter_items_name CASCADE",
+                                             "ALTER INDEX idx_alter_items_name RENAME TO by_name"])
+      # Undoing add_unique drops it the same way.
+      alter.inverse_statements(generator)[-1].should eq("DROP INDEX alter_items@uq_alter_items_name CASCADE")
     end
 
     it "is refused on SQLite, which points to a unique index" do
