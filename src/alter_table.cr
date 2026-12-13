@@ -502,10 +502,8 @@ module CQL
         column.comment = declared.comment
         column.collation = declared.collation if T == String
         column.precision = declared.precision if T == Time && !declared.is_a?(DecimalColumn)
-        if declared.is_a?(Column)
-          column.array = declared.array?
-          column.zone = declared.zone? if T == Time
-        end
+        column.array = declared.array?
+        column.zone = declared.zone? if T == Time
       end
     end
 

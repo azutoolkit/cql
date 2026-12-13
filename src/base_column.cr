@@ -19,6 +19,14 @@ module CQL
     getter comment : String? = nil
     # The fractional seconds digits of a timestamp column (`precision:`), nil for the database's default.
     getter precision : Int32? = nil
+    # Declared with `array: true`: an array of the column's type (PostgreSQL and CockroachDB).
+    getter? array : Bool = false
+    # Declared with `zone: true` or `timestamptz`: a timestamp kept with its time zone where the database has one.
+    getter? zone : Bool = false
+
+    # :nodoc:
+    def array=(@array : Bool) : Nil
+    end
 
     # :nodoc:
     abstract def collation=(name : (String | Symbol)?)

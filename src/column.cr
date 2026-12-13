@@ -37,10 +37,6 @@ module CQL
     property? index : Index? = nil
     # :nodoc:
     property? version_number : Bool = false
-    # Declared with `array: true`: an array of the column's type (PostgreSQL and CockroachDB).
-    getter? array : Bool = false
-    # Declared with `zone: true` or `timestamptz`: a timestamp kept with its time zone where the database has one.
-    getter? zone : Bool = false
 
     # Create a new column instance; the type is the class's type argument (`Column(String)`).
     # Tables add columns with `Table#column` instead.
@@ -107,10 +103,6 @@ module CQL
     # :nodoc:
     def precision=(digits : Int32?) : Nil
       @precision = digits.try { |given| timestamp_precision!(given) }
-    end
-
-    # :nodoc:
-    def array=(@array : Bool) : Nil
     end
 
     # :nodoc:

@@ -274,6 +274,28 @@ describe "time, timestamptz, enum and array columns" do
     end
   end
 
+  describe "in a program of its own" do
+    # The compiler types `change_column` first here, and met `CQL::PrimaryKey(UUID)` only afterwards.
+    it "compiles when a column is changed before a UUID primary key is declared" do
+      success, _output, error = Snippets.compile <<-CRYSTAL
+        require "./src/cql"
+
+        schema = CQL::Schema.new(:compiled, "postgres://localhost:1/none?initial_pool_size=0", CQL::Adapter::Postgres)
+        schema.table :accounts do
+          primary :id, Int64
+          text :name
+        end
+        schema.tables[:accounts].create_statements
+        CQL::AlterTable.new(schema.tables[:accounts], schema).change_column :name, String
+        schema.table :tokens do
+          primary :id, UUID
+        end
+        CRYSTAL
+      error.should eq("")
+      success.should be_true
+    end
+  end
+
   describe "what the inspectors read" do
     it "tells a time of day from other types" do
       CQL::SchemaDump::Inspector.time_of_day("TIME").should eq({true, nil})
