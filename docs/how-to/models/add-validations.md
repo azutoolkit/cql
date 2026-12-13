@@ -38,6 +38,32 @@ validate :name, size: 2..50, on: :update        # only when save updates it
 
 `save`, `valid?` and `errors` check a new record as `:create` and a saved one as `:update`; pass a context to choose (`user.valid?(:update)`).
 
+## Validate Only Sometimes
+
+```crystal
+validate :summary, presence: true, if: :published?    # only while published? is true
+validate :seats, gt: 0, unless: :draft?               # not while draft? is true
+validate :slug, match: /\A[a-z-]+\z/, allow_nil: true  # nil passes; any other value is checked
+validate :title, size: 3..40, allow_blank: true       # nil, "" and "  " pass
+```
+
+`if:` and `unless:` name a method of the model (private ones too) that is called each time the rules run. With
+`allow_nil:` the predicates see a value that is not `nil`, so `match:` works on a `String?` property.
+
+## Check With a Method
+
+```crystal
+validate_with :ends_after_start
+validate_with :within_budget, on: :create, if: :priced?
+
+private def ends_after_start
+  errors.add(:ends_at, "ends_at must be after starts_at", :after_start) if ends_at <= starts_at
+end
+```
+
+A `validate_with` method calls `errors.add` for what is wrong. It runs after the `validate` rules, in declaration
+order, and takes `on:`, `if:` and `unless:`. A name that is not a method of the model fails at compile time.
+
 ## Check a Record
 
 ```crystal

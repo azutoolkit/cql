@@ -4,7 +4,9 @@ description: "The ten lifecycle callback macros, the order they run in, and whic
 
 # Callback Hooks Reference
 
-Every callback names an instance method; there are no block, `if:`, `unless:` or `around_*` forms.
+Every callback names an instance method (private ones too); there are no block or `around_*` forms. Each macro takes
+`if: :method` and `unless: :method`, and the validation and save callbacks (`before_validation`, `after_validation`,
+`before_save`, `after_save`) also take `on: :create` or `on: :update`, which runs them for that kind of save only.
 
 ## Macros
 
@@ -155,7 +157,7 @@ Steps 6 to 8 of `save` run in one transaction, a savepoint when one is already o
 
 | Method | Returns | Behavior |
 | :--- | :--- | :--- |
-| `record.run_callbacks(type : Symbol)` | `Bool` | Runs the callbacks for one event (`:before_save`, ...); `false` when one returned `false`. |
+| `record.run_callbacks(type : Symbol, context : Symbol? = nil)` | `Bool` | Runs the callbacks for one event (`:before_save`, ...), checking each one's `if:` / `unless:`; `false` when one returned `false`. With a context (`:create` or `:update`) an `on:` callback runs only for its own; without one, `on:` callbacks run too. |
 | `record.run_destroy_callbacks`, `record.run_after_destroy_callbacks` | `Bool` | `before_destroy` / `after_destroy`. |
 | `Model.destroy_callbacks?` | `Bool` | `true` when the model declares `before_destroy` or `after_destroy`. |
 

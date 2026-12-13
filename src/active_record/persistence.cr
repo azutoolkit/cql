@@ -211,16 +211,17 @@ module CQL
           # Set timestamps before running callbacks
           set_timestamps!
 
+          # A record with an id is updated, even a soft-deleted one, whose `persisted?` is false
+          context = new_record? ? :create : :update
           reset_errors
-          return false unless run_callbacks(:before_validation)
+          return false unless run_callbacks(:before_validation, context)
           return false unless validation_passed?(run_validations(nil, fresh: false), strict)
-          return false unless run_callbacks(:after_validation)
+          return false unless run_callbacks(:after_validation, context)
           return false unless validation_passed?(errors, strict)
 
-          # Run before save callbacks
-          return false unless run_callbacks(:before_save)
+          # Read again: a validation callback may have given the record an id.
+          return false unless run_callbacks(:before_save, new_record? ? :create : :update)
 
-          # A record with an id is updated, even a soft-deleted one, whose `persisted?` is false
           creating = new_record?
           return false unless run_callbacks(creating ? :before_create : :before_update)
 
@@ -257,7 +258,7 @@ module CQL
             update!
             run_callbacks(:after_update)
           end
-          run_callbacks(:after_save)
+          run_callbacks(:after_save, creating ? :create : :update)
         end
 
         # Automatically set timestamp fields before save

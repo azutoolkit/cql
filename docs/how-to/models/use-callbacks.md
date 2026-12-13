@@ -51,7 +51,20 @@ user.email    # => "ada@example.com"
 user.slug     # => "ada-lovelace"
 ```
 
-The macros are `before_validation`, `after_validation`, `before_save`, `after_save`, `before_create`, `after_create`, `before_update`, `after_update`, `before_destroy` and `after_destroy`. Each takes one method name; the method may be private.
+The macros are `before_validation`, `after_validation`, `before_save`, `after_save`, `before_create`, `after_create`, `before_update`, `after_update`, `before_destroy` and `after_destroy`. Each takes one method name (the method may be private) and the options below.
+
+## Run a Callback Only Sometimes
+
+```crystal
+before_save :notify_followers, if: :published?
+before_save :refresh_cache, unless: :draft?
+after_save :send_welcome, on: :create   # the insert only
+after_save :log_change, on: :update     # updates only
+```
+
+`if:` and `unless:` name a method that is called when the event comes; every macro takes them. `on:` is for
+`before_validation`, `after_validation`, `before_save` and `after_save`, which run for both kinds of save; any other
+option, an `on:` other than `:create` or `:update`, or a condition that is not a method name fails at compile time.
 
 ## Know the Order
 

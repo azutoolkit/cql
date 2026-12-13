@@ -41,14 +41,17 @@ module CQL
       EVENTS = %w[before_validation after_validation before_save after_save before_create after_create
         before_update after_update before_destroy after_destroy]
 
+      # The events whose callbacks take `on: :create | :update`: they run for both kinds of save.
+      CONTEXT_EVENTS = %w[before_validation after_validation before_save after_save]
+
       macro included
         {% for event in ::CQL::ActiveRecord::Callbacks::EVENTS %}
-          {{ event.upcase.id }} = [] of Symbol
+          {{ event.upcase.id }} = [] of Nil
         {% end %}
 
         macro inherited
           {% for event in ::CQL::ActiveRecord::Callbacks::EVENTS %}
-            {{ event.upcase.id }} = [] of Symbol
+            {{ event.upcase.id }} = [] of Nil
           {% end %}
         end
 
@@ -60,23 +63,35 @@ module CQL
 
         {% for event in ::CQL::ActiveRecord::Callbacks::EVENTS %}
           # Registers a method to run on `{{ event.id }}`. Returning `false` from a `before_*` callback
-          # stops the operation.
+          # stops the operation. `if:` and `unless:` name a method that decides whether it runs{% if ::CQL::ActiveRecord::Callbacks::CONTEXT_EVENTS.includes?(event) %}; `on: :create` or
+          # `on: :update` runs it for that kind of save only{% end %}.
           #
           # ```
-          # {{ event.id }} :method_name
+          # {{ event.id }} :method_name, if: :condition?
           # ```
-          macro {{ event.id }}(method)
-            \{% @type.constant({{ event.upcase }}) << method %}
+          macro {{ event.id }}(method, **options)
+            \{% for key, value in options %}
+              \{% unless ({{ ::CQL::ActiveRecord::Callbacks::CONTEXT_EVENTS.includes?(event) ? %w[if unless on] : %w[if unless] }}).includes?(key.stringify) %}
+                \{{ raise "CQL callback error in #{@type}: `{{ event.id }} #{method}` takes {{ (::CQL::ActiveRecord::Callbacks::CONTEXT_EVENTS.includes?(event) ? "if:, unless: and on:" : "if: and unless:").id }}, not `#{key}:`." }}
+              \{% end %}
+              \{% if key.stringify == "on" && !(value.is_a?(SymbolLiteral) && [:create, :update].includes?(value)) %}
+                \{{ raise "CQL callback error in #{@type}: `on:` for `{{ event.id }} #{method}` must be :create or :update, got #{value}." }}
+              \{% elsif key.stringify != "on" && !value.is_a?(SymbolLiteral) %}
+                \{{ raise "CQL callback error in #{@type}: `#{key}:` for `{{ event.id }} #{method}` must name a method, such as :published?, got #{value}." }}
+              \{% end %}
+            \{% end %}
+            \{% @type.constant({{ event.upcase }}) << {method, options} %}
           end
         {% end %}
 
-        # Runs the callbacks registered for *type*, the ancestors' first, in declaration order;
-        # returns `false` as soon as one returns `false`.
+        # Runs the callbacks registered for *type*, the ancestors' first, in declaration order, skipping those
+        # whose `if:` / `unless:` say not to or whose `on:` is not *context* (`:create` or `:update`; without a
+        # context, `on:` callbacks run too); returns `false` as soon as one returns `false`.
         #
         # ```
-        # user.run_callbacks(:before_save)
+        # user.run_callbacks(:before_save, :create)
         # ```
-        def run_callbacks(type : Symbol) : Bool
+        def run_callbacks(type : Symbol, context : Symbol? = nil) : Bool
           \{% begin %}
           \{% chain = ([@type] + @type.ancestors).select { |type| !type.module? && type.has_constant?(:BEFORE_SAVE) } %}
           case type
@@ -86,8 +101,11 @@ module CQL
             \{% for index in (1..chain.size) %}
               \{% methods = methods + chain[chain.size - index].constant(event.upcase) %}
             \{% end %}
-            \{% for method in methods.uniq %}
-              return false if self.\{{ method.id }} == false
+            \{% for callback in methods.uniq %}
+              \{% options = callback[1] %}
+              if \{% if options[:on] %}(context.nil? || context == \{{ options[:on] }}) && \{% end %}\{% if options[:if] %}\{{ options[:if].id }} && \{% end %}\{% if options[:unless] %}!\{{ options[:unless].id }} && \{% end %}true
+                return false if self.\{{ callback[0].id }} == false
+              end
             \{% end %}
           \{% end %}
           end

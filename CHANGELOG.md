@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Conditions on validations and callbacks. `validate` takes `if: :method`, `unless: :method`, `allow_nil: true` and
+  `allow_blank: true` (the predicates then see a non-nil value, so `match:` works on a `String?`); every callback macro
+  takes `if:` and `unless:`, and `before_validation`, `after_validation`, `before_save` and `after_save` take
+  `on: :create | :update`. `validate_with :method` (with `on:`, `if:`, `unless:`) registers a method that calls
+  `errors.add`. Condition methods may be private; a condition that is not a method name, an unknown method, or an
+  option a macro does not take fails at compile time. A rule's getter is now read only when the rule runs in the
+  current context. `run_callbacks` takes an optional context (`:create` or `:update`); without one, `on:` callbacks
+  run. `Validator.validate` (generated per model) now takes the context and the rules' conditions.
 - `record.errors` is a `CQL::Errors` kept on the record: `add(field, message, type = nil)`, `[](field)`,
   `include?`, `added?`, `delete`, `merge!`, `details` (`{:email => [{error: :presence}]}`), `to_h`, `to_json`,
   `messages`, `full_messages`, `attribute_names`, `group_by_attribute`, and the commonly used array methods (`each`,

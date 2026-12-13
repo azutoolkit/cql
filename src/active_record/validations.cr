@@ -224,17 +224,67 @@ module CQL
         {% end %}
       end
 
+      # Options of `validate` and `validate_with` that are not predicates.
+      RULE_OPTIONS = %w[message on if unless allow_nil allow_blank]
+
       macro validate(attribute, **options)
         {% valid_predicates = %w[eq exclude gt gte in lt lte match size presence required confirmation accept] %}
         {% for predicate, expected_value in options %}
-          {% unless ["message", "on"].includes?(predicate.stringify) || valid_predicates.includes?(predicate.stringify) %}
-            {{ raise "CQL validation error in #{@type}: unsupported predicate `#{predicate}` for `#{attribute}`. Supported predicates: #{valid_predicates.join(", ")}." }}
+          {% unless ::CQL::ActiveRecord::Validations::RULE_OPTIONS.includes?(predicate.stringify) || valid_predicates.includes?(predicate.stringify) %}
+            {{ raise "CQL validation error in #{@type}: unsupported predicate `#{predicate}` for `#{attribute}`. Supported predicates: #{valid_predicates.join(", ").id}; options: #{::CQL::ActiveRecord::Validations::RULE_OPTIONS.join(", ").id}." }}
           {% end %}
         {% end %}
         {% if options[:on] && !options[:on].is_a?(SymbolLiteral) %}
           {{ raise "CQL validation error in #{@type}: `on:` for `#{attribute}` must be a symbol such as :create or :update, got #{options[:on]}." }}
         {% end %}
+        {% for key in [:if, :unless] %}
+          {% if options[key] && !options[key].is_a?(SymbolLiteral) %}
+            {{ raise "CQL validation error in #{@type}: `#{key.id}:` for `#{attribute}` must name a method, such as :published?, got #{options[key]}." }}
+          {% end %}
+        {% end %}
+        {% for key in [:allow_nil, :allow_blank] %}
+          {% if options.keys.any? { |given| given.stringify == key.id.stringify } && !options[key].is_a?(BoolLiteral) %}
+            {{ raise "CQL validation error in #{@type}: `#{key.id}:` for `#{attribute}` must be true or false, got #{options[key]}." }}
+          {% end %}
+        {% end %}
         {% @type.constant(:SCHEMA_VALIDATIONS) << {attribute, options} %}
+      end
+
+      # Registers a method that checks the record and calls `errors.add`. It runs after the `validate` rules, in
+      # declaration order, with the same `on:`, `if:` and `unless:` options.
+      #
+      # ```
+      # validate_with :ends_after_start, on: :create, if: :scheduled?
+      # ```
+      macro validate_with(method, **options)
+        {% for key, value in options %}
+          {% unless %w[on if unless].includes?(key.stringify) %}
+            {{ raise "CQL validation error in #{@type}: `validate_with #{method}` takes on:, if: and unless:, not `#{key}:`." }}
+          {% end %}
+        {% end %}
+        {% unless method.is_a?(SymbolLiteral) %}
+          {{ raise "CQL validation error in #{@type}: `validate_with` takes a method name such as :check_dates, got #{method}." }}
+        {% end %}
+        {% if options[:on] && !options[:on].is_a?(SymbolLiteral) %}
+          {{ raise "CQL validation error in #{@type}: `on:` for `#{method}` must be a symbol such as :create or :update, got #{options[:on]}." }}
+        {% end %}
+        {% for key in [:if, :unless] %}
+          {% if options[key] && !options[key].is_a?(SymbolLiteral) %}
+            {{ raise "CQL validation error in #{@type}: `#{key.id}:` for `#{method}` must name a method, such as :published?, got #{options[key]}." }}
+          {% end %}
+        {% end %}
+        {% @type.constant(:METHOD_VALIDATIONS) << {method, options} %}
+      end
+
+      # :nodoc:
+      # Whether *value* is blank for `allow_blank:`: nil, an empty or whitespace String, or an empty collection.
+      def self.blank?(value) : Bool
+        case value
+        when Nil    then true
+        when String then value.blank?
+        else
+          value.responds_to?(:empty?) ? value.empty? : false
+        end
       end
 
       # Whether a rule declared with `on: on` runs in *context*; a rule without `on:` runs in every context.
@@ -261,11 +311,30 @@ module CQL
         {% chain = ([type_validator] + type_validator.ancestors).select { |type| !type.module? && type.has_constant?(:SCHEMA_VALIDATIONS) } %}
         {% all_validations = [] of Nil %}
         {% all_validators = [] of Nil %}
+        {% all_method_validations = [] of Nil %}
         {% for index in (1..chain.size) %}
           {% all_validations = all_validations + chain[chain.size - index].constant(:SCHEMA_VALIDATIONS) %}
           {% all_validators = all_validators + chain[chain.size - index].constant(:SCHEMA_VALIDATORS) %}
+          {% all_method_validations = all_method_validations + chain[chain.size - index].constant(:METHOD_VALIDATIONS) %}
         {% end %}
         {% all_validators = all_validators.uniq %}
+        {% all_method_validations = all_method_validations.uniq %}
+        {% method_owners = ([type_validator] + type_validator.ancestors).reject { |type| type.type_vars.size > 0 } %}
+        {% for rule in all_method_validations %}
+          {% unless method_owners.any? { |type| type.methods.any? { |method| method.name == rule[0].id.stringify } } %}
+            {{ raise "CQL validation error in #{type_validator}: `validate_with #{rule[0]}` names no method. Define `#{rule[0].id}`, which calls errors.add for what is wrong." }}
+          {% end %}
+        {% end %}
+        {% for rule in all_validations + all_method_validations %}
+          {% for key in [:if, :unless] %}
+            {% condition = rule[1][key] %}
+            {% if condition %}
+              {% unless method_owners.any? { |type| type.methods.any? { |method| method.name == condition.id.stringify } } %}
+                {{ raise "CQL validation error in #{type_validator}: `#{key.id}: :#{condition.id}` for `#{rule[0]}` names no method. Define `#{condition.id}`, returning true when the rule should #{key == :unless ? "be skipped".id : "run".id}." }}
+              {% end %}
+            {% end %}
+          {% end %}
+        {% end %}
         {% for validation in all_validations %}
           {% name = validation[0] %}
           {% options = validation[1] %}
@@ -284,36 +353,62 @@ module CQL
         # Runs this class's `Validator`; defined here so the name resolves in the class itself, not
         # in the scope of the parent that defines `errors`.
         private def cql_validation_errors(context : Symbol?)
-          Validator.validate(self, context)
+          Validator.validate(self, context, cql_rule_conditions(context))
+        end
+
+        # Whether each `validate` rule runs in *context*, in rule order: its `on:`, then its `if:` / `unless:`,
+        # which are called only for a rule of this context. Read here, in the model, so they may be private.
+        private def cql_rule_conditions(context : Symbol?) : Array(Bool)
+          conditions = [] of Bool
+          {% for validation in all_validations %}
+            {% options = validation[1] %}
+            conditions << (::CQL::ActiveRecord::Validations.applies?({{options[:on]}}, context) {% if options[:if] %}&& !!{{options[:if].id}}{% end %} {% if options[:unless] %}&& !{{options[:unless].id}}{% end %})
+          {% end %}
+          conditions
+        end
+
+        # Runs the `validate_with` methods that apply in *context*.
+        private def cql_method_validations(context : Symbol?) : Nil
+          {% for rule in all_method_validations %}
+            {% options = rule[1] %}
+            if ::CQL::ActiveRecord::Validations.applies?({{options[:on]}}, context) {% if options[:if] %}&& {{options[:if].id}}{% end %} {% if options[:unless] %}&& !{{options[:unless].id}}{% end %}
+              {{rule[0].id}}
+            end
+          {% end %}
         end
 
         class Validator
-          def self.validate(instance : {{type_validator}}, context : Symbol? = nil)
+          def self.validate(instance : {{type_validator}}, context : Symbol?, conditions : Array(Bool))
             rules = Array(Constraint | CustomValidator).new
-            validations(rules, instance, context)
+            validations(rules, instance, context, conditions)
             rules.reduce([] of Error) do |errors, rule|
               errors + rule.valid?
             end
           end
 
-          private def self.validations(rules, instance, context : Symbol?)
+          private def self.validations(rules, instance, context : Symbol?, conditions : Array(Bool))
             {% for validator in all_validators %}
             rules << {{validator}}.new(instance)
             {% end %}
 
             rules << Constraint.new do |rule, errors|
-              {% for validation in all_validations %}
+              {% for validation, rule_index in all_validations %}
                 {% name = validation[0] %}
                 {% options = validation[1] %}
-                if ::CQL::ActiveRecord::Validations.applies?({{options[:on]}}, context)
+                # The getter is read only for a rule that runs; `!value.nil?` narrows it for the predicates under
+                # allow_nil: / allow_blank:.
+                {% value = "value_#{rule_index}".id %}
+                if conditions[{{rule_index}}]
+                  {{value}} = instance.{{name.id}}
+                  if {% if options[:allow_blank] == true %}!{{value}}.nil? && !::CQL::ActiveRecord::Validations.blank?({{value}}){% elsif options[:allow_nil] == true %}!{{value}}.nil?{% else %}true{% end %}
                   {% for predicate, expected_value in options %}
-                    {% if !["message", "on"].includes?(predicate.stringify) %}
+                    {% if !::CQL::ActiveRecord::Validations::RULE_OPTIONS.includes?(predicate.stringify) %}
                       {% if predicate.stringify == "confirmation" %}
-                      unless rule.confirmation?(instance.{{name.id}}, instance.{{expected_value.id}})
+                      unless rule.confirmation?({{value}}, instance.{{expected_value.id}})
                         errors << Error.new(:{{name.id}}, {{options[:message] || "#{name.id} confirmation doesn't match"}}, :confirmation)
                       end
                       {% else %}
-                      unless rule.{{predicate.id}}?(instance.{{name.id}}, {{expected_value}})
+                      unless rule.{{predicate.id}}?({{value}}, {{expected_value}})
                         {% default_msg = "Invalid #{name.id}" %}
                         {% if predicate.stringify == "required" %}
                           {% default_msg = "#{name.id} is required" %}
@@ -345,6 +440,7 @@ module CQL
                       {% end %}
                     {% end %}
                   {% end %}
+                  end
                 end
               {% end %}
             end
@@ -355,11 +451,13 @@ module CQL
       macro included
         SCHEMA_VALIDATORS  = [] of Nil
         SCHEMA_VALIDATIONS = [] of Nil
+        METHOD_VALIDATIONS = [] of Nil
 
         # A subclass declares its own rules and gets its own `Validator`, which also checks the parent's.
         macro inherited
           SCHEMA_VALIDATORS  = [] of Nil
           SCHEMA_VALIDATIONS = [] of Nil
+          METHOD_VALIDATIONS = [] of Nil
 
           macro finished
             create_validator
@@ -405,7 +503,10 @@ module CQL
         # errors its `before_validation` callbacks added are kept.
         private def run_validations(context : Symbol?, fresh : Bool) : ::CQL::Errors
           errors = (fresh ? nil : @cql_errors) || reset_errors
-          errors.concat(cql_validation_errors(context || default_validation_context))
+          context ||= default_validation_context
+          errors.concat(cql_validation_errors(context))
+          cql_method_validations(context)
+          errors
         end
 
         private def reset_errors : ::CQL::Errors

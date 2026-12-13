@@ -27,8 +27,16 @@ The default message is what `errors.map(&.message)` returns.
 | **`accept`** | `true`, a value, or an `Array` | `true`: one of `true "true" "1" "on" "yes"`; otherwise equal to the value or in the array | `terms must be accepted` |
 | **`message`** | `String` | | Replaces the default message of every failing rule in that call |
 | **`on`** | `:create`, `:update` or another `Symbol` | | Runs the call's rules only in that context: `on: :create` while the record is new, `on: :update` once it is saved |
+| **`if`** | `Symbol` (a method) | | Runs the call's rules only when the method returns a truthy value |
+| **`unless`** | `Symbol` (a method) | | Skips the call's rules when the method returns a truthy value |
+| **`allow_nil`** | `true` | | Skips the call's rules when the value is `nil`; the predicates then see a non-nil value |
+| **`allow_blank`** | `true` | | Skips the call's rules when the value is `nil`, a blank `String` or an empty collection |
 
-A `nil` value fails every predicate, so rules on a nilable getter also reject `nil`. Messages interpolate the option's source text, as in `Time.utc(2020, 1, 1)`.
+`validate_with :method, on:, if:, unless:` registers a method that calls `errors.add`; it runs after the `validate`
+rules, in declaration order. A condition or method name that the model does not define fails at compile time.
+
+A `nil` value fails every predicate, so rules on a nilable getter also reject `nil` unless `allow_nil:` or
+`allow_blank:` is set. `allow_blank:` does not count `false` as blank. Messages interpolate the option's source text, as in `Time.utc(2020, 1, 1)`.
 
 <details>
 <summary>A model that uses every predicate</summary>

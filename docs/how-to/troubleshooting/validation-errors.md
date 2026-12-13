@@ -94,7 +94,7 @@ have their own names: see [Constraint violations](../../reference/error-codes.md
 ## Fix validations that do not compile
 
 ```text
-Error: CQL validation error in Signup: unsupported predicate `format` for `:email`. Supported predicates: "eq, exclude, gt, gte, in, lt, lte, match, size, presence, required, confirmation, accept".
+Error: CQL validation error in Signup: unsupported predicate `format` for `:email`. Supported predicates: eq, exclude, gt, gte, in, lt, lte, match, size, presence, required, confirmation, accept; options: message, on, if, unless, allow_nil, allow_blank.
 Error: CQL validation error in Signup: unknown attribute `:emial`. Define a readable property or getter for `:emial` before calling `validate ::emial`.
 ```
 

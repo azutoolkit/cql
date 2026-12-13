@@ -3533,8 +3533,12 @@
 - id: validations.validate-method-name-ar-style-method-reference-validator
   area: Validations & callbacks
   feature: validate :method_name (AR-style method reference validator)
-  status: missing
-  gap: validate takes an attribute plus predicates; it cannot reference a validation method.
+  status: done
+  evidence:
+  - spec/patterns/active_record/conditional_rules_spec.cr
+  source:
+  - src/active_record/validations.cr
+  gap: Named validate_with (validate takes an attribute), with on:, if:, unless:.
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.unified-validates-macro-ar-style-validates-field-presence-tr
   area: Validations & callbacks
@@ -3583,14 +3587,17 @@
 - id: validations.conditional-validations-if-unless-as-symbol-method-reference
   area: Validations & callbacks
   feature: 'Conditional validations (if:, unless: as Symbol method references)'
-  status: missing
-  gap: 'validate has no if:/unless: options.'
+  status: done
+  evidence:
+  - spec/patterns/active_record/conditional_rules_spec.cr
+  source:
+  - src/active_record/validations.cr
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.conditional-validations-if-unless-as-lambda-proc
   area: Validations & callbacks
   feature: 'Conditional validations (if:/unless: as lambda/proc)'
   status: missing
-  gap: 'validate has no if:/unless: options.'
+  gap: 'if:/unless: take a method name only; no lambda or proc.'
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.errors-api-add-full-messages-where-of-type-include-attribute
   area: Validations & callbacks
@@ -3666,8 +3673,11 @@
 - id: validations.conditional-callbacks-if-unless-on-lifecycle-callbacks
   area: Validations & callbacks
   feature: 'Conditional callbacks (if:, unless: on lifecycle callbacks)'
-  status: missing
-  gap: Callback macros take a method name only; no if:/unless:.
+  status: done
+  evidence:
+  - spec/patterns/active_record/conditional_rules_spec.cr
+  source:
+  - src/active_record/callbacks.cr
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.after-commit-after-rollback-after-create-commit-after-update
   area: Validations & callbacks
@@ -3756,8 +3766,12 @@
 - id: validations.on-array-of-contexts-and-on-for-before-validation-after-vali
   area: Validations & callbacks
   feature: 'on: array of contexts and on: for before_validation/after_validation callbacks'
-  status: missing
-  gap: 'on: must be a single symbol; callbacks have no on:.'
+  status: partial
+  evidence:
+  - spec/patterns/active_record/conditional_rules_spec.cr
+  source:
+  - src/active_record/callbacks.cr
+  gap: 'Validation and save callbacks take on: :create or :update; on: is a single symbol, not an array.'
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.multi-attribute-form-for-every-validates-of-macro
   area: Validations & callbacks
