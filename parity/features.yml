@@ -291,14 +291,15 @@
   feature: Constraint-violation exception mapping (RecordNotUnique, InvalidForeignKey, NotNullViolation, ValueTooLong)
   status: partial
   evidence:
-  - spec/postgres/live_spec.cr
-  - spec/postgres/async_engine_spec.cr
-  - spec/postgres/wire_spec.cr
+  - spec/core/constraint_errors_spec.cr
+  - spec/postgres/constraint_errors_live_spec.cr
   source:
+  - src/exceptions.cr
+  - src/executor.cr
   - src/postgres/errors.cr
-  gap: Only the native PostgreSQL driver maps SQLSTATEs (UniqueViolation, ForeignKeyViolation, NotNullViolation, CheckViolation); no ValueTooLong and no adapter-neutral
-    classes for MySQL/SQLite.
-  phase: Later
+  gap: No ValueTooLong; a deferred foreign key failing at COMMIT and SQL on a raw DB::Connection are not translated (MySQL and CockroachDB
+    run live in validation/dialect_spec.cr).
+  phase: Phase 1 (callbacks, validations, errors)
 - id: adapters.statement-failure-wrapper-carrying-sql-and-binds-statementin
   area: Adapters & connections
   feature: Statement failure wrapper carrying sql and binds (StatementInvalid)
@@ -1512,10 +1513,11 @@
   evidence:
   - spec/patterns/active_record/error_handling_spec.cr
   - spec/core/error_hierarchy_spec.cr
+  - spec/core/constraint_errors_spec.cr
   source:
   - src/exceptions.cr
-  gap: RecordInvalid, RecordNotSaved, RecordNotFound, OptimisticLockError under CQL::Error; no RecordNotUnique / StatementInvalid family (driver errors pass through),
-    no RecordNotDestroyed.
+  gap: RecordInvalid, RecordNotSaved, RecordNotFound, OptimisticLockError under CQL::Error, and the StatementInvalid family for constraint violations (RecordNotUnique,
+    InvalidForeignKey, NotNullViolation, CheckViolation); other driver errors pass through untranslated, and there is no RecordNotDestroyed.
   phase: Phase 6 (persistence and associations)
 - id: core.alias-attribute
   area: Core persistence & attributes

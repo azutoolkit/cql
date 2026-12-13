@@ -44,8 +44,8 @@ describe CQL::ActiveRecord::Insertable do
       end
     end
 
-    it "raises SQLite3::Exception when required fields with NOT NULL constraint are missing" do
-      expect_raises(SQLite3::Exception) do
+    it "raises CQL::NotNullViolation when required fields with NOT NULL constraint are missing" do
+      expect_raises(CQL::NotNullViolation) do
         TestUser.create!(
           name: "John Doe",
           email: "john@example.com"
@@ -107,12 +107,12 @@ describe CQL::ActiveRecord::Insertable do
       # This test assumes create! with a hash bypasses model validations similar to **fields,
       # and would hit DB error for NOT NULL if not provided and constraint exists.
       # If it's expected to run validations, the expectation should change.
-      expect_raises(SQLite3::Exception) do # Or specific validation error if create! is changed to validate
+      expect_raises(CQL::NotNullViolation) do # Or specific validation error if create! is changed to validate
         TestUser.create!({
           :name  => "J",             # Potentially invalid by model validation
           :email => "invalid-email", # Potentially invalid by model validation
           # age: 0,                 # Potentially invalid by model validation
-          # password: "password123" # Missing age and password for SQLite3::Exception if they are NOT NULL
+          # password: "password123" # Missing age and password for CQL::NotNullViolation if they are NOT NULL
         })
       end
     end

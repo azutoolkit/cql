@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Constraint violations raise the same names on every database and driver: `CQL::RecordNotUnique`,
+  `CQL::InvalidForeignKey`, `CQL::NotNullViolation` and `CQL::CheckViolation`, modules that include
+  `CQL::StatementInvalid` (`message`, `constraint`, `table`), so `rescue ex : CQL::RecordNotUnique` works on SQLite,
+  MySQL, PostgreSQL and CockroachDB. The native PostgreSQL driver's `UniqueViolation`, `ForeignKeyViolation`,
+  `NotNullViolation` and `CheckViolation` include them and are otherwise unchanged; the `sqlite3`, `mysql` and `pg`
+  shards' errors become `CQL::ConstraintError` subclasses (`Unique`, `ForeignKey`, `NotNull`, `Check`; `kind`,
+  `columns`, and the driver's error as `cause`). Every statement run through `CQL::Execution.run` (queries, inserts,
+  updates, deletes, `schema.exec`, models) is translated by a new dialect hook `constraint_error`; a deferred foreign key
+  failing at `COMMIT` and SQL on a raw `DB::Connection` are not. Statement telemetry still records the driver's error.
 - `validation/migration_dsl_live_spec.cr` runs every verb of the migration DSL, and its inverse, against a live
   server (SQLite, PostgreSQL, MySQL, CockroachDB), plus a `change` migration up and down through `Migrator` with
   decimals and a generated column read back through a model. CI's live-dialect job runs it on each server.
@@ -55,6 +64,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A constraint violation from the `sqlite3`, `mysql` or `pg` shard is raised as a `CQL::ConstraintError` (see Added)
+  instead of the driver's `SQLite3::Exception`, bare `Exception` or `PQ::PQError`, which is now its `cause`. Rescue
+  `CQL::RecordNotUnique` and the other new names, or `CQL::Error`.
 - On SQLite, `schema.database.columns` and the schema dump now list generated columns (they read `pragma_table_xinfo`). Before, such a column was left out, and an index on it was left out of the dump with a note. The dump of a table that has one differs once from an earlier file.
 - `Table#time` is now the helper that declares a time of day, so a column named `time` is no longer reached as `schema.events.time`: use `schema.events.columns[:time]`, as for a column named `text`, `date` or `json`.
 - The schema dump writes a composite primary key as `primary_key [...]` after its columns. It used to write `unique [...]` with a comment, so a database rebuilt from the file had a unique constraint in place of its primary key. The key's columns are written as required, also where SQLite let them be null.

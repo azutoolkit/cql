@@ -119,7 +119,7 @@ Drivers echo values unquoted too (a trigger's `RAISE` text, `Key (email)=(alice@
 ### What Can Still Carry Values
 
 - **Cause chains.** A wrapped error keeps its message, and `Log.error(exception: ex)` or an unhandled exception prints it after `Caused by:`.
-- **Driver exceptions.** A rejected statement raises the driver's own exception, also telemetry's `event.error`: `SQLite3::Exception`, `PQ::PQError`, MySQL's `Duplicate entry 'alice@example.com'`. Redact its message before you log it. The native driver's `ServerError#server_message` and `#detail` keep the server's wording.
+- **Driver exceptions.** A rejected statement raises the driver's own exception, and telemetry's statement `event.error` is always that one: `SQLite3::Exception`, `PQ::PQError`, MySQL's `Duplicate entry 'alice@example.com'`. A [constraint violation](../reference/error-codes.md#constraint-violations) is raised as a `CQL::ConstraintError` instead (also a transaction event's `error`), with the same message and the driver's error as `cause`, so MySQL's duplicate value is still in it. Redact its message before you log it. The native driver's `ServerError#server_message` and `#detail` keep the server's wording.
 - **crystal-db's Debug log.** The SQLite, MySQL and `pg` shard drivers list bound values when `db` logs at Debug, and a linked `pg` shard takes `postgres://` whatever the require order. Bind `db` at Info or above in production.
 - **The opt-ins.** `capture_params` and `include_params` put values back in events and logs; keep them for development. See [Telemetry](../how-to/observability/telemetry.md#capture-parameters-and-tag-events).
 

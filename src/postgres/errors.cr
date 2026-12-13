@@ -141,15 +141,19 @@ module CQL::Postgres
   end
 
   class UniqueViolation < IntegrityViolation
+    include ::CQL::RecordNotUnique
   end
 
   class ForeignKeyViolation < IntegrityViolation
+    include ::CQL::InvalidForeignKey
   end
 
   class NotNullViolation < IntegrityViolation
+    include ::CQL::NotNullViolation
   end
 
   class CheckViolation < IntegrityViolation
+    include ::CQL::CheckViolation
   end
 
   class TransactionRollback < ServerError

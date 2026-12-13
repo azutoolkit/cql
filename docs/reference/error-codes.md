@@ -62,6 +62,51 @@ end
 | `change_column`, `add_foreign_key`, `remove_foreign_key`, `add_check`, `remove_check`, `add_unique`, `remove_unique`, `change_default`, `change_null`, `rename_index` in `schema.alter`; `add_column` with a `"CURRENT_TIMESTAMP"` default on a `Time` column | SQLite | `SQLiteUnsupportedFeatureError` |
 | `check`; `add_check`, `remove_check` in `schema.alter` | MySQL | `MySqlUnsupportedFeatureError` |
 
+## Constraint violations
+
+A statement the database refuses for a unique, foreign key, not-null or check constraint raises an error that carries
+one of four names, on every engine. They are modules, so `rescue` works with any of them:
+
+| Name | Violation | PostgreSQL SQLSTATE |
+| :--- | :--- | :--- |
+| **`CQL::RecordNotUnique`** | a unique index, unique constraint or primary key | `23505` |
+| **`CQL::InvalidForeignKey`** | inserting a missing parent, or deleting a parent that has children | `23503` |
+| **`CQL::NotNullViolation`** | `NULL` in a `NOT NULL` column (MySQL: also an omitted column with no default) | `23502` |
+| **`CQL::CheckViolation`** | a check constraint | `23514` |
+
+All four include **`CQL::StatementInvalid`**, which gives `message` (the database's), `constraint` and `table`
+(`nil` when the database does not say them).
+
+| Engine | Class raised | `constraint` | `table` |
+| :--- | :--- | :--- | :--- |
+| Native PostgreSQL driver (also CockroachDB) | its own `CQL::Postgres::UniqueViolation`, `ForeignKeyViolation`, `NotNullViolation`, `CheckViolation`, unchanged | yes | yes |
+| `pg` shard (PostgreSQL, CockroachDB) | `CQL::ConstraintError::Unique`, `ForeignKey`, `NotNull`, `Check` (`< CQL::ConstraintError < CQL::Error`) | yes | yes |
+| MySQL | the same `CQL::ConstraintError` subclasses | unique, foreign key and check | unique (MySQL 8.0.19+) and foreign key |
+| SQLite | the same `CQL::ConstraintError` subclasses | check, and an expression index's name | unique and not null |
+
+A `CQL::ConstraintError` also has `kind` (`Unique`, `ForeignKey`, `NotNull`, `Check`), `columns` (`["email"]` where
+the database names them: SQLite unique and not null, MySQL not null, the `pg` shard's not null) and `cause`, the
+driver's own exception.
+
+```crystal
+begin
+  User.create!(email: "ada@example.com")
+rescue ex : CQL::RecordNotUnique
+  ex.constraint # => "idx_users_email" (nil on SQLite, which names the columns instead)
+end
+```
+
+Not translated: a deferred foreign key that fails at `COMMIT` (the transaction raises the driver's error), SQL
+sent on a raw `DB::Connection` taken from `schema.transaction` or `with_connection`, and MySQL errors in a language
+other than English (the `mysql` shard drops the error number, so CQL reads the message; set `lc_messages=en_US`).
+`message` is the database's own: MySQL's names the duplicate value (`Duplicate entry 'ada@example.com' ...`), so redact
+it before logging. `StatementInvalid` covers these four violations only, not every failed statement.
+
+{% hint style="info" %}
+The `sqlite3` shard raises a failed statement's error a second time when it closes that statement, which happens
+when the schema's pool is closed (`schema.close`). That error is the driver's own and is not translated.
+{% endhint %}
+
 ## Active Record errors
 
 | Class | Raised by | Message |
@@ -135,7 +180,7 @@ All inherit from `CQL::Postgres::Error < CQL::Error`. Messages never contain cre
 | Subclass | SQLSTATE | Parent |
 | :--- | :--- | :--- |
 | `IntegrityViolation` | class `23` | `ServerError` |
-| `UniqueViolation` / `ForeignKeyViolation` / `NotNullViolation` / `CheckViolation` | `23505` / `23503` / `23502` / `23514` | `IntegrityViolation` |
+| `UniqueViolation` / `ForeignKeyViolation` / `NotNullViolation` / `CheckViolation` | `23505` / `23503` / `23502` / `23514` | `IntegrityViolation`; each also includes `CQL::RecordNotUnique` / `InvalidForeignKey` / `NotNullViolation` / `CheckViolation` ([Constraint violations](#constraint-violations)) |
 | `TransactionRollback` | class `40` | `ServerError` |
 | `SerializationFailure` / `DeadlockDetected` | `40001` / `40P01` | `TransactionRollback` |
 | `SyntaxOrAccessError` | class `42` | `ServerError` |
@@ -156,7 +201,7 @@ All inherit from `CQL::Postgres::Error < CQL::Error`. Messages never contain cre
 | `DB::ConnectionRefused` | Opening a connection fails (crystal-db's first connect; the native driver maps transport and TLS failures to it) | |
 | `DB::PoolTimeout`, `DB::PoolRetryAttemptsExceeded` | A saturated pool; a failed lazy reconnect | |
 | `URI::Error` | `CQL.build_schema` with a `db` URL `URI.parse` rejects, such as `sqlite3://:memory:` | `"Invalid URI: bad port at character 11"` |
-| Driver errors (`SQLite3::Exception`, MySQL and `pg` errors, `CQL::Postgres::ServerError`) | A statement the database rejects | |
+| Driver errors (`SQLite3::Exception`, MySQL and `pg` errors, `CQL::Postgres::ServerError`) | A statement the database rejects, other than a [constraint violation](#constraint-violations) | |
 
 ## `ArgumentError`
 

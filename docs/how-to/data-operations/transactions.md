@@ -91,6 +91,24 @@ propagates, everything rolls back. To go on after a statement that may fail, run
 On PostgreSQL a statement that fails outside one aborts the whole transaction: a block that rescues its error and
 returns gets `CQL::Postgres::TransactionAborted` from the native driver at COMMIT, and nothing is committed.
 
+## Skip a Duplicate and Go On
+
+```crystal
+AppDB.transaction do
+  emails.each do |email|
+    AppDB.transaction do              # a savepoint per row
+      User.create!(name: "", email: email)
+    end
+  rescue CQL::RecordNotUnique         # same name on every database and driver
+    next                              # only this row's savepoint was undone
+  end
+end
+```
+
+A unique violation raises an error that is a `CQL::RecordNotUnique` on every database; foreign key, not-null and
+check violations have their own names ([Constraint violations](../../reference/error-codes.md#constraint-violations)).
+The savepoint is what lets the transaction go on, on PostgreSQL in particular.
+
 ## Change the Schema Inside a Transaction
 
 {% tabs %}

@@ -16,6 +16,28 @@ module Expression
       "MySQL"
     end
 
+    MYSQL_DUPLICATE      = /\ADuplicate entry '.*' for key '(?:([^'.]+)\.)?([^']+)'\z/m
+    MYSQL_FOREIGN_KEY    = /\ACannot (?:add or update a child|delete or update a parent) row: a foreign key constraint fails \(`[^`]*`\.`([^`]+)`, CONSTRAINT `([^`]+)`/
+    MYSQL_NOT_NULL       = /\A(?:Column '([^']+)' cannot be null|Field '([^']+)' doesn't have a default value)\z/
+    MYSQL_CHECK_VIOLATED = /\ACheck constraint '([^']+)' is violated\.?\z/
+
+    # The `mysql` shard raises a bare `Exception` with the server's message and drops the error number, so the
+    # kind comes from the message (MySQL 8 wording; `Duplicate entry ... for key 'table.index'`). A strict-mode
+    # insert that leaves out a `NOT NULL` column without a default is a not-null violation too.
+    def constraint_error(error : Exception) : CQL::ConstraintError?
+      return unless error.class == ::Exception
+      message = error.message.to_s
+      if match = message.match(MYSQL_DUPLICATE)
+        CQL::ConstraintError.build(:unique, error, constraint: match[2], table: match[1]?)
+      elsif match = message.match(MYSQL_FOREIGN_KEY)
+        CQL::ConstraintError.build(:foreign_key, error, constraint: match[2], table: match[1])
+      elsif match = message.match(MYSQL_NOT_NULL)
+        CQL::ConstraintError.build(:not_null, error, columns: [(match[1]? || match[2]).to_s])
+      elsif match = message.match(MYSQL_CHECK_VIOLATED)
+        CQL::ConstraintError.build(:check, error, constraint: match[1])
+      end
+    end
+
     def format_json_text(column : String, path_placeholder : String) : String
       "JSON_UNQUOTE(JSON_EXTRACT(#{column}, #{path_placeholder}))"
     end

@@ -102,11 +102,11 @@ schema.exec("ALTER TABLE posts_new RENAME TO posts")
 ## Foreign key violation
 
 ```text
-SQLite3::Exception: FOREIGN KEY constraint failed
+CQL::ConstraintError::ForeignKey: FOREIGN KEY constraint failed
 CQL::Postgres::ForeignKeyViolation: ERROR: insert or update on table "posts" violates foreign key constraint "posts_user_id_fkey" (SQLSTATE 23503)
 ```
 
-**Cause:** a row points at a parent that does not exist. Insert parents first, or make the column nullable and use `on_delete: :set_null`. SQLite checks foreign keys only with `foreign_keys=1`, which `CQL.build_schema` adds.
+**Cause:** a row points at a parent that does not exist. Insert parents first, or make the column nullable and use `on_delete: :set_null`. Both are a `CQL::InvalidForeignKey`. SQLite checks foreign keys only with `foreign_keys=1`, which `CQL.build_schema` adds.
 
 ## Schema update failed
 

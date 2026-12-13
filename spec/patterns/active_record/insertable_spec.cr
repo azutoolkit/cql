@@ -377,7 +377,7 @@ describe CQL::ActiveRecord::Insertable do
           updated_at: Time.utc
         )
       rescue ex
-        ex.should be_a(SQLite3::Exception)
+        ex.should be_a(CQL::RecordNotUnique)
         ex.message.should eq("UNIQUE constraint failed: insertable_spec_users.email")
       end
 

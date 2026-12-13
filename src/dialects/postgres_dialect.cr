@@ -254,6 +254,18 @@ module Expression
       error.is_a?(CQL::Postgres::TransactionAborted | CQL::Postgres::ConnectionClosed)
     end
 
+    # The `pg` shard's error, by SQLSTATE. CQL's own driver raises classes that already carry the names.
+    def constraint_error(error : Exception) : CQL::ConstraintError?
+      {% if @top_level.has_constant?(:PQ) %}
+        if error.is_a?(PQ::PQError) && (kind = CQL::ConstraintError::SQLSTATE_KINDS[error.field_message(:code).to_s]?)
+          column = error.field_message(:column_name)
+          return CQL::ConstraintError.build(kind, error, constraint: error.field_message(:constraint_name),
+            table: error.field_message(:table_name), columns: column ? [column] : [] of String)
+        end
+      {% end %}
+      nil
+    end
+
     private def definite_refusal?(severity : String, sqlstate : String) : Bool
       severity == "ERROR" && !sqlstate.starts_with?("08") && sqlstate != "40003"
     end

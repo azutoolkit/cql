@@ -64,7 +64,11 @@ module CQL
       monitor = CQL::Performance.monitor if track
       monitor = nil unless monitor.try &.enabled?
       unless Telemetry.observing? || monitor
-        return Telemetry.in_span(operation, sql) { executor.exec_query { |connection| yield connection } }
+        begin
+          return Telemetry.in_span(operation, sql) { executor.exec_query { |connection| yield connection } }
+        rescue ex
+          raise translated(executor, ex)
+        end
       end
 
       started = Time.instant
@@ -78,10 +82,16 @@ module CQL
         end
       rescue ex
         report(executor.adapter, operation, sql, params, started, connected, ex, nil, monitor)
-        raise ex
+        raise translated(executor, ex)
       end
       report(executor.adapter, operation, sql, params, started, connected, nil, result, monitor)
       result
+    end
+
+    # A driver's constraint violation as a `CQL::ConstraintError`, so every engine raises the same names; any other
+    # error unchanged. Telemetry has already recorded the driver's error.
+    private def self.translated(executor : Executor, error : Exception) : Exception
+      executor.adapter.dialect.constraint_error(error) || error
     end
 
     # A statement whose connection never arrived waited for it until it failed.

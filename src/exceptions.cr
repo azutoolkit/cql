@@ -187,6 +187,112 @@ module CQL
     end
   end
 
+  # ========== Constraint Violations ==========
+
+  # A statement the database refused over a constraint. Every engine's error carries one of the four names below,
+  # so `rescue ex : CQL::RecordNotUnique` works on SQLite, MySQL, PostgreSQL and CockroachDB alike: CQL's native
+  # PostgreSQL driver raises its own classes, which include them, and the other drivers' errors become a
+  # `ConstraintError` with the driver's error as `cause`. Only these violations carry it, not every failed statement.
+  module StatementInvalid
+    abstract def message : String?
+
+    # The constraint or index the database named, when it named one.
+    abstract def constraint : String?
+
+    # The table the database named, when it named one.
+    abstract def table : String?
+  end
+
+  # A unique index, unique constraint or primary key already holds the value.
+  module RecordNotUnique
+    include StatementInvalid
+  end
+
+  # A foreign key refused the row: its parent does not exist, or it still has children.
+  module InvalidForeignKey
+    include StatementInvalid
+  end
+
+  # A `NOT NULL` column was given no value.
+  module NotNullViolation
+    include StatementInvalid
+  end
+
+  # A check constraint refused the row.
+  module CheckViolation
+    include StatementInvalid
+  end
+
+  # The error a dialect makes of a driver's constraint violation (`Dialect#constraint_error`); the message is the
+  # database's, and the driver's error is the `cause`.
+  abstract class ConstraintError < Error
+    include StatementInvalid
+
+    enum Kind
+      Unique
+      ForeignKey
+      NotNull
+      Check
+    end
+
+    # The kind of each SQLSTATE in class 23 that CQL names (PostgreSQL and CockroachDB).
+    SQLSTATE_KINDS = {"23505" => Kind::Unique, "23503" => Kind::ForeignKey, "23502" => Kind::NotNull, "23514" => Kind::Check}
+
+    getter constraint : String?
+    getter table : String?
+    # The columns the database named (SQLite's unique and not-null messages, MySQL's not-null one), else empty.
+    getter columns : Array(String)
+
+    abstract def kind : Kind
+
+    def self.build(kind : Kind, cause : Exception, constraint : String? = nil, table : String? = nil,
+                   columns : Array(String) = [] of String) : ConstraintError
+      type = case kind
+             in .unique?      then Unique
+             in .foreign_key? then ForeignKey
+             in .not_null?    then NotNull
+             in .check?       then Check
+             end
+      type.new(cause.message, cause, constraint, table, columns)
+    end
+
+    protected def initialize(message : String?, cause : Exception, @constraint : String?, @table : String?, @columns : Array(String))
+      super(message, cause)
+    end
+
+    class Unique < ConstraintError
+      include RecordNotUnique
+
+      def kind : Kind
+        Kind::Unique
+      end
+    end
+
+    class ForeignKey < ConstraintError
+      include InvalidForeignKey
+
+      def kind : Kind
+        Kind::ForeignKey
+      end
+    end
+
+    class NotNull < ConstraintError
+      include NotNullViolation
+
+      def kind : Kind
+        Kind::NotNull
+      end
+    end
+
+    class Check < ConstraintError
+      include CheckViolation
+
+      def kind : Kind
+        Kind::Check
+      end
+    end
+  end
+
   # ========== Transaction Errors ==========
 
   # Raised when a transaction operation fails

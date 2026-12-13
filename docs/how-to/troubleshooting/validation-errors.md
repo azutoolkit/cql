@@ -72,11 +72,23 @@ User.update_all({:age => 0})                                  # one UPDATE, no v
 ## Catch duplicates
 
 ```text
-SQLite3::Exception: UNIQUE constraint failed: users.email
+CQL::ConstraintError::Unique: UNIQUE constraint failed: users.email
 CQL::Postgres::UniqueViolation: ERROR: duplicate key value violates unique constraint "idx_users_email" (SQLSTATE 23505)
 ```
 
-There is no `uniqueness` predicate, so a unique index raises these; to report a duplicate as a validation error, write a custom validator as in [Add Validations](../models/add-validations.md#write-a-custom-validator).
+A unique index raises these on save; every engine's error is a `CQL::RecordNotUnique`, so one `rescue` catches it:
+
+```crystal
+begin
+  user.save!
+rescue ex : CQL::RecordNotUnique
+  render_errors [{field: :email, message: "email is already taken"}]
+end
+```
+
+There is no `uniqueness` predicate; to report a duplicate before the insert, write a custom validator as in
+[Add Validations](../models/add-validations.md#write-a-custom-validator). Foreign key, not-null and check violations
+have their own names: see [Constraint violations](../../reference/error-codes.md#constraint-violations).
 
 ## Fix validations that do not compile
 

@@ -147,8 +147,9 @@ describe CQL::Insert do
       duplicate.call
       errors = [] of Exception?
       CQL::Telemetry.subscribe("insert_spec_failure") { |event| errors << event.error }
-      leaks = leaked_log_lines(SQLite3::Exception) { duplicate.call }
+      leaks = leaked_log_lines(CQL::RecordNotUnique) { duplicate.call }
       errors.compact.size.should eq 1
+      errors.compact.first.should be_a(SQLite3::Exception) # telemetry keeps the driver's error
       leaks.should be_empty
     ensure
       CQL::Telemetry.unsubscribe("insert_spec_failure")

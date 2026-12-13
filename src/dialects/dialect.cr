@@ -86,6 +86,12 @@ module Expression
       false
     end
 
+    # The `CQL::ConstraintError` a driver's constraint violation stands for, or nil for any other error (and for
+    # errors that already carry the `CQL::StatementInvalid` names). `Execution.run` raises it in the driver's place.
+    def constraint_error(error : Exception) : CQL::ConstraintError?
+      nil
+    end
+
     # Whether *error*, raised by COMMIT, surely means nothing committed (rollback hooks then run); false unless known.
     def commit_refused?(error : Exception) : Bool
       false

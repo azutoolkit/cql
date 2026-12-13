@@ -265,6 +265,34 @@ module Expression
       false
     end
 
+    # SQLite reports every violation as SQLITE_CONSTRAINT (19; the driver does not ask for extended codes), so the
+    # kind, table and columns come from the message: `UNIQUE constraint failed: users.email`,
+    # `NOT NULL constraint failed: users.name`, `FOREIGN KEY constraint failed`, `CHECK constraint failed: chk_age`.
+    def constraint_error(error : Exception) : CQL::ConstraintError?
+      {% if @top_level.has_constant?(:SQLite3) %}
+        return unless error.is_a?(SQLite3::Exception) && error.code & 0xff == 19
+        message = error.message.to_s
+        if match = message.match(/\A(UNIQUE|NOT NULL) constraint failed: (.+)\z/)
+          kind = match[1] == "UNIQUE" ? CQL::ConstraintError::Kind::Unique : CQL::ConstraintError::Kind::NotNull
+          return sqlite_constraint_on(kind, error, match[2])
+        end
+        return CQL::ConstraintError.build(:foreign_key, error) if message.starts_with?("FOREIGN KEY constraint failed")
+        if match = message.match(/\ACHECK constraint failed: (.+)\z/)
+          return CQL::ConstraintError.build(:check, error, constraint: match[1])
+        end
+      {% end %}
+      nil
+    end
+
+    # `index 'name'` for an expression index, else `table.column, table.column`.
+    private def sqlite_constraint_on(kind : CQL::ConstraintError::Kind, error : Exception, target : String) : CQL::ConstraintError
+      if match = target.match(/\Aindex '(.+)'\z/)
+        return CQL::ConstraintError.build(kind, error, constraint: match[1])
+      end
+      qualified = target.split(", ").map(&.split('.', 2))
+      CQL::ConstraintError.build(kind, error, table: qualified.first.first, columns: qualified.map(&.last))
+    end
+
     def format_json_text(column : String, path_placeholder : String) : String
       "CAST(json_extract(#{column}, #{path_placeholder}) AS TEXT)"
     end
