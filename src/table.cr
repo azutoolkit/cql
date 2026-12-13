@@ -943,6 +943,12 @@ module CQL
       @columns.values.select(&.version_number?)
     end
 
+    # :nodoc:
+    # Whether the database computes the column *name*, so that no statement writes it.
+    def generated_column?(name : Symbol) : Bool
+      !@columns[name]?.try(&.generated).nil?
+    end
+
     # Adds an exact decimal column: `NUMERIC(precision, scale)` (`DECIMAL` on MySQL). Without `precision:`
     # the database's own default applies: unbounded on PostgreSQL, `DECIMAL(10, 0)` on MySQL. SQLite keeps
     # 15 significant digits exactly. Query values are decimal text (`"19.99"`); a model reads the column as

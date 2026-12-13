@@ -65,7 +65,8 @@ module GeneratedColumnsSpec
   end
 end
 
-GENERATED_MODEL_DB = CQL::Schema.new(:gen_model_db, "sqlite3://#{File.tempname("cql_generated", ".db")}", CQL::Adapter::SQLite)
+GENERATED_MODEL_URL = "sqlite3://#{File.tempname("cql_generated", ".db")}"
+GENERATED_MODEL_DB  = CQL::Schema.new(:gen_model_db, GENERATED_MODEL_URL, CQL::Adapter::SQLite)
 
 GENERATED_MODEL_DB.table :gen_model_lines do
   primary :id, Int64
@@ -87,7 +88,188 @@ class GeneratedColumnsSpecLine
   end
 end
 
+# These models map the generated column: they read it, and never write it.
+class GeneratedColumnsSpecMappedLine
+  include CQL::ActiveRecord::Model(Int64)
+  db_context GENERATED_MODEL_DB, :gen_model_lines
+
+  property id : Int64?
+  property price : Int32
+  property quantity : Int32
+  property total : Int32?
+
+  def initialize(@price : Int32, @quantity : Int32, @total : Int32? = nil)
+  end
+end
+
+class GeneratedColumnsSpecTrackedLine
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::DirtyTracking
+  db_context GENERATED_MODEL_DB, :gen_model_lines
+
+  # Defaults: DirtyTracking's DB::Serializable initializer sets no field itself
+  property id : Int64?
+  property price : Int32 = 0
+  property quantity : Int32 = 0
+  property total : Int32? = nil
+
+  def initialize(@price : Int32, @quantity : Int32, @total : Int32? = nil)
+  end
+end
+
+GENERATED_MODEL_DB.table :gen_locked_lines do
+  primary :id, Int64
+  integer :price
+  integer :total, generated: "price * 2"
+  lock_version :version
+end
+
+class GeneratedColumnsSpecLockedLine
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::OptimisticLocking
+  db_context GENERATED_MODEL_DB, :gen_locked_lines
+
+  property id : Int64?
+  property price : Int32
+  property total : Int32?
+  property version : Int32 = 1
+
+  def initialize(@price : Int32)
+  end
+
+  optimistic_locking version_column: :version
+end
+
+# PostgreSQL when a server answers; the example goes pending otherwise and the schema is never used.
+GENERATED_PG_MODEL_DB = if postgres_available?
+                          CQL::Schema.new(:gen_model_pg, postgres_database_url, CQL::Adapter::Postgres)
+                        else
+                          CQL::Schema.new(:gen_model_pg, "sqlite3://#{File.tempname("cql_generated", ".db")}", CQL::Adapter::SQLite)
+                        end
+
+GENERATED_PG_MODEL_DB.table :gen_pg_model_lines do
+  primary :id, Int64
+  integer :price
+  integer :quantity
+  integer :total, generated: "price * quantity"
+end
+
+class GeneratedColumnsSpecPgLine
+  include CQL::ActiveRecord::Model(Int64)
+  db_context GENERATED_PG_MODEL_DB, :gen_pg_model_lines
+
+  property id : Int64?
+  property price : Int32
+  property quantity : Int32
+  property total : Int32?
+
+  def initialize(@price : Int32, @quantity : Int32)
+  end
+end
+
 describe "generated columns" do
+  describe "under a model that maps the column" do
+    before_each do
+      GENERATED_MODEL_DB.exec("DROP TABLE IF EXISTS gen_model_lines")
+      GENERATED_MODEL_DB.gen_model_lines.create!
+    end
+
+    after_each { GENERATED_MODEL_DB.exec("DROP TABLE IF EXISTS gen_model_lines") }
+
+    it "saves and updates without writing the column, and reads what the database computed" do
+      line = GeneratedColumnsSpecMappedLine.new(3, 4)
+      line.save!
+      line.total.should be_nil
+      line.reload!.total.should eq(12)
+
+      line.quantity = 5
+      line.save!
+      GeneratedColumnsSpecMappedLine.find!(line.id!).total.should eq(15)
+      GeneratedColumnsSpecMappedLine.where(total: 15).count.should eq(1)
+    end
+
+    it "leaves a value the record holds for the column out of the statement" do
+      line = GeneratedColumnsSpecMappedLine.new(3, 4, total: 99)
+      line.save!
+      line.price = 2
+      line.save!
+      GeneratedColumnsSpecMappedLine.find!(line.id!).total.should eq(8)
+    end
+
+    it "sends only the other changed columns under dirty tracking" do
+      line = GeneratedColumnsSpecTrackedLine.new(3, 4)
+      line.save!
+      line.price = 5
+      line.total = 99
+      line.save!
+      GeneratedColumnsSpecTrackedLine.find!(line.id!).total.should eq(20)
+    end
+
+    it "refuses a statement that names the column to write" do
+      message = "total is a generated column: the database computes it as price * quantity, so it is not written"
+      expect_raises(ArgumentError, message) { GeneratedColumnsSpecMappedLine.create!(price: 1, quantity: 1, total: 5) }
+      line = GeneratedColumnsSpecMappedLine.new(3, 4)
+      line.save!
+      expect_raises(ArgumentError, message) { GeneratedColumnsSpecMappedLine.update!(line.id!, total: 5) }
+      expect_raises(ArgumentError, message) { GENERATED_MODEL_DB.update.table(:gen_model_lines).set(total: 1).to_sql }
+      expect_raises(ArgumentError, message) { GENERATED_MODEL_DB.insert.into(:gen_model_lines).values(total: 1).to_sql }
+      GeneratedColumnsSpecMappedLine.find!(line.id!).total.should eq(12)
+    end
+
+    it "refuses the column in a bulk insert and in what a conflict refreshes, leaving the builder unchanged" do
+      message = "total is a generated column"
+      expect_raises(ArgumentError, message) { GeneratedColumnsSpecMappedLine.insert_all([{price: 1, quantity: 1, total: 5}]) }
+      GeneratedColumnsSpecMappedLine.count.should eq(0)
+      insert = GENERATED_MODEL_DB.insert.into(:gen_model_lines).values(id: 1, price: 1, quantity: 1).on_conflict(:id)
+      expect_raises(ArgumentError, message) { insert.do_update(:total) }
+
+      update = GENERATED_MODEL_DB.update.table(:gen_model_lines)
+      expect_raises(ArgumentError, message) { update.set(price: 2, total: 1) }
+      update.set(quantity: 3).to_sql.first.should_not contain("price")
+    end
+
+    it "skips the column through an explicit binding too" do
+      database = DB.open(GENERATED_MODEL_URL)
+      bound = GeneratedColumnsSpecMappedLine.on(CQL::Binding.new(database))
+      line = bound.create!(GeneratedColumnsSpecMappedLine.new(3, 4, total: 99))
+      line.quantity = 5
+      line.save!
+      bound.find!(line.id!).total.should eq(15)
+    ensure
+      database.try(&.close)
+    end
+
+    it "updates under an optimistic lock" do
+      GENERATED_MODEL_DB.exec("DROP TABLE IF EXISTS gen_locked_lines")
+      GENERATED_MODEL_DB.gen_locked_lines.create!
+      line = GeneratedColumnsSpecLockedLine.new(3)
+      line.save!
+      line = GeneratedColumnsSpecLockedLine.find!(line.id!)
+      line.total.should eq(6)
+      line.price = 4
+      line.update!
+      line.version.should eq(2)
+      GeneratedColumnsSpecLockedLine.find!(line.id!).total.should eq(8)
+    ensure
+      GENERATED_MODEL_DB.exec("DROP TABLE IF EXISTS gen_locked_lines")
+    end
+
+    it "does the same on a live PostgreSQL" do
+      require_postgres!
+      GENERATED_PG_MODEL_DB.exec("DROP TABLE IF EXISTS gen_pg_model_lines")
+      GENERATED_PG_MODEL_DB.gen_pg_model_lines.create!
+      line = GeneratedColumnsSpecPgLine.new(3, 4)
+      line.save!
+      line.reload!.total.should eq(12)
+      line.quantity = 5
+      line.save!
+      GeneratedColumnsSpecPgLine.find!(line.id!).total.should eq(15)
+      GeneratedColumnsSpecPgLine.create!(price: 2, quantity: 2).total.should eq(4)
+    ensure
+      GENERATED_PG_MODEL_DB.exec("DROP TABLE IF EXISTS gen_pg_model_lines") if postgres_available?
+    end
+  end
+
   describe "under a model that does not map the column" do
     it "saves, updates and finds the record, and a query reads the computed value" do
       GENERATED_MODEL_DB.exec("DROP TABLE IF EXISTS gen_model_lines")

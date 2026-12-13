@@ -138,9 +138,33 @@ virtual one (`stored: false`) computes it when read. PostgreSQL has stored colum
 virtual ones to a table that exists, so the migration above runs on SQLite, MySQL and CockroachDB, and on
 PostgreSQL without `stored: false`.
 
-{% hint style="warning" %}
-Do not declare a property for a generated column in a model: `save` sends every property and the database
-refuses to write the column. Read it with a query (`AppDB.query.from(:lines).select(:total)`).
+A model reads the column through a nilable property and never writes it: `save`, `create!(record)` and
+`update!` leave it out of the statement.
+
+```crystal
+class Line
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :lines
+
+  property id : Int64?
+  property price : Int32
+  property quantity : Int32
+  property total : Int32?
+
+  def initialize(@price : Int32, @quantity : Int32)
+  end
+end
+
+line = Line.new(3, 4)
+line.save!
+line.total         # => nil: the record has not read what the database computed
+line.reload!.total # => 12
+```
+
+{% hint style="info" %}
+A statement that names the column to write, such as `Line.update!(id, total: 5)` or
+`AppDB.update.table(:lines).set(total: 5)`, raises `ArgumentError` before it reaches the database. Assigning
+the property on a record (`line.total = 5`, `line.update!(total: 5)`) is not an error: the value is not sent.
 {% endhint %}
 
 ## Check What the Database Has

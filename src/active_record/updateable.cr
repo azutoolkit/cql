@@ -107,7 +107,7 @@ module CQL
         # ```
         def self.update!(record : {{@type.id}})
           record.ensure_exact_decimals!
-          attrs = record.attributes
+          attrs = record.writable_attributes
 
           # Remove the ID from the attributes
           attrs.delete(primary_key_column)

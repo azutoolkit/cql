@@ -10,7 +10,8 @@ module CQL
           {% ivar_type = ivar.type.resolve %}
           {% if ivar_type.stringify == "BigDecimal" || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type.stringify == "BigDecimal" }) %}
             {% if !ivar.annotation(DB::Field) || !ivar.annotation(DB::Field).named_args[:ignore] %}
-              if only.nil? || only.includes?(attribute_key({{ ivar.id }}))
+              # A generated decimal is read, never written: there is nothing to refuse
+              if (only.nil? || only.includes?(attribute_key({{ ivar.id }}))) && !persistence_table.try(&.generated_column?(attribute_key({{ ivar.id }})))
                 @{{ ivar.id }}.try { |decimal| persistence_schema.dialect.bind_decimal(decimal) }
               end
             {% end %}
@@ -50,6 +51,24 @@ module CQL
           {% end %}
         {% end %}
         hash
+      end
+
+      # :nodoc:
+      # `attributes` without the columns the database computes: what an insert or update sends.
+      def writable_attributes : Hash(Symbol, DB::Any)
+        without_generated(attributes)
+      end
+
+      # :nodoc:
+      def without_generated(attrs : Hash(Symbol, DB::Any)) : Hash(Symbol, DB::Any)
+        table = persistence_table || return attrs
+        return attrs if attrs.each_key.none? { |name| table.generated_column?(name) }
+        attrs.reject { |name, _| table.generated_column?(name) }
+      end
+
+      private def persistence_table : CQL::Table?
+        model = persistence_model
+        model.schema.tables[model.table]?
       end
 
       # Set the record's attributes from a hash

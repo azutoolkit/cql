@@ -215,15 +215,18 @@ module CQL
     end
 
     private def build_setters(setters)
+      # Every column is resolved before one is assigned, so a refused column leaves the update unchanged
+      resolved = [] of Expression::Setter
       setters.each do |k, v|
-        column = find_column(k)
+        column = find_column(k).writable!
         val = if v.is_a?(JSON::Any)
                 v.to_json.as(DB::Any)
               else
                 v.as(DB::Any)
               end
-        assign(Expression::Setter.new(Expression::Column.new(column), val))
+        resolved << Expression::Setter.new(Expression::Column.new(column), val)
       end
+      resolved.each { |setter| assign(setter) }
     end
 
     # A column is assigned once: setting it again replaces the earlier value, in place.

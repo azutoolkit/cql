@@ -168,7 +168,7 @@ module CQL
           undo_insert = record.persistence_snapshot
           schema = record.persistence_schema
           record.ensure_exact_decimals!
-          attrs = record.attributes
+          attrs = record.writable_attributes
           attrs.delete(primary_key_column)
 
           # Filter out ignored fields (fields not in the database schema)

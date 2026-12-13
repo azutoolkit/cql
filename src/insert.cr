@@ -309,10 +309,10 @@ module CQL
 
     private def update_columns(refresh, set) : self
       require_conflict_target!("do_update")
-      @refreshed = column_expressions(refresh)
+      @refreshed = column_expressions(refresh).tap(&.each(&.column.writable!))
       @refresh_all = refresh.empty? && set.empty?
       @overrides.clear
-      set.each { |column, value| @overrides << Expression::Setter.new(Expression::Column.new(find_column(column)), value.as(DB::Any)) }
+      set.each { |column, value| @overrides << Expression::Setter.new(Expression::Column.new(find_column(column).writable!), value.as(DB::Any)) }
       self
     end
 
@@ -359,7 +359,7 @@ module CQL
       columns = [] of Expression::Column
       row = [] of DB::Any
       fields.each do |field, value|
-        columns << Expression::Column.new(find_column(field))
+        columns << Expression::Column.new(find_column(field).writable!)
         row << db_value(value)
       end
       columns.each_with_index do |column, index|

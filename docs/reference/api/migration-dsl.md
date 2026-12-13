@@ -279,13 +279,14 @@ What the newer types do with values:
 A generated column is computed by the database from the other columns of its row; nothing writes it.
 
 - Rows are read with it like any column: `schema.query.from(:lines).select(:total)`, `where(total: 15)`.
-- An insert or update that names it is refused by the database.
+- `insert.values` and `update.set` raise `ArgumentError` for it, before the statement reaches the database (raw SQL that names it is refused by the database).
 - `remove_column :total, Int32, generated: "price * quantity"` gives a rollback what it needs to add the column
   back. `change_column` changes the type and leaves the expression as it is.
   `stored: false` without `generated:` raises `ArgumentError`.
-- A model that declares a property for the column cannot be saved: `save` and `update!(record)` send every
-  property, and the database refuses the write. Leave the property out of the model (it then saves, updates and
-  finds as usual) and read the value with a query.
+- A model maps it with a nilable property (`property total : Int32?`): `save`, `create!(record)` and
+  `update!` leave the column out of what they write, also under dirty tracking and an optimistic lock. The record
+  holds the computed value once it is read: after `reload!`, a find, or `Model.create!(**attrs)` on a database with
+  `RETURNING`.
 - `schema.database` reports the expression (`Column#generated`, `stored?`) and the schema dump writes the option
   back, with the expression as the database keeps it (PostgreSQL and MySQL rewrite it).
 

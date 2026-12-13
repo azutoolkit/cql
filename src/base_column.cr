@@ -44,6 +44,15 @@ module CQL
     end
 
     # :nodoc:
+    # The column, for a statement that writes it. A generated column is refused: the database computes it.
+    def writable! : self
+      generated.try do |expression|
+        raise ArgumentError.new("#{name} is a generated column: the database computes it as #{expression}, so it is not written")
+      end
+      self
+    end
+
+    # :nodoc:
     abstract def collation=(name : (String | Symbol)?)
     # :nodoc:
     abstract def comment=(comment : String?)
