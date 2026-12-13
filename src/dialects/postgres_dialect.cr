@@ -342,6 +342,20 @@ module Expression
       "DROP DATABASE IF EXISTS #{quote_identifier(name)}#{" WITH (FORCE)" if force}"
     end
 
+    # The clause starts a line of its own: a query may end in a `--` comment.
+    def create_materialized_view(name : String, query : String, with_data : Bool = true) : String
+      "CREATE MATERIALIZED VIEW #{name} AS #{query}#{"\nWITH NO DATA" unless with_data}"
+    end
+
+    # *concurrently* keeps the view readable while it refreshes; PostgreSQL asks for a unique index on it.
+    def refresh_materialized_view(name : String, concurrently : Bool = false) : String
+      "REFRESH MATERIALIZED VIEW #{"CONCURRENTLY " if concurrently}#{name}"
+    end
+
+    def drop_materialized_view(name : String) : String
+      "DROP MATERIALIZED VIEW #{name}"
+    end
+
     def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
       CQL::SchemaDump::PostgresInspector.new(reader)
     end

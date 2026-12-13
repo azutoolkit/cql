@@ -396,6 +396,10 @@ module Expression
       " COMMENT=#{quote_string_literal(comment)}"
     end
 
+    protected def materialized_views_unsupported : CQL::DialectError
+      CQL::MySqlUnsupportedFeatureError.new("materialized views", MATERIALIZED_VIEW_WORKAROUND)
+    end
+
     # The comment is part of `CREATE TABLE`.
     def comment_on_table(table : String, comment : String?) : String?
       nil

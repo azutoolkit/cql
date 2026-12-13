@@ -11,6 +11,21 @@ module CQL
         @db.query_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", as: String)
       end
 
+      def views : Array(ViewInfo)
+        rows = @db.query_all("SELECT name, sql FROM sqlite_master WHERE type = 'view' ORDER BY name", as: {String, String})
+        rows.map { |(name, sql)| ViewInfo.new(name, self.class.view_query(sql)) }
+      end
+
+      VIEW_NAME = /(?:"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|'(?:[^']|'')*'|[^\s(."`\['.]+)/
+
+      VIEW_STATEMENT = /\A\s*CREATE\s+(?:TEMP(?:ORARY)?\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:#{VIEW_NAME}\s*\.\s*)?#{VIEW_NAME}\s*(?:\([^)]*\)\s*)?AS\b\s*(.*)\z/im
+
+      # The query of a `CREATE VIEW` statement as SQLite keeps it: what follows the `AS` after the view's
+      # name and column list. A statement it cannot read is returned whole.
+      def self.view_query(sql : String) : String
+        sql.match(VIEW_STATEMENT).try(&.[1].strip) || sql
+      end
+
       def read_table(table_name : String) : TableInfo
         table_info = TableInfo.new(table_name)
         table_sql = SqliteTableSql.new(@db.query_all("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?", table_name, as: String).first)

@@ -775,6 +775,34 @@ module Expression
       "COMMENT ON TABLE #{table} IS #{comment ? quote_string_literal(comment) : "NULL"}"
     end
 
+    MATERIALIZED_VIEW_WORKAROUND = "Use a plain view (create_view), or a table that the application fills from the query."
+
+    # Creates a view. *query* is SQL written by the schema's author and goes into the statement as it is.
+    def create_view(name : String, query : String, or_replace : Bool = false) : String
+      "CREATE #{"OR REPLACE " if or_replace}VIEW #{name} AS #{query}"
+    end
+
+    def drop_view(name : String) : String
+      "DROP VIEW #{name}"
+    end
+
+    # Creates a view whose rows are stored; without *with_data* it is empty until its first refresh.
+    def create_materialized_view(name : String, query : String, with_data : Bool = true) : String
+      raise materialized_views_unsupported
+    end
+
+    def refresh_materialized_view(name : String, concurrently : Bool = false) : String
+      raise materialized_views_unsupported
+    end
+
+    def drop_materialized_view(name : String) : String
+      raise materialized_views_unsupported
+    end
+
+    protected def materialized_views_unsupported : CQL::DialectError
+      CQL::DialectError.new(display_name, "materialized views", MATERIALIZED_VIEW_WORKAROUND)
+    end
+
     # The statement that sets a column's comment (nil removes it), for the dialects that keep comments
     # apart from the definition; nil where there is no such statement.
     def comment_on_column(table : String, column : String, comment : String?) : String?

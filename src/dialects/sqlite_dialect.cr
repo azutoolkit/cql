@@ -375,6 +375,15 @@ module Expression
       nil
     end
 
+    def create_view(name : String, query : String, or_replace : Bool = false) : String
+      return super unless or_replace
+      raise CQL::SQLiteUnsupportedFeatureError.new("CREATE OR REPLACE VIEW", "Drop the view first: drop_view, then create_view.")
+    end
+
+    protected def materialized_views_unsupported : CQL::DialectError
+      CQL::SQLiteUnsupportedFeatureError.new("materialized views", MATERIALIZED_VIEW_WORKAROUND)
+    end
+
     # Nor table comments.
     def comment_on_table(table : String, comment : String?) : String?
       nil

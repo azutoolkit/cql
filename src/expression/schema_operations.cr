@@ -492,3 +492,92 @@ module Expression
     end
   end
 end
+
+module Expression
+  # A change to the database that is not a change to a table: a view, a type, an extension, a namespace.
+  abstract class DatabaseAction < Node
+    # A view's query without the space and semicolons that close it, nil when nothing is left.
+    def self.view_query(query : String?) : String?
+      query.try(&.strip.sub(/[;\s]+\z/, "").presence)
+    end
+
+    # The action that undoes this one, nil when there is nothing to undo. Raises
+    # `CQL::IrreversibleMigration` when the action was not given what its inverse needs.
+    abstract def inverse : DatabaseAction?
+  end
+
+  # `CREATE VIEW` and `CREATE MATERIALIZED VIEW`. The query is SQL written by the schema's author and goes
+  # into the statement as it is.
+  class CreateView < DatabaseAction
+    getter name : String
+    getter query : String
+    getter? materialized : Bool
+    getter? or_replace : Bool
+    getter? with_data : Bool
+
+    def initialize(@name : String, query : String, *, @materialized : Bool = false, @or_replace : Bool = false,
+                   @with_data : Bool = true)
+      @query = DatabaseAction.view_query(query) ||
+               raise ArgumentError.new("#{verb} :#{@name} needs the view's query, and got an empty one")
+      if @materialized && @or_replace
+        raise ArgumentError.new("or_replace: does not apply to the materialized view #{@name}: drop it and create it again")
+      end
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      if or_replace?
+        raise CQL::IrreversibleMigration.new("#{verb} :#{@name}, or_replace: true",
+          "the definition it replaced is not known. Put it in reversible { |dir| ... } with both definitions")
+      end
+      DropView.new(@name, @query, materialized: @materialized, with_data: @with_data)
+    end
+
+    private def verb : String
+      @materialized ? "create_materialized_view" : "create_view"
+    end
+  end
+
+  # `DROP VIEW` and `DROP MATERIALIZED VIEW`. The query is what the view was, for the inverse.
+  class DropView < DatabaseAction
+    getter name : String
+    getter query : String?
+    getter? materialized : Bool
+    getter? with_data : Bool
+
+    def initialize(@name : String, query : String? = nil, *, @materialized : Bool = false, @with_data : Bool = true)
+      @query = DatabaseAction.view_query(query)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      verb = @materialized ? "drop_materialized_view" : "drop_view"
+      query = @query || raise CQL::IrreversibleMigration.new("#{verb} :#{@name}",
+        "give it the view's query, #{verb} :#{@name}, \"SELECT ...\", so that it can be created again")
+      CreateView.new(@name, query, materialized: @materialized, with_data: @with_data)
+    end
+  end
+
+  # `REFRESH MATERIALIZED VIEW`. Undoing it does nothing: the rows it read are not kept anywhere.
+  class RefreshMaterializedView < DatabaseAction
+    getter name : String
+    getter? concurrently : Bool
+
+    def initialize(@name : String, *, @concurrently : Bool = false)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      nil
+    end
+  end
+end

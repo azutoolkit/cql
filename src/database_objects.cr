@@ -1,0 +1,55 @@
+module CQL
+  # The changes to a database that are not changes to a table. A schema runs them as they are called
+  # (`schema.create_view`); a migration's `change` also knows how to undo each one.
+  module DatabaseObjects
+    # Creates a view over *query*: SQL as a `String`, or a `CQL::Query` that binds no value (a view cannot
+    # hold one). The SQL is trusted, like a check's condition: never build it from user input.
+    # *or_replace* redefines an existing view, which no rollback can undo.
+    #
+    # ```
+    # create_view :active_users, "SELECT id, name FROM users WHERE active"
+    # ```
+    def create_view(name : Symbol | String, query : String | Query, *, or_replace : Bool = false) : Nil
+      database_change(Expression::CreateView.new(name.to_s, DatabaseObjects.view_query(name, query), or_replace: or_replace))
+    end
+
+    # Drops a view. Give it the view's *query* and a rollback creates the view again.
+    def drop_view(name : Symbol | String, query : (String | Query)? = nil) : Nil
+      database_change(Expression::DropView.new(name.to_s, DatabaseObjects.view_query(name, query)))
+    end
+
+    # Creates a view whose rows are stored (PostgreSQL, CockroachDB). With `with_data: false` it stays
+    # empty, and unreadable, until `refresh_materialized_view`.
+    def create_materialized_view(name : Symbol | String, query : String | Query, *, with_data : Bool = true) : Nil
+      database_change(Expression::CreateView.new(name.to_s, DatabaseObjects.view_query(name, query),
+        materialized: true, with_data: with_data))
+    end
+
+    # Reads the rows of a materialized view again. *concurrently* leaves it readable meanwhile, and needs a
+    # unique index on the view. A rollback does nothing for it.
+    def refresh_materialized_view(name : Symbol | String, *, concurrently : Bool = false) : Nil
+      database_change(Expression::RefreshMaterializedView.new(name.to_s, concurrently: concurrently))
+    end
+
+    # Drops a materialized view. Give it the *query* (and `with_data:`, when it was created without) and a
+    # rollback creates the view again; its indexes are not restored.
+    def drop_materialized_view(name : Symbol | String, query : (String | Query)? = nil, *, with_data : Bool = true) : Nil
+      database_change(Expression::DropView.new(name.to_s, DatabaseObjects.view_query(name, query),
+        materialized: true, with_data: with_data))
+    end
+
+    # :nodoc:
+    def self.view_query(name : Symbol | String, query : String?) : String?
+      query
+    end
+
+    # :nodoc:
+    def self.view_query(name : Symbol | String, query : Query) : String
+      sql, params = query.to_sql
+      return sql if params.empty?
+      raise ArgumentError.new(
+        "The query of the view #{name} binds #{params.size} value#{"s" unless params.size == 1}, and a view cannot " \
+        "hold a bound value: write the view's query as a String, with the values in it")
+    end
+  end
+end

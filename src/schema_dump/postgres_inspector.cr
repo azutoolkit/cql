@@ -16,6 +16,17 @@ module CQL
           SQL
       end
 
+      # `pg_get_viewdef` ends the query with a semicolon.
+      def views : Array(ViewInfo)
+        rows = @db.query_all(<<-SQL, as: {String, String, Bool})
+          SELECT viewname::text, definition, false FROM pg_views WHERE schemaname = current_schema()
+          UNION ALL
+          SELECT matviewname::text, definition, true FROM pg_matviews WHERE schemaname = current_schema()
+          ORDER BY 1
+          SQL
+        rows.map { |(name, definition, materialized)| ViewInfo.new(name, definition.strip.rchop(';'), materialized) }
+      end
+
       def read_table(table_name : String) : TableInfo
         table_info = TableInfo.new(table_name)
         primary_keys = @db.query_all(<<-SQL, table_name, as: String)

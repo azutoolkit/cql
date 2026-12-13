@@ -2229,8 +2229,12 @@
 - id: migrations.views-create-view-drop-view-and-materialized-views
   area: Migrations & schema
   feature: Views (create_view/drop_view) and materialized views
-  status: missing
-  gap: no view or materialized view DDL
+  status: done
+  evidence:
+  - spec/core/views_spec.cr
+  source:
+  - src/database_objects.cr
+  - src/migration/objects.cr
   phase: Schema S1-S13
 - id: migrations.postgresql-enum-types-extensions-and-custom-column-types-cre
   area: Migrations & schema

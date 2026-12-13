@@ -3,7 +3,7 @@ require "./inspector"
 module CQL
   class SchemaDump
     # :nodoc:
-    # Reads the current MySQL database with `SHOW TABLES`, `DESCRIBE` and `INFORMATION_SCHEMA`. Each query
+    # Reads the current MySQL database with `DESCRIBE` and `INFORMATION_SCHEMA`. Each query
     # finishes before the next starts, so one connection is enough.
     class MysqlInspector < Inspector
       def initialize(db : Reader, @dialect : Expression::MySqlDialect)
@@ -70,8 +70,24 @@ module CQL
         end
       end
 
+      # `SHOW TABLES` without the views it lists. Whatever else it lists stays (MariaDB has table types of its own).
+      TABLE_NAMES_SQL = "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES " \
+                        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE <> 'VIEW' ORDER BY TABLE_NAME"
+
+      VIEWS_SQL = "SELECT TABLE_NAME, VIEW_DEFINITION FROM INFORMATION_SCHEMA.VIEWS " \
+                  "WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME"
+
       def table_names : Array(String)
-        @db.query_all("SHOW TABLES", as: String)
+        @db.query_all(TABLE_NAMES_SQL, as: String)
+      end
+
+      def views : Array(ViewInfo)
+        self.class.view_infos(@db.query_all(VIEWS_SQL, as: {String, String?}))
+      end
+
+      # `VIEW_DEFINITION` is NULL for an account that may not see it (`SHOW VIEW`).
+      def self.view_infos(rows : Array({String, String?})) : Array(ViewInfo)
+        rows.map { |(name, definition)| ViewInfo.new(name, definition || "") }
       end
 
       def read_table(table_name : String) : TableInfo

@@ -663,3 +663,4 @@ module CQL
 end
 
 require "./migration/change"
+require "./migration/objects"

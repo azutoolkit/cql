@@ -14,6 +14,7 @@ require "./pool_stats"
 require "./connection_source"
 require "./binding"
 require "./rollback_hooks"
+require "./database_objects"
 
 module CQL
   # The `Schema` class represents a database schema.
@@ -43,6 +44,7 @@ module CQL
   # ```
   class Schema
     include Executor
+    include DatabaseObjects
 
     Log = CQL::ConfiguredLog
 
@@ -367,6 +369,12 @@ module CQL
     # ```
     def exec(sql : String)
       Execution.run(self, sql, [] of DB::Any, OperationKind.of(sql), track: false) { |connection| connection.exec(sql) }
+    end
+
+    # :nodoc:
+    # Runs a change to the database that is not a change to a table (`CQL::DatabaseObjects`).
+    def database_change(action : Expression::DatabaseAction) : Nil
+      exec(action.accept(new_generator))
     end
 
     # Yields the fiber's transaction connection, or else one pooled connection, to pin statements to it with `using(connection)`

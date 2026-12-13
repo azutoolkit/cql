@@ -876,6 +876,24 @@ module Expression
       @query = @dialect.change_table_comment(ident(node.table), node.comment) || ""
     end
 
+    def visit(node : CreateView) : String
+      name = qualified_ident(node.name, "view name")
+      @query = if node.materialized?
+                 @dialect.create_materialized_view(name, node.query, node.with_data?)
+               else
+                 @dialect.create_view(name, node.query, node.or_replace?)
+               end
+    end
+
+    def visit(node : DropView) : String
+      name = qualified_ident(node.name, "view name")
+      @query = node.materialized? ? @dialect.drop_materialized_view(name) : @dialect.drop_view(name)
+    end
+
+    def visit(node : RefreshMaterializedView) : String
+      @query = @dialect.refresh_materialized_view(qualified_ident(node.name, "view name"), node.concurrently?)
+    end
+
     def visit(node : RenameIndex) : String
       @query = @dialect.rename_index(
         ident(node.table),

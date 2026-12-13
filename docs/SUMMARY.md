@@ -81,6 +81,7 @@
 - [Create Indexes](how-to/migrations/indexes.md)
 - [Dump and Validate Your Schema](how-to/migrations/schema-dump-and-validation.md)
 - [Run Database Tasks](how-to/migrations/database-tasks.md)
+- [Create Views and Other Database Objects](how-to/migrations/database-objects.md)
 
 ### Configuration
 

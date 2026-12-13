@@ -94,6 +94,28 @@ A rollback reads the schema as the migration left it, which is what it holds aft
 
 As each inverse runs, the declaration of its table follows it; when the surrounding transaction rolls back, the declarations go back with it. Where DDL is not transactional (MySQL, CockroachDB), an undo that fails halfway leaves the database partly rolled back, as a hand-written `down` does, and the declarations follow the steps that ran whole (a `change_table` block is one step: when its undo fails between two statements, its table's declaration is not updated). `create_table` replaces a table the schema already declares under that name, as `schema.table` does, and rolling it back removes the declaration (`schema.posts` then raises `CQL::UnknownTableError` until the table is declared again). `schema.alter` and `schema.table` remain the schema-level calls and work in `up` / `down` as before; they are not recorded, so do not call them from `change`.
 
+### Database objects
+
+Verbs for what is not a table. They are methods of the migration and, with the same arguments, of the schema
+(`schema.create_view ...`), where they run as written.
+
+| Verb | Applying | Rolling back |
+| :--- | :--- | :--- |
+| **`create_view(name, query, or_replace: false)`** | `CREATE VIEW <name> AS <query>`. `or_replace: true` writes `CREATE OR REPLACE VIEW` (SQLite raises) | `DROP VIEW`; with `or_replace: true` raises `CQL::IrreversibleMigration` |
+| **`drop_view(name, query = nil)`** | `DROP VIEW <name>` | Creates the view from *query*; raises `CQL::IrreversibleMigration` without one |
+| **`create_materialized_view(name, query, with_data: true)`** | `CREATE MATERIALIZED VIEW`; `with_data: false` adds `WITH NO DATA`, on a line of its own | `DROP MATERIALIZED VIEW` |
+| **`refresh_materialized_view(name, concurrently: false)`** | `REFRESH MATERIALIZED VIEW [CONCURRENTLY]` | Nothing |
+| **`drop_materialized_view(name, query = nil, with_data: true)`** | `DROP MATERIALIZED VIEW` | Creates the view from *query* (its indexes are not restored); raises without one |
+
+- *name* is a `Symbol` or `String`, validated as an identifier; `"reports.totals"` names a view in another
+  database (MySQL) or namespace (PostgreSQL).
+- *query* is a `String`, written into the statement as it is (a closing `;` is dropped), or a `CQL::Query` that
+  binds no value; one that does raises `ArgumentError`. It is trusted SQL, like a check's condition.
+- Materialized views exist on PostgreSQL and CockroachDB; MySQL and SQLite raise their
+  `UnsupportedFeatureError`. See [Database Support](../database-support.md#schema-changes).
+- A rollback writes every inverse before it runs the first, so a verb that has none, or that the database
+  cannot do, raises with nothing changed.
+
 ## Schema methods used in migrations
 
 | Method | Behavior |
@@ -102,6 +124,7 @@ As each inverse runs, the declaration of its table follows it; when the surround
 | **`schema.<name>`**, `schema.fetch_table(name)`, `schema.tables[:name]` | The declared table. `schema.<name>` and `fetch_table` raise `CQL::UnknownTableError` for one that is not declared, naming the declared tables and the closest; `tables[:missing]` raises `KeyError`. `table.<name>` and `table.fetch_column(name)` do the same for columns with `CQL::UnknownColumnError`. |
 | **`schema.alter(name) { ... }`** | Runs the [alter-table builder](#schemaalter) statements; `CQL::Schema::Error` if the table is not declared. |
 | `schema.build` | `create_statements` of every declared table. |
+| `schema.create_view(...)`, `drop_view`, `create_materialized_view`, `refresh_materialized_view`, `drop_materialized_view` | The [database object](#database-objects) verbs, run as written. |
 | `schema.exec(sql)` | Runs one raw statement. |
 | `schema.ddl_transaction { ... }` | Transaction (a SAVEPOINT when nested) on SQLite and PostgreSQL; bare on MySQL and CockroachDB, where it raises `CQL::DialectError` inside an open transaction. |
 

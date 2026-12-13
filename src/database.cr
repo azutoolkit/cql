@@ -22,6 +22,7 @@ module CQL
     alias ForeignKey = SchemaDump::ForeignKeyInfo
     alias UniqueConstraint = SchemaDump::UniqueInfo
     alias Check = SchemaDump::CheckInfo
+    alias View = SchemaDump::ViewInfo
 
     # Raised by the readers of one table when the database has no table of that name.
     class TableNotFound < CQL::Error
@@ -29,6 +30,15 @@ module CQL
 
       def initialize(@table : String, known : Array(String))
         super("The database has no table #{@table.dump}; it has #{known.empty? ? "none" : known.sort.join(", ")}")
+      end
+    end
+
+    # Raised by `view` when the database has no view of that name.
+    class ViewNotFound < CQL::Error
+      getter view : String
+
+      def initialize(@view : String, known : Array(String))
+        super("The database has no view #{@view.dump}; it has #{known.empty? ? "none" : known.join(", ")}")
       end
     end
 
@@ -90,6 +100,21 @@ module CQL
     def table(name : String | Symbol) : Table
       reader = inspector
       reader.table(name.to_s) || raise TableNotFound.new(name.to_s, reader.table_names)
+    end
+
+    # The database's views and materialized views, by name. `tables` lists neither.
+    def views : Array(View)
+      inspector.views.sort_by!(&.name)
+    end
+
+    def view?(name : String | Symbol) : Bool
+      views.any? { |view| view.name == name.to_s }
+    end
+
+    # One view. Raises `ViewNotFound`.
+    def view(name : String | Symbol) : View
+      found = views
+      found.find { |view| view.name == name.to_s } || raise ViewNotFound.new(name.to_s, found.map(&.name))
     end
 
     def columns(table : String | Symbol) : Array(Column)

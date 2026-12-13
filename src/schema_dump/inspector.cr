@@ -49,6 +49,9 @@ module CQL
         end
       end
 
+      # The views of the current database (or schema), by name.
+      abstract def views : Array(ViewInfo)
+
       # The name of the Crystal type a column of *sql_type* is read as; `String` for a type it does not know.
       abstract def crystal_type(sql_type : String) : String
 

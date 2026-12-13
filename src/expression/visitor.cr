@@ -76,5 +76,8 @@ module Expression
     abstract def visit(node : ChangeComment) : String
     abstract def visit(node : CommentOnTable) : String
     abstract def visit(node : ChangeTableComment) : String
+    abstract def visit(node : CreateView) : String
+    abstract def visit(node : DropView) : String
+    abstract def visit(node : RefreshMaterializedView) : String
   end
 end

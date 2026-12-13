@@ -44,6 +44,9 @@ db.columns(:posts).map(&.name)    # => ["id", "user_id", "title"]
 | **`foreign_keys(table)`** | `Array(ForeignKey)` | raises |
 | **`unique_constraints(table)`** | `Array(UniqueConstraint)` | raises |
 | **`checks(table)`** | `Array(Check)` | raises |
+| **`views`** | `Array(View)`: views and materialized views, by name | |
+| **`view?(name)`** | `Bool` | |
+| **`view(name)`** | `View`; raises `CQL::Database::ViewNotFound` for a missing one | |
 
 "Raises" is `CQL::Database::TableNotFound` (a `CQL::Error`); its message names the table and lists the ones the
 database has, and `#table` is the name asked for.
@@ -57,6 +60,7 @@ database has, and `#table` is the name asked for.
 | **`Index`** | `name`, `columns` (every key in order; an expression's text for an expression key), `unique?`, `where` (the condition of a partial index, as the database stores it, else nil), `expressions` (the keys that are expressions), `partial?`, `expression?` |
 | **`ForeignKey`** | `columns`, `references_table`, `references_columns`, `on_delete`, `on_update` (`"cascade"`, `"restrict"`, `"set_null"`, `"set_default"`, `"no_action"`); `name`, the constraint's name (nil on SQLite, which does not report it); `deferrable`, `"immediate"` or `"deferred"` for a deferrable key and nil otherwise (read on PostgreSQL; CockroachDB goes through the same query, which has not been run against a CockroachDB server; always nil on SQLite and MySQL) |
 | **`UniqueConstraint`** | `columns`, `name` (nil when the database gives none) |
+| **`View`** | `name`; `definition`, the view's query as the database keeps it (PostgreSQL and MySQL rewrite it, SQLite keeps it as written); `materialized?` |
 | **`Check`** | `condition`, as the database stores it (`(price > 0)` on PostgreSQL); `name` |
 
 ## Create and drop the database
@@ -168,7 +172,11 @@ lines go to `STDOUT`, whatever `io` is. `structure:dump` replaces the file at it
   has one object for a unique index and a `UNIQUE` constraint, reported the same two ways.
 - SQLite: a lone primary key declared exactly `INTEGER` (the rowid) is `Int32` and not null; any other primary
   key is nullable unless it says `NOT NULL`, as SQLite allows. A generated column is not listed.
-- Views, sequences, enums and extensions are not read, except that MySQL lists a view among its tables.
+- `tables` lists tables only; views and materialized views are in `views`, sorted by name. The schema dump
+  declares tables and names each view in a comment. `views` runs in the specs on SQLite and PostgreSQL; its MySQL
+  (`INFORMATION_SCHEMA.VIEWS`, where a definition the account may not see reads as empty) and CockroachDB
+  (`pg_views`, `pg_matviews`) queries have not been run against a server.
+- Sequences, enums and extensions are not read.
 - The specs run it on SQLite and PostgreSQL. MySQL and CockroachDB go through the same inspectors.
 
 ## See Also

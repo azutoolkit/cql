@@ -126,8 +126,10 @@ module CQL
     # - **@param** env_var [String] The environment variable the `uri:` line reads
     # - **@return** [String] The generated schema content
     def generate_schema_content(schema_name : Symbol, schema_symbol : Symbol, env_var : String = "DATABASE_URL") : String
-      tables = @adapter.dialect.schema_inspector(@db).tables
+      inspector = @adapter.dialect.schema_inspector(@db)
+      tables = inspector.tables
       tables.each { |table| check_names(table) }
+      views = noted_views(inspector)
 
       String.build do |str|
         str << "#{schema_name} = CQL::Schema.define(\n"
@@ -138,9 +140,26 @@ module CQL
         tables.each do |table|
           str << generate_table_definition(table)
         end
+        views.each { |view| str << view_note(view) }
 
         str << "end\n"
       end
+    end
+
+    # The notes are a courtesy: a catalog that will not list its views does not stop the dump of the tables.
+    private def noted_views(inspector : Inspector) : Array(ViewInfo)
+      inspector.views
+    rescue error
+      Log.warn { "Schema dump: the views could not be read, so the file does not name them (#{error.message})" }
+      [] of ViewInfo
+    end
+
+    # A schema file declares tables: a view is named, so that its absence from the file is not read as its
+    # absence from the database.
+    private def view_note(view : ViewInfo) : String
+      kind, verb = view.materialized? ? {"materialized view", "create_materialized_view"} : {"view", "create_view"}
+      "  # The #{kind} #{view.name.dump} is not declared here: a schema file declares tables. " \
+      "A migration creates it (#{verb}), and structure_dump carries its definition.\n"
     end
 
     # The file gets committed, so it reads *env_var* and falls back to the URI without credentials, fragment or
@@ -426,6 +445,14 @@ module CQL
       DB.open(@adapter.driver_uri(uri))
     rescue ex : Exception
       raise Error.new("Failed to connect to database: #{ex.message}")
+    end
+
+    # A view as the database reports it. `CQL::Database::View` is this type. The definition is the view's
+    # query as the database keeps it, which PostgreSQL and MySQL rewrite.
+    record ViewInfo, name : String, definition : String, materialized : Bool = false do
+      def materialized? : Bool
+        materialized
+      end
     end
 
     # A table as the database reports it. `CQL::Database::Table` is this type.
