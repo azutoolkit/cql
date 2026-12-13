@@ -73,17 +73,18 @@ module CQL
       precision : Int32? = nil,
       array : Bool = false,
       zone : Bool = false,
+      enum_type : (String | Symbol)? = nil,
     ) forall T
       # A marker type is told apart here, not by an overload: the compiler picks this method for
       # `CQL::Decimal` and `CQL::TimeOfDay` whenever the call names none of the other overload's own options.
       {% if T == CQL::TimeOfDay %}
-        refuse_string_and_zone_options!("time of day", name, size, sql_type, collation, zone)
+        refuse_string_and_zone_options!("time of day", name, size, sql_type, collation, zone, enum_type)
         return add_time_of_day(name, as_name, null, default, unique, index, comment, precision, array)
       {% elsif T == CQL::Decimal %}
-        refuse_string_and_zone_options!("decimal", name, size, sql_type, collation, zone)
+        refuse_string_and_zone_options!("decimal", name, size, sql_type, collation, zone, enum_type)
         return add_column(name, type, as_name, null, default, unique, index, comment, precision, scale: nil, array: array)
       {% end %}
-      new_column = Column(T).new(name, as_name, null, default, unique, size, sql_type: sql_type)
+      new_column = plain_or_enum_typed(T, name, as_name, null, default, unique, size, sql_type, enum_type, collation, precision, zone)
       new_column.table = @table
       new_column.collation, new_column.comment, new_column.precision = collation, comment, precision
       new_column.array, new_column.zone = array, zone
@@ -136,8 +137,20 @@ module CQL
       drop_column_action(name, Expression::AddColumn.new(removed))
     end
 
+    # The column `add_column` adds: with `enum_type:`, a String column of that enum type.
+    private def plain_or_enum_typed(type : T.class, name : Symbol, as_name, null, default, unique, size, sql_type, enum_type,
+                                    collation, precision, zone : Bool) : Column(T) forall T
+      return Column(T).new(name, as_name, null, default, unique, size, sql_type: sql_type) unless enum_type
+      raise ArgumentError.new("enum_type: applies to a String column, and #{name} is #{T}") unless T == String
+      if size || sql_type || collation || precision || zone
+        raise ArgumentError.new("size:, sql_type:, collation:, precision: and zone: do not apply to #{name}, a column of the enum type #{enum_type}")
+      end
+      EnumColumn(T).new(name, as_name, null, default, unique).tap(&.enum_type=(enum_type))
+    end
+
     # The options of the general `add_column` that mean nothing for a time of day or a decimal.
-    private def refuse_string_and_zone_options!(kind : String, name : Symbol, size, sql_type, collation, zone : Bool) : Nil
+    private def refuse_string_and_zone_options!(kind : String, name : Symbol, size, sql_type, collation, zone : Bool, enum_type = nil) : Nil
+      raise ArgumentError.new("enum_type: applies to a String column, and #{name} is a #{kind}") if enum_type
       return unless size || sql_type || collation || zone
       raise ArgumentError.new("size:, sql_type:, collation: and zone: do not apply to the #{kind} #{name}")
     end
@@ -344,15 +357,16 @@ module CQL
       precision : Int32? = nil,
       array : Bool = false,
       zone : Bool = false,
+      enum_type : (String | Symbol)? = nil,
     ) forall T
       {% if T == CQL::TimeOfDay %}
-        refuse_string_and_zone_options!("time of day", name, size, sql_type, collation, zone)
+        refuse_string_and_zone_options!("time of day", name, size, sql_type, collation, zone, enum_type)
         return remove_time_of_day(name, as_name, null, default, unique, index, comment, precision, array)
       {% elsif T == CQL::Decimal %}
-        refuse_string_and_zone_options!("decimal", name, size, sql_type, collation, zone)
+        refuse_string_and_zone_options!("decimal", name, size, sql_type, collation, zone, enum_type)
         return remove_column(name, type, as_name, null, default, unique, index, comment, precision, scale: nil, array: array)
       {% end %}
-      removed = Column(T).new(name, as_name, null, default, unique, size, sql_type: sql_type)
+      removed = plain_or_enum_typed(T, name, as_name, null, default, unique, size, sql_type, enum_type, collation, precision, zone)
       removed.table = as_declared
       removed.collation, removed.comment, removed.precision = collation, comment, precision
       removed.array, removed.zone = array, zone

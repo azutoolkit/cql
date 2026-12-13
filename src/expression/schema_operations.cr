@@ -580,4 +580,85 @@ module Expression
       nil
     end
   end
+
+  # `CREATE TYPE ... AS ENUM`: a type that holds one of *values*, in that order.
+  class CreateEnum < DatabaseAction
+    getter name : String
+    getter values : Array(String)
+
+    def initialize(@name : String, values : Array(String))
+      repeated = values.find { |value| values.count(value) > 1 }
+      raise ArgumentError.new("create_enum :#{@name} holds #{repeated.inspect} twice") if repeated
+      raise ArgumentError.new("create_enum :#{@name} holds an empty value, which PostgreSQL refuses") if values.includes?("")
+      @values = values.dup
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      DropEnum.new(@name, @values)
+    end
+  end
+
+  # `DROP TYPE`. The values are what the type held, for the inverse.
+  class DropEnum < DatabaseAction
+    getter name : String
+    getter values : Array(String)?
+
+    def initialize(@name : String, @values : Array(String)? = nil)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      values = @values || raise CQL::IrreversibleMigration.new("drop_enum :#{@name}",
+        "give it the type's values, drop_enum :#{@name}, %w[...], so that it can be created again")
+      CreateEnum.new(@name, values)
+    end
+  end
+
+  # `ALTER TYPE ... ADD VALUE`, at the end or beside a value the type holds. No database removes a value.
+  class AddEnumValue < DatabaseAction
+    getter name : String
+    getter value : String
+    getter before : String?
+    getter after : String?
+
+    def initialize(@name : String, @value : String, *, @before : String? = nil, @after : String? = nil)
+      return unless @before && @after
+      raise ArgumentError.new("add_enum_value :#{@name}, #{@value.inspect} takes before: or after:, not both")
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      raise CQL::IrreversibleMigration.new("add_enum_value :#{@name}, #{@value.inspect}",
+        "a value cannot be taken out of an enum type. Put it in reversible { |dir| ... } with a dir.down that " \
+        "does nothing, or drops the type and creates it again without the value")
+    end
+  end
+
+  # `ALTER TYPE ... RENAME VALUE`.
+  class RenameEnumValue < DatabaseAction
+    getter name : String
+    getter from : String
+    getter to : String
+
+    def initialize(@name : String, @from : String, @to : String)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+
+    def inverse : DatabaseAction?
+      RenameEnumValue.new(@name, @to, @from)
+    end
+  end
 end

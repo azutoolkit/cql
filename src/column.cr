@@ -258,8 +258,18 @@ module CQL
 
   # A column that holds one of a fixed list of strings (`Table#enum_column`): `ENUM(...)` on MySQL, a
   # string column elsewhere, where the table adds a check constraint holding it to the list.
+  #
+  # With `type:` it is a column of an enum type the database holds (PostgreSQL's `CREATE TYPE ... AS ENUM`,
+  # `create_enum` in a migration): the type keeps the list, and the column names it.
   class EnumColumn(Type) < Column(Type)
     getter values : Array(String) = [] of String
+    # The enum type the column is of, nil for a column that keeps its own list.
+    getter enum_type : String? = nil
+
+    # :nodoc:
+    def enum_type=(name : String | Symbol) : Nil
+      @enum_type = Identifier.validate_qualified!(name.to_s, "enum type name")
+    end
 
     # :nodoc:
     def values=(values : Array(String)) : Nil
@@ -269,12 +279,19 @@ module CQL
     end
 
     def copy_to(table : Table) : BaseColumn
-      EnumColumn(Type).new(@name, nil, @null).tap(&.values=(@values)).tap(&.table=(table))
+      copy = EnumColumn(Type).new(@name, nil, @null)
+      copy.values = @values unless @values.empty?
+      @enum_type.try { |name| copy.enum_type = name }
+      copy.tap(&.table=(table))
     end
 
     protected def element_type : String
-      adapter = @table.not_nil!.schema.adapter
-      adapter.dialect.enum_type(adapter.sql_type(Type), @values)
+      schema = @table.not_nil!.schema
+      dialect = schema.adapter.dialect
+      if name = @enum_type
+        return dialect.enum_type_name(name.split('.').join('.') { |part| schema.quote_identifiers ? dialect.quote_identifier(part) : part })
+      end
+      dialect.enum_type(schema.adapter.sql_type(Type), @values)
     end
   end
 end

@@ -52,6 +52,11 @@ module CQL
       # The views of the current database (or schema), by name.
       abstract def views : Array(ViewInfo)
 
+      # The enum types of the current schema, by name; none where the database has no such types.
+      def enums : Array(EnumInfo)
+        [] of EnumInfo
+      end
+
       # The name of the Crystal type a column of *sql_type* is read as; `String` for a type it does not know.
       abstract def crystal_type(sql_type : String) : String
 

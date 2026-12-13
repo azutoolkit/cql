@@ -2243,10 +2243,12 @@
   evidence:
   - spec/core/table_spec.cr
   - spec/core/native_sql_types_spec.cr
+  - spec/core/enum_types_spec.cr
   source:
   - src/table.cr
   - src/cql.cr
-  gap: jsonb/interval/uuid/time/timestamptz columns and enum_column (MySQL ENUM, a check elsewhere); no create_enum, enable_extension, citext/hstore/inet/ltree/money
+  - src/database_objects.cr
+  gap: jsonb/interval/uuid/time/timestamptz columns, enum_column, and enum types (create_enum, drop_enum, add_enum_value, rename_enum_value, enum_column type:); no enable_extension, citext/hstore/inet/ltree/money
   phase: Schema S1-S13
 - id: migrations.generated-virtual-stored-columns
   area: Migrations & schema

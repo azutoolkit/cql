@@ -768,6 +768,9 @@ module CQL
     # the database allows). The values are written as escaped literals. (`enum` is a Crystal keyword,
     # hence the name.)
     #
+    # With `type:` instead of `values:` the column is of an enum type the database already holds
+    # (`create_enum :mood, ...` in a migration; PostgreSQL and CockroachDB): `enum_column :mood, type: :mood`.
+    #
     # **Example**
     #
     # ```
@@ -775,13 +778,22 @@ module CQL
     #   enum_column :status, values: %w[draft live], default: "draft"
     # end
     # ```
-    def enum_column(name : Symbol, values : Array(String), as as_name : String? = nil, null : Bool = false, default : DB::Any = nil,
-                    unique : Bool = false, index : Bool = false, check_name : (String | Symbol)? = nil)
+    def enum_column(name : Symbol, values : Array(String)? = nil, as as_name : String? = nil, null : Bool = false, default : DB::Any = nil,
+                    unique : Bool = false, index : Bool = false, check_name : (String | Symbol)? = nil,
+                    type : (String | Symbol)? = nil, array : Bool = false)
+      unless values.nil? ^ type.nil?
+        raise ArgumentError.new("enum_column #{name} takes values: (the column keeps the list) or type: (an enum type keeps it), one of them")
+      end
+      raise ArgumentError.new("enum_column #{name}: array: needs type:, an array of an enum type") if array && type.nil?
+      raise ArgumentError.new("enum_column #{name}: check_name: names the check of values:, and type: writes none") if check_name && type
       col = EnumColumn(String).new(name, as_name, null, default, unique)
-      col.values = values
+      # Both setters validate, and run before the table holds the column.
+      type ? (col.enum_type = type) : (col.values = values.not_nil!)
+      col.array = array
       col.table = self
       @columns[name] = col
       col.index = index ? add_index(columns: [name], unique: unique) : nil
+      return col if type
       dialect = schema.adapter.dialect
       # Named as the column's definition names it, so the check finds the column whatever its case.
       checked = schema.quote_identifiers ? dialect.quote_identifier(name.to_s) : name.to_s

@@ -27,6 +27,18 @@ module CQL
         rows.map { |(name, definition, materialized)| ViewInfo.new(name, definition.strip.rchop(';'), materialized) }
       end
 
+      def enums : Array(EnumInfo)
+        rows = @db.query_all(<<-SQL, as: {String, String?})
+          SELECT t.typname::text, e.enumlabel::text
+          FROM pg_type t
+          JOIN pg_namespace n ON n.oid = t.typnamespace
+          LEFT JOIN pg_enum e ON e.enumtypid = t.oid
+          WHERE n.nspname = current_schema() AND t.typtype = 'e'
+          ORDER BY t.typname, e.enumsortorder
+          SQL
+        rows.group_by(&.first).map { |name, labels| EnumInfo.new(name, labels.compact_map(&.last)) }
+      end
+
       def read_table(table_name : String) : TableInfo
         table_info = TableInfo.new(table_name)
         primary_keys = @db.query_all(<<-SQL, table_name, as: String)
@@ -58,7 +70,15 @@ module CQL
                       AND att.attname = column_name AND NOT att.attisdropped),
                    (SELECT format_type(att.atttypid, att.atttypmod) FROM pg_attribute att
                     WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
-                      AND att.attname = column_name AND NOT att.attisdropped)
+                      AND att.attname = column_name AND NOT att.attisdropped),
+                   (SELECT CASE WHEN en.nspname = current_schema() THEN et.typname::text
+                                ELSE en.nspname || '.' || et.typname END
+                    FROM pg_attribute att
+                    JOIN pg_type ct ON ct.oid = att.atttypid
+                    JOIN pg_type et ON et.oid = CASE WHEN ct.typcategory = 'A' THEN ct.typelem ELSE ct.oid END
+                    JOIN pg_namespace en ON en.oid = et.typnamespace
+                    WHERE att.attrelid = (quote_ident(table_schema) || '.' || quote_ident(table_name))::regclass
+                      AND att.attname = column_name AND NOT att.attisdropped AND et.typtype = 'e')
             FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name = $1
             ORDER BY ordinal_position
@@ -75,9 +95,15 @@ module CQL
           decimal = column_type == "numeric"
           comment = col_rs.read(String?)
           array = column_type == "ARRAY"
+          formatted = col_rs.read(String?)
+          # A column of an enum type, or an array of one, is a string to CQL; the catalog names the type.
+          enum_type = col_rs.read(String?)
           # An array reports no size of its own: `format_type` writes its element, `numeric(4,1)[]`.
-          if array
-            column_type = col_rs.read(String).rchop("[]")
+          if enum_type
+            column_type = "character varying"
+            default_value = self.class.enum_default(default_value)
+          elsif array && formatted
+            column_type = formatted.rchop("[]")
             digits, numeric_precision, numeric_scale = self.class.element_size(column_type)
             column_type = column_type.sub(/\(.*?\)/, "")
             decimal = column_type == "numeric"
@@ -98,7 +124,8 @@ module CQL
             precision: decimal ? numeric_precision : self.class.timestamp_precision(column_type, digits),
             scale: decimal && numeric_precision ? numeric_scale : nil,
             array: array,
-            time_of_day: time_of_day
+            time_of_day: time_of_day,
+            enum_type: enum_type
           )
           table_info.columns << column_info
         end
@@ -109,6 +136,13 @@ module CQL
         read_indexes(table_info)
 
         table_info
+      end
+
+      # PostgreSQL reports an enum column's default as `'fine'::mood`: the label is the default, and the cast
+      # would not survive being declared again.
+      def self.enum_default(reported : String?) : String?
+        return reported unless reported && (label = reported.match(/\A'((?:[^']|'')*)'::[^']+\z/))
+        label[1].gsub("''", "'")
       end
 
       # A timestamp's fractional digits when they are not the 6 PostgreSQL keeps by default; dates and

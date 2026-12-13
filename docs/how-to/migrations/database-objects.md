@@ -76,15 +76,43 @@ AppDB.refresh_materialized_view :order_totals, concurrently: true
 The index is raw SQL because `add_index` works on a table the schema declares, and a view is not one.
 {% endhint %}
 
+## Create an Enum Type
+
+PostgreSQL and CockroachDB keep a list of allowed values as a type of its own, which several columns can share.
+
+```crystal
+class AddMood < CQL::Migration(20260103)
+  def change
+    create_enum :mood, %w[sad ok happy]
+    add_column :users, :mood, String, enum_type: :mood, null: true
+    rename_enum_value :mood, from: "ok", to: "fine"
+  end
+end
+```
+
+In a table block the column is `enum_column :mood, type: :mood`. Queries and models read and write it as a
+`String`. Rolling back renames the value back, drops the column and drops the type. `drop_enum :mood` reverses
+only with its values: `drop_enum :mood, %w[sad fine happy]`.
+
+`add_enum_value :mood, "great", after: "happy"` adds a value, and cannot be rolled back: PostgreSQL has no
+statement that removes one. Put it in a migration of its own, since the new value cannot be used before the
+transaction that added it commits.
+
+{% hint style="info" %}
+MySQL and SQLite have no enum types and raise. There, and wherever one schema file serves several databases,
+use `enum_column :mood, values: %w[sad ok happy]`: `ENUM(...)` on MySQL, a check constraint elsewhere.
+{% endhint %}
+
 ## Check What the Database Has
 
 ```crystal
 AppDB.database.view?(:active_users)              # => true
 AppDB.database.views.map(&.name)                 # => ["active_users", "order_totals"]
 AppDB.database.view(:order_totals).materialized? # => true
+AppDB.database.enums.map { |type| {type.name, type.values} } # => [{"mood", ["sad", "fine", "happy"]}]
 ```
 
-The schema file declares tables only: the dump names each view in a comment, and
+The schema file declares tables only: the dump names each view and each enum type in a comment, and
 [`structure_dump`](database-tasks.md) carries their definitions (CockroachDB has no structure dump).
 
 ## See Also

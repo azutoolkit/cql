@@ -725,6 +725,35 @@ module Expression
       "#{column} IN (#{values.join(", ") { |value| quote_string_literal(value) }})"
     end
 
+    ENUM_TYPE_WORKAROUND = "Use enum_column :name, values: [...], which keeps the list with the column."
+
+    # Creates a type that holds one of *values*, written as escaped literals.
+    def create_enum(name : String, values : Array(String)) : String
+      raise enum_types_unsupported
+    end
+
+    def drop_enum(name : String) : String
+      raise enum_types_unsupported
+    end
+
+    # Adds *value* to an enum type: last, or before or after a value the type holds.
+    def add_enum_value(name : String, value : String, before : String? = nil, after : String? = nil) : String
+      raise enum_types_unsupported
+    end
+
+    def rename_enum_value(name : String, from : String, to : String) : String
+      raise enum_types_unsupported
+    end
+
+    # The type of a column of the enum type *name* (already quoted).
+    def enum_type_name(name : String) : String
+      raise enum_types_unsupported
+    end
+
+    protected def enum_types_unsupported : CQL::DialectError
+      CQL::DialectError.new(display_name, "enum types", ENUM_TYPE_WORKAROUND)
+    end
+
     # The type of an exact decimal column: `NUMERIC`, `NUMERIC(precision)` or `NUMERIC(precision, scale)`.
     def decimal_type(precision : Int32?, scale : Int32?) : String
       "NUMERIC#{decimal_size(precision, scale)}"

@@ -38,6 +38,33 @@ module CQL
         materialized: true, with_data: with_data))
     end
 
+    # Creates an enum type holding *values*, in that order (PostgreSQL, CockroachDB). A column of it is
+    # `enum_column :mood, type: :mood` in a table block, `add_column :mood, String, enum_type: :mood` in
+    # `change_table`.
+    #
+    # ```
+    # create_enum :mood, %w[sad ok happy]
+    # ```
+    def create_enum(name : Symbol | String, values : Array(String)) : Nil
+      database_change(Expression::CreateEnum.new(name.to_s, values))
+    end
+
+    # Drops an enum type no column uses. Give it the type's *values* and a rollback creates it again.
+    def drop_enum(name : Symbol | String, values : Array(String)? = nil) : Nil
+      database_change(Expression::DropEnum.new(name.to_s, values))
+    end
+
+    # Adds a value to an enum type: last, or `before:` or `after:` a value it holds. No rollback undoes
+    # it, as no database takes a value out of an enum type: in `change`, put it in `reversible`.
+    def add_enum_value(name : Symbol | String, value : String, *, before : String? = nil, after : String? = nil) : Nil
+      database_change(Expression::AddEnumValue.new(name.to_s, value, before: before, after: after))
+    end
+
+    # Renames a value of an enum type; the rows that hold it follow.
+    def rename_enum_value(name : Symbol | String, *, from : String, to : String) : Nil
+      database_change(Expression::RenameEnumValue.new(name.to_s, from, to))
+    end
+
     # :nodoc:
     def self.view_query(name : Symbol | String, query : String?) : String?
       query

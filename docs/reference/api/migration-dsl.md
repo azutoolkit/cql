@@ -106,13 +106,22 @@ Verbs for what is not a table. They are methods of the migration and, with the s
 | **`create_materialized_view(name, query, with_data: true)`** | `CREATE MATERIALIZED VIEW`; `with_data: false` adds `WITH NO DATA`, on a line of its own | `DROP MATERIALIZED VIEW` |
 | **`refresh_materialized_view(name, concurrently: false)`** | `REFRESH MATERIALIZED VIEW [CONCURRENTLY]` | Nothing |
 | **`drop_materialized_view(name, query = nil, with_data: true)`** | `DROP MATERIALIZED VIEW` | Creates the view from *query* (its indexes are not restored); raises without one |
+| **`create_enum(name, values)`** | `CREATE TYPE <name> AS ENUM ('a', 'b')`; a value listed twice, or an empty one, raises `ArgumentError` | `DROP TYPE` |
+| **`drop_enum(name, values = nil)`** | `DROP TYPE <name>` | Creates the type from *values*; raises `CQL::IrreversibleMigration` without them |
+| **`add_enum_value(name, value, before: nil, after: nil)`** | `ALTER TYPE <name> ADD VALUE '<value>' [BEFORE \| AFTER '<other>']`; both `before:` and `after:` raises `ArgumentError` | Raises `CQL::IrreversibleMigration`: PostgreSQL cannot remove a value from an enum type |
+| **`rename_enum_value(name, from:, to:)`** | `ALTER TYPE <name> RENAME VALUE '<from>' TO '<to>'` | Renames it back |
 
 - *name* is a `Symbol` or `String`, validated as an identifier; `"reports.totals"` names a view in another
   database (MySQL) or namespace (PostgreSQL).
 - *query* is a `String`, written into the statement as it is (a closing `;` is dropped), or a `CQL::Query` that
   binds no value; one that does raises `ArgumentError`. It is trusted SQL, like a check's condition.
-- Materialized views exist on PostgreSQL and CockroachDB; MySQL and SQLite raise their
+- Materialized views and enum types exist on PostgreSQL and CockroachDB; MySQL and SQLite raise their
   `UnsupportedFeatureError`. See [Database Support](../database-support.md#schema-changes).
+- Enum values are written as escaped literals. A column of an enum type is `enum_column :mood, type: :mood` in a
+  table block and `add_column :mood, String, enum_type: :mood` in `schema.alter`; see
+  [Column types](#column-types).
+- PostgreSQL does not let a value added by `add_enum_value` be used before the transaction that added it
+  commits, and a migration runs in one: use the value in a later migration, or call `disable_ddl_transaction!`.
 - A rollback writes every inverse before it runs the first, so a verb that has none, or that the database
   cannot do, raises with nothing changed.
 
@@ -150,7 +159,7 @@ Methods available inside `schema.table :name do ... end` (and on a `CQL::Table`)
 | `timestamp(name, ...)` | `Time` | `zone: true` is `timestamptz`. |
 | **`timestamptz(name, as: nil, null: false, default: nil, unique: false, index: false, precision: nil)`** | `Time` | A timestamp kept with its time zone: `TIMESTAMPTZ` on PostgreSQL and CockroachDB. MySQL and SQLite have one timestamp type and declare that, so one schema runs on all four. (`timestamp ..., sql_type: :timestamptz` is the strict form: it raises on MySQL and SQLite.) |
 | **`time(name, as: nil, null: false, default: nil, unique: false, index: false, precision: nil)`** | written and compared as text (`"09:30:00"`); read as `Time::Span`, the time since midnight (text on SQLite) | A time of day without a date: `TIME`, with `precision:` 0 to 6 fractional digits. See the note under [Column types](#column-types). |
-| **`enum_column(name, values:, as: nil, null: false, default: nil, unique: false, index: false, check_name: nil)`** | `String` | One of a fixed list of strings: `ENUM('a', 'b')` on MySQL; elsewhere a string column and a check constraint named `chk_<table>_<column>_values` (`check_name:` gives another name). The values are written as escaped literals; an empty list or a value given twice raises `ArgumentError`. `enum` is a Crystal keyword, hence the name. |
+| **`enum_column(name, values: nil, as: nil, null: false, default: nil, unique: false, index: false, check_name: nil, type: nil, array: false)`** | `String` | One of a fixed list of strings: `ENUM('a', 'b')` on MySQL; elsewhere a string column and a check constraint named `chk_<table>_<column>_values` (`check_name:` gives another name). The values are written as escaped literals; an empty list or a value given twice raises `ArgumentError`. `enum` is a Crystal keyword, hence the name. |
 | `date(name, ...)` | `Time`, declared `DATE` | |
 | `json(name, ...)` | `JSON::Any` | |
 | `blob(name, ..., size: nil)` | `Slice(UInt8)` | |
@@ -241,6 +250,15 @@ end
 What the newer types do with values:
 
 - **`time`**: insert and compare with text (`values(opens_at: "09:30:00")`, `where(opens_at: "09:30:00")`); a `Time::Span` is not a value the query builder binds. CQL's PostgreSQL driver and MySQL read the column as `Time::Span`; SQLite gives the text back. A connection of the `pg` shard (crystal-pg) does not decode `TIME`: select it as text there. On MySQL `TIME` is also what `interval` declares, so `schema.database` and the schema dump read a `time` column back as an interval.
+- **`enum_column ..., type: :mood`**: a column of an enum type made with `create_enum` (PostgreSQL and
+  CockroachDB; MySQL and SQLite raise). `type:` and `values:` exclude each other: with `type:` the type keeps
+  the list and the column gets no check. In `schema.alter` it is `add_column :mood, String, enum_type: :mood`
+  (and `remove_column :mood, String, enum_type: :mood`, so a rollback can add it back); `enum_type:` on a
+  column that is not a `String` raises `ArgumentError`, as do `size:`, `sql_type:`, `collation:`, `precision:`
+  and `zone:` beside it. `array: true` makes it an array of the type (with `type:` only), and `check_name:` belongs to `values:`. `"audit.mood"` names a
+  type in another namespace. An existing column becomes one of the type with SQL of your own
+  (`execute "ALTER TABLE users ALTER COLUMN mood TYPE mood USING mood::mood"`): `change_column` does not.
+  Queries and models read and write it as a `String`.
 - **`enum_column`**: an ordinary `String` to queries and models. A value outside the list is refused by the database, not by CQL. In `schema.alter` add the column and its check yourself (`add_column :status, String` and `add_check "status IN ('draft', 'live')"`): there is no `add_column` form that writes MySQL's `ENUM`. The check names the column, and `rename_column` does not rewrite it: drop and add the check when you rename an enum column. `change_column` does not touch the check either, and on MySQL replaces the `ENUM` type with the one you name.
 - **`array: true`**: CQL declares, reads back (`schema.database`) and dumps the column (a `VARCHAR(n)[]` element's size is not read back, as for a plain `VARCHAR(n)`). The query builder and models neither bind nor read `Array(T)` values: write and read such a column with `schema.exec` and SQL array literals (`'{1,2}'`) or through the driver.
 
@@ -336,7 +354,7 @@ Methods of `CQL::AlterTable`, available inside `schema.alter :name do ... end`. 
 
 | Method | Defaults | Notes |
 | :--- | :--- | :--- |
-| **`add_column(name, type, as: nil, null: true, default: nil, unique: false, size: nil, index: false, collation: nil, comment: nil, precision: nil)`** | `null: true` | The same column definition as `CREATE TABLE`: `default` emits `DEFAULT`, which fills existing rows, and `size`, `collation`, `comment` and `precision` follow [Column options](#column-options). On PostgreSQL and CockroachDB a comment is a second statement, `COMMENT ON COLUMN`. `index: true` then runs `CREATE INDEX idx_<t>_<column>`. On SQLite, a `"CURRENT_TIMESTAMP"` default on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError` (SQLite takes it only on an empty table): add the column without a default and backfill it with `exec`, or rebuild the table. |
+| **`add_column(name, type, as: nil, null: true, default: nil, unique: false, size: nil, index: false, collation: nil, comment: nil, precision: nil, enum_type: nil)`** | `null: true` | The same column definition as `CREATE TABLE`: `default` emits `DEFAULT`, which fills existing rows, and `size`, `collation`, `comment` and `precision` follow [Column options](#column-options). On PostgreSQL and CockroachDB a comment is a second statement, `COMMENT ON COLUMN`. `index: true` then runs `CREATE INDEX idx_<t>_<column>`. On SQLite, a `"CURRENT_TIMESTAMP"` default on a `Time` column raises `CQL::SQLiteUnsupportedFeatureError` (SQLite takes it only on an empty table): add the column without a default and backfill it with `exec`, or rebuild the table. |
 | **`remove_column(name)`**, **`remove_column(name, type, ...)`** | | Emits `DROP COLUMN` whether or not the schema declares the column; the name must be an identifier. The second form takes `add_column`'s arguments and says what the column was, for the [inverse](#inverses); with `index: true` it drops `idx_<t>_<column>` first |
 | **`rename_column(old, new)`** | | Raises `CQL::Error` for an undeclared column. MySQL's `CHANGE` restates the column's `DEFAULT`, `NOT NULL` and a primary key's `AUTO_INCREMENT`, never `UNIQUE` or `PRIMARY KEY` (its indexes stay) |
 | **`change_column(name, type)`**, **`change_column(name, type, from: Type)`** | | `from:` is the type the column had, for the [inverse](#inverses) (with `from_size:` and `from_sql_type:` when it had a size or a verbatim type). Raises `CQL::SQLiteUnsupportedFeatureError` on SQLite. The declaration keeps the column's `null`, `default`, `unique` and `index`, and a primary key stays the primary key; its `size` starts over and its `as:` alias is dropped. A column the schema does not declare is declared nullable. MySQL's `MODIFY COLUMN` restates what `CHANGE` does |

@@ -129,7 +129,8 @@ module CQL
       inspector = @adapter.dialect.schema_inspector(@db)
       tables = inspector.tables
       tables.each { |table| check_names(table) }
-      views = noted_views(inspector)
+      views = noted(inspector, "views", &.views)
+      enums = noted(inspector, "enum types", &.enums)
 
       String.build do |str|
         str << "#{schema_name} = CQL::Schema.define(\n"
@@ -140,18 +141,25 @@ module CQL
         tables.each do |table|
           str << generate_table_definition(table)
         end
+        enums.each { |enum_type| str << enum_note(enum_type) }
         views.each { |view| str << view_note(view) }
 
         str << "end\n"
       end
     end
 
-    # The notes are a courtesy: a catalog that will not list its views does not stop the dump of the tables.
-    private def noted_views(inspector : Inspector) : Array(ViewInfo)
-      inspector.views
+    # The notes are a courtesy: a catalog that will not list its views or types does not stop the dump of
+    # the tables.
+    private def noted(inspector : Inspector, what : String, & : Inspector -> Array(T)) : Array(T) forall T
+      yield inspector
     rescue error
-      Log.warn { "Schema dump: the views could not be read, so the file does not name them (#{error.message})" }
-      [] of ViewInfo
+      Log.warn { "Schema dump: the #{what} could not be read, so the file does not name them (#{error.message})" }
+      [] of T
+    end
+
+    private def enum_note(enum_type : EnumInfo) : String
+      "  # The enum type #{enum_type.name.dump} (#{enum_type.values.join(", ", &.dump)}) is not declared here: a schema file " \
+      "declares tables. A migration creates it (create_enum) before a table that uses it.\n"
     end
 
     # A schema file declares tables: a view is named, so that its absence from the file is not read as its
@@ -229,7 +237,7 @@ module CQL
     private def writable_collation?(table : TableInfo, column : ColumnInfo) : Bool
       name = column.collation
       return false unless name && column.type == "String"
-      if column.values
+      if column.values || column.enum_type
         table.notes << "enum column #{column.name.dump} is written without its collation (#{name.dump}): enum_column takes none"
         return false
       end
@@ -275,6 +283,8 @@ module CQL
             str << "    column #{symbol(column.name)}, UUID"
           elsif values = column.values
             str << "    enum_column #{symbol(column.name)}, values: #{values.inspect}"
+          elsif (enum_type = column.enum_type) && enum_type.split('.').all? { |part| Identifier.valid?(part) }
+            str << "    enum_column #{symbol(column.name)}, type: #{enum_type.includes?('.') ? enum_type.dump : symbol(enum_type)}"
           elsif column.time_of_day?
             str << "    time #{symbol(column.name)}"
           else
@@ -455,6 +465,10 @@ module CQL
       end
     end
 
+    # An enum type as the database reports it, its values in the type's order. `CQL::Database::EnumType` is
+    # this type.
+    record EnumInfo, name : String, values : Array(String)
+
     # A table as the database reports it. `CQL::Database::Table` is this type.
     struct TableInfo
       property name : String
@@ -538,11 +552,15 @@ module CQL
       # The values of a MySQL `ENUM` column, nil for any other column. Elsewhere an enum column is a string
       # column and a check constraint, which is in the table's `checks`.
       property values : Array(String)?
+      # The enum type the column is of (PostgreSQL, CockroachDB), nil for any other column. Its `type` is
+      # `"String"`.
+      property enum_type : String?
 
       def initialize(@name : String, @type : String, @nullable : Bool = false, @default : String? = nil,
                      @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true,
                      @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil, @scale : Int32? = nil,
-                     @array : Bool = false, @time_of_day : Bool = false, @values : Array(String)? = nil)
+                     @array : Bool = false, @time_of_day : Bool = false, @values : Array(String)? = nil,
+                     @enum_type : String? = nil)
       end
 
       def null? : Bool

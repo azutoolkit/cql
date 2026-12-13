@@ -113,10 +113,12 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | `timestamptz` column (`zone: true`) | the one `TIMESTAMP` | `TIMESTAMPTZ` | the one `DATETIME` | as PostgreSQL |
 | `time` column | `TIME`, kept and read as text | `TIME(p)`, read as `Time::Span` by CQL's driver | `TIME(p)`, read as `Time::Span`; read back by introspection as an interval | as PostgreSQL |
 | `enum_column` | `TEXT` and a check constraint | `VARCHAR` and a check constraint | `ENUM(...)`, no check | as PostgreSQL |
+| `enum_column ..., type:` | raises `SQLiteUnsupportedFeatureError` | a column of the enum type | raises `MySqlUnsupportedFeatureError` | as PostgreSQL |
 | `array: true` | raises `SQLiteUnsupportedFeatureError` | `<type>[]`: declared, read back and dumped; values are not bound or read by the query builder | raises `MySqlUnsupportedFeatureError` | as PostgreSQL |
 | `create_view`, `drop_view` | `CREATE VIEW` / `DROP VIEW` | same | same | same |
 | `create_view ..., or_replace: true` | raises `SQLiteUnsupportedFeatureError` | `CREATE OR REPLACE VIEW` | same | same |
 | `create_materialized_view`, `refresh_materialized_view`, `drop_materialized_view` | raise `SQLiteUnsupportedFeatureError` | `CREATE` / `REFRESH [CONCURRENTLY]` / `DROP MATERIALIZED VIEW` | raise `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| `create_enum`, `drop_enum`, `add_enum_value`, `rename_enum_value` | raise `SQLiteUnsupportedFeatureError` | `CREATE TYPE ... AS ENUM` / `DROP TYPE` / `ALTER TYPE ... ADD VALUE` / `RENAME VALUE` | raise `MySqlUnsupportedFeatureError` | same as PostgreSQL |
 | `add_column` | `ADD COLUMN`, with `DEFAULT`; `index: true` adds `CREATE INDEX` | same | same | same |
 | `remove_column` | `DROP COLUMN` (3.35+) | yes | yes | yes |
 | `rename_column` | `RENAME COLUMN` | `RENAME COLUMN` | `CHANGE old new <type> [DEFAULT ...] [NOT NULL] [AUTO_INCREMENT]` | `RENAME COLUMN` |

@@ -47,6 +47,8 @@ db.columns(:posts).map(&.name)    # => ["id", "user_id", "title"]
 | **`views`** | `Array(View)`: views and materialized views, by name | |
 | **`view?(name)`** | `Bool` | |
 | **`view(name)`** | `View`; raises `CQL::Database::ViewNotFound` for a missing one | |
+| **`enums`** | `Array(EnumType)`: the enum types of the current namespace, by name. Empty on SQLite and MySQL, which have none | |
+| **`enum?(name)`** | `Bool`, for a type of the current namespace: a qualified name (`"audit.mood"`) is never found | |
 
 "Raises" is `CQL::Database::TableNotFound` (a `CQL::Error`); its message names the table and lists the ones the
 database has, and `#table` is the name asked for.
@@ -56,11 +58,12 @@ database has, and `#table` is the name asked for.
 | Type | Fields |
 | :--- | :--- |
 | **`Table`** | `name`, `columns`, `column(name)` (nil when absent), `primary_key`, `indexes`, `foreign_keys`, `unique_constraints`, `checks`, `comment` (the table's comment; nil when it has none, always nil on SQLite; on CockroachDB it is read with PostgreSQL's `obj_description`, not verified against a CockroachDB server), `notes` |
-| **`Column`** | `name`; `type`, the name of the Crystal type CQL reads it as (`"Int64"`; `"String"` for a type it does not know); `null?`; `default`, as the database reports it, as text; `primary?`; `unique?`, under a one-column `UNIQUE` constraint; `auto_increment?`; `collation`, the collation the column names (nil for the database's or, on MySQL, the table's own; SQLite's `BINARY` is nil); `comment` (nil when it has none; always nil on SQLite); `precision`, the fractional digits of a timestamp (or of a `TIME` column) when they are not what CQL declares by default (6 on PostgreSQL and CockroachDB, 3 on MySQL; always nil on SQLite), or the digits a decimal column (`type` is `"BigDecimal"`) keeps in all; `scale`, the digits a decimal keeps after the point (both nil for a decimal declared without a size); `array?`, an array of `type` (PostgreSQL and CockroachDB, where `precision` and `scale` are the element's); `time_of_day?`, a `TIME` column (`type` is `"Time::Span"` on PostgreSQL and CockroachDB, `"String"` on SQLite; false on MySQL, whose `TIME` reads as an interval), with `precision` its fractional digits when not 6; `values`, the values of a MySQL `ENUM` column and nil for any other (elsewhere an enum column is a string column and a check, listed in `checks`) |
+| **`Column`** | `name`; `type`, the name of the Crystal type CQL reads it as (`"Int64"`; `"String"` for a type it does not know); `null?`; `default`, as the database reports it, as text; `primary?`; `unique?`, under a one-column `UNIQUE` constraint; `auto_increment?`; `collation`, the collation the column names (nil for the database's or, on MySQL, the table's own; SQLite's `BINARY` is nil); `comment` (nil when it has none; always nil on SQLite); `precision`, the fractional digits of a timestamp (or of a `TIME` column) when they are not what CQL declares by default (6 on PostgreSQL and CockroachDB, 3 on MySQL; always nil on SQLite), or the digits a decimal column (`type` is `"BigDecimal"`) keeps in all; `scale`, the digits a decimal keeps after the point (both nil for a decimal declared without a size); `array?`, an array of `type` (PostgreSQL and CockroachDB, where `precision` and `scale` are the element's); `time_of_day?`, a `TIME` column (`type` is `"Time::Span"` on PostgreSQL and CockroachDB, `"String"` on SQLite; false on MySQL, whose `TIME` reads as an interval), with `precision` its fractional digits when not 6; `values`, the values of a MySQL `ENUM` column and nil for any other (elsewhere an enum column is a string column and a check, listed in `checks`); `enum_type`, the name of the PostgreSQL enum type the column (or the array's element) is of, `"audit.mood"` for a type of another namespace, nil for any other; such a column's `default` is the label alone (`"fine"`, not `'fine'::mood`; an array's is its literal, `"{sad,ok}"`). A column of a domain over an enum type is read as a plain string column |
 | **`Index`** | `name`, `columns` (every key in order; an expression's text for an expression key), `unique?`, `where` (the condition of a partial index, as the database stores it, else nil), `expressions` (the keys that are expressions), `partial?`, `expression?` |
 | **`ForeignKey`** | `columns`, `references_table`, `references_columns`, `on_delete`, `on_update` (`"cascade"`, `"restrict"`, `"set_null"`, `"set_default"`, `"no_action"`); `name`, the constraint's name (nil on SQLite, which does not report it); `deferrable`, `"immediate"` or `"deferred"` for a deferrable key and nil otherwise (read on PostgreSQL; CockroachDB goes through the same query, which has not been run against a CockroachDB server; always nil on SQLite and MySQL) |
 | **`UniqueConstraint`** | `columns`, `name` (nil when the database gives none) |
 | **`View`** | `name`; `definition`, the view's query as the database keeps it (PostgreSQL and MySQL rewrite it, SQLite keeps it as written); `materialized?` |
+| **`EnumType`** | `name`; `values`, in the type's own order |
 | **`Check`** | `condition`, as the database stores it (`(price > 0)` on PostgreSQL); `name` |
 
 ## Create and drop the database
@@ -176,7 +179,10 @@ lines go to `STDOUT`, whatever `io` is. `structure:dump` replaces the file at it
   declares tables and names each view in a comment. `views` runs in the specs on SQLite and PostgreSQL; its MySQL
   (`INFORMATION_SCHEMA.VIEWS`, where a definition the account may not see reads as empty) and CockroachDB
   (`pg_views`, `pg_matviews`) queries have not been run against a server.
-- Sequences, enums and extensions are not read.
+- Sequences and extensions are not read. Enum types are read on PostgreSQL; the CockroachDB query (`pg_type`,
+  `pg_enum`) is the same one and has not been run against a server.
+- The schema dump writes a column of an enum type as `enum_column :mood, type: :mood` and names each type and
+  its values in a comment: the type is created by a migration (`create_enum`), not by the schema file.
 - The specs run it on SQLite and PostgreSQL. MySQL and CockroachDB go through the same inspectors.
 
 ## See Also

@@ -894,6 +894,22 @@ module Expression
       @query = @dialect.refresh_materialized_view(qualified_ident(node.name, "view name"), node.concurrently?)
     end
 
+    def visit(node : CreateEnum) : String
+      @query = @dialect.create_enum(qualified_ident(node.name, "enum type name"), node.values)
+    end
+
+    def visit(node : DropEnum) : String
+      @query = @dialect.drop_enum(qualified_ident(node.name, "enum type name"))
+    end
+
+    def visit(node : AddEnumValue) : String
+      @query = @dialect.add_enum_value(qualified_ident(node.name, "enum type name"), node.value, node.before, node.after)
+    end
+
+    def visit(node : RenameEnumValue) : String
+      @query = @dialect.rename_enum_value(qualified_ident(node.name, "enum type name"), node.from, node.to)
+    end
+
     def visit(node : RenameIndex) : String
       @query = @dialect.rename_index(
         ident(node.table),

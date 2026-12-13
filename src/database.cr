@@ -23,6 +23,7 @@ module CQL
     alias UniqueConstraint = SchemaDump::UniqueInfo
     alias Check = SchemaDump::CheckInfo
     alias View = SchemaDump::ViewInfo
+    alias EnumType = SchemaDump::EnumInfo
 
     # Raised by the readers of one table when the database has no table of that name.
     class TableNotFound < CQL::Error
@@ -115,6 +116,16 @@ module CQL
     def view(name : String | Symbol) : View
       found = views
       found.find { |view| view.name == name.to_s } || raise ViewNotFound.new(name.to_s, found.map(&.name))
+    end
+
+    # The database's enum types, by name, each with its values in order; empty where it has no such types
+    # (MySQL and SQLite: a MySQL `ENUM` belongs to its column, see `Column#values`).
+    def enums : Array(EnumType)
+      inspector.enums.sort_by!(&.name)
+    end
+
+    def enum?(name : String | Symbol) : Bool
+      enums.any? { |type| type.name == name.to_s }
     end
 
     def columns(table : String | Symbol) : Array(Column)

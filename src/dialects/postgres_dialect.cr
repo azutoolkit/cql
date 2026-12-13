@@ -342,6 +342,28 @@ module Expression
       "DROP DATABASE IF EXISTS #{quote_identifier(name)}#{" WITH (FORCE)" if force}"
     end
 
+    def create_enum(name : String, values : Array(String)) : String
+      "CREATE TYPE #{name} AS ENUM (#{values.join(", ") { |value| quote_string_literal(value) }})"
+    end
+
+    def drop_enum(name : String) : String
+      "DROP TYPE #{name}"
+    end
+
+    # A value added inside a transaction cannot be used before that transaction commits.
+    def add_enum_value(name : String, value : String, before : String? = nil, after : String? = nil) : String
+      place = before ? " BEFORE #{quote_string_literal(before)}" : (after ? " AFTER #{quote_string_literal(after)}" : "")
+      "ALTER TYPE #{name} ADD VALUE #{quote_string_literal(value)}#{place}"
+    end
+
+    def rename_enum_value(name : String, from : String, to : String) : String
+      "ALTER TYPE #{name} RENAME VALUE #{quote_string_literal(from)} TO #{quote_string_literal(to)}"
+    end
+
+    def enum_type_name(name : String) : String
+      name
+    end
+
     # The clause starts a line of its own: a query may end in a `--` comment.
     def create_materialized_view(name : String, query : String, with_data : Bool = true) : String
       "CREATE MATERIALIZED VIEW #{name} AS #{query}#{"\nWITH NO DATA" unless with_data}"

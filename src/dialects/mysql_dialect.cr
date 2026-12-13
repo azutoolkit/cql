@@ -396,6 +396,10 @@ module Expression
       " COMMENT=#{quote_string_literal(comment)}"
     end
 
+    protected def enum_types_unsupported : CQL::DialectError
+      CQL::MySqlUnsupportedFeatureError.new("enum types", ENUM_TYPE_WORKAROUND)
+    end
+
     protected def materialized_views_unsupported : CQL::DialectError
       CQL::MySqlUnsupportedFeatureError.new("materialized views", MATERIALIZED_VIEW_WORKAROUND)
     end

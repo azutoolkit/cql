@@ -380,6 +380,10 @@ module Expression
       raise CQL::SQLiteUnsupportedFeatureError.new("CREATE OR REPLACE VIEW", "Drop the view first: drop_view, then create_view.")
     end
 
+    protected def enum_types_unsupported : CQL::DialectError
+      CQL::SQLiteUnsupportedFeatureError.new("enum types", ENUM_TYPE_WORKAROUND)
+    end
+
     protected def materialized_views_unsupported : CQL::DialectError
       CQL::SQLiteUnsupportedFeatureError.new("materialized views", MATERIALIZED_VIEW_WORKAROUND)
     end

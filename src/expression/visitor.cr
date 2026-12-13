@@ -79,5 +79,9 @@ module Expression
     abstract def visit(node : CreateView) : String
     abstract def visit(node : DropView) : String
     abstract def visit(node : RefreshMaterializedView) : String
+    abstract def visit(node : CreateEnum) : String
+    abstract def visit(node : DropEnum) : String
+    abstract def visit(node : AddEnumValue) : String
+    abstract def visit(node : RenameEnumValue) : String
   end
 end
