@@ -722,7 +722,8 @@ module CQL
       run_ddl(statements, outside_transaction) { }
     end
 
-    private def require_no_transaction!(what : String) : Nil
+    # :nodoc:
+    def require_no_transaction!(what : String) : Nil
       return unless active_transaction
       raise DialectError.new(dialect.display_name, "#{what} inside a transaction",
         "In a migration, add disable_ddl_transaction! to the class; elsewhere run it outside schema.transaction.")

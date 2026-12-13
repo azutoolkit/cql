@@ -60,6 +60,30 @@ the schema; `remove_column` emits its `DROP COLUMN` either way. See
 The rollback of a `change` reads the schema the same way, as the migration left it: see
 [Migration verbs](../../reference/api/migration-dsl.md#migration-verbs) for the one case it cannot resolve.
 
+## Undo an Earlier Migration in a New One
+
+Once a migration has run in production, take it back with a new migration, not by editing or deleting the old
+one. `revert` undoes a whole migration, or the changes written in its block:
+
+{% code title="db/migrations/009_remove_tags.cr" %}
+```crystal
+class RemoveTags < CQL::Migration(9)
+  def change
+    revert CreateTags          # runs CreateTags backwards
+
+    revert do                  # undoes only this change of an earlier migration
+      add_index :posts, :title
+    end
+  end
+end
+```
+{% endcode %}
+
+Applying `RemoveTags` drops what `CreateTags` created and the index; rolling it back applies `CreateTags` again
+and adds the index. The class given to `revert` must be loaded, so keep the file of the migration you revert.
+The reverted changes run in the transaction of the migration that holds the `revert`: if one of them is a
+concurrent index change, give that migration `disable_ddl_transaction!`.
+
 ## Handle Irreversible Migrations
 
 A migration written with `change` raises `CQL::IrreversibleMigration` on rollback when one of its changes cannot be

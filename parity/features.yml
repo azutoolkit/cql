@@ -1902,17 +1902,17 @@
 - id: migrations.reversible-migrations
   area: Migrations & schema
   feature: Reversible migrations
-  status: partial
+  status: done
   evidence:
   - spec/core/migration_spec.cr
   - spec/core/migrator_steps_spec.cr
   - spec/core/alter_inverse_spec.cr
   - spec/core/migration_change_spec.cr
+  - spec/core/migration_revert_spec.cr
   source:
   - src/migrations.cr
   - src/migration/change.cr
   - src/alter_table.cr
-  gap: change with create_table, drop_table, change_table, reversible and execute rolls back by itself; no revert of another migration yet
   phase: Schema S1-S13
 - id: migrations.migration-cli-amber-database-migrate-rollback-status-seed-cr
   area: Migrations & schema

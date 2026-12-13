@@ -513,8 +513,8 @@ module CQL
 
     private def rollback_hint : String
       return "" unless @reverting
-      ". A rollback reads the schema as the migration left it, and cannot find what a later change of the " \
-      "same migration renames or removes: split the migration, or define up and down"
+      ". A rollback, and a revert, read the schema as the changes left it, and cannot find what a later change " \
+      "of the same migration renames or removes: split the migration, or define up and down"
     end
 
     # A copy of *column* tied to the table under its current name, so an inverse built later names the

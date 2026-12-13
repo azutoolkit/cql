@@ -19,7 +19,7 @@ module CQL
     # raises `CQL::IrreversibleMigration` before anything runs.
     def down
       {% if @type.has_method?(:change) %}
-        revert { change }
+        undo_recorded { change }
       {% else %}
         raise IrreversibleMigration.new(self.class.name, "define down, or describe the migration in change")
       {% end %}
@@ -185,6 +185,35 @@ module CQL
       end
     end
 
+    # Undoes the changes of the block, last first, as a rollback of them would: nothing runs unless every
+    # change has an inverse. When the migration itself is rolled back, the block runs as written, at
+    # its place among the other changes.
+    #
+    # ```
+    # revert do
+    #   add_index :posts, :title
+    # end
+    # ```
+    def revert(&block : ->) : Nil
+      reversal = @reversal
+      # While the migration is recorded for a rollback the block is a step of it: it runs as written
+      # when its turn comes, and recording is over by then.
+      return reversal.step(&block) if reversal
+      undo_recorded { block.call }
+    end
+
+    # Undoes *migration*: its `down`, or its `change` undone. When this migration is rolled back,
+    # *migration* is applied again.
+    #
+    # ```
+    # revert CreateTags
+    # ```
+    def revert(migration : BaseMigration.class) : Nil
+      reversal = @reversal
+      return reversal.step { migration.new(schema).up } if reversal
+      migration.new(schema).down
+    end
+
     # :nodoc:
     def run_direction(forward : Proc(Nil)?, backward : Proc(Nil)?) : Nil
       reversal = @reversal
@@ -195,7 +224,7 @@ module CQL
     # Records the changes of the block, then undoes them last first. Nothing runs unless every change
     # has an inverse. The schema's declarations follow each inverse as it runs, and go back with the
     # surrounding transaction when it rolls back.
-    private def revert(&) : Nil
+    private def undo_recorded(&) : Nil
       reversal = Reversal.new(schema)
       @reversal = reversal
       begin

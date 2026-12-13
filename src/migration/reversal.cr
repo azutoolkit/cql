@@ -1,8 +1,9 @@
 module CQL
   abstract class BaseMigration
     # :nodoc:
-    # The rollback of a `change`: the changes are recorded on copies of the table declarations, without
-    # touching the database or the schema, and `undo` then runs their inverses, last change first.
+    # The rollback of a `change`, and a `revert` block when it is applied: the changes are recorded on copies of
+    # the table declarations, without touching the database or the schema, and `undo` then runs their inverses,
+    # last change first.
     #
     # The schema is read as the migration left it, which is what it holds when a rollback starts. A table
     # the `change` creates is recorded from its block; any other is a copy of the schema's declaration.
@@ -16,9 +17,10 @@ module CQL
       # The recorded declaration of *name*: as earlier changes of the `change` left it, or the schema's.
       def table(name : Symbol) : Table
         @tables[name] ||= @schema.tables[name]?.try(&.copy_declaration(@schema)) || raise Schema::Error.new(
-          "Table '#{name}' not found. A rollback reads the schema as the migration left it, and cannot find a " \
-          "table that a change_table block or a later change of the same migration renames or drops: rename with " \
-          "rename_table :old, :new on its own, split the migration, or define up and down")
+          "Table '#{name}' not found. A rollback, and a revert, read the schema as the changes left it: declare the " \
+          "table in the schema. They cannot find a table that a change_table block or a later change of the same " \
+          "migration renames or drops: rename with rename_table :old, :new on its own, split the migration, or " \
+          "define up and down")
       end
 
       # Before `rename_table old_name, new_name` is recorded: the schema declares the table under
@@ -52,6 +54,8 @@ module CQL
       def altered(name : Symbol, alter_table : AlterTable) : Nil
         statements = alter_table.inverse_statements(@schema.new_generator)
         outside = alter_table.outside_transaction?(@schema.dialect)
+        # Refused now, before any step runs, not when this one's turn comes
+        @schema.require_no_transaction!("a concurrent index change") if outside
         current = follow_rename(name)
         @steps << -> do
           # A concurrent index change takes no transaction; everything else runs as before, through `Schema#exec`.
