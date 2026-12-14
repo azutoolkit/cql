@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Relations (`QueryBuilder`, and the rows of a column `select`) are `Enumerable`: `User.where(active: true).map(&.email)`,
+  `select { }`, `group_by { }`, `sum(&.age)` ... The first iteration, `to_a` or `load` reads the rows once and keeps them
+  on the relation (`loaded?`, `reload`); chain calls return a new, unloaded relation. Without a block a method keeps
+  its SQL meaning (`count`, `sum(:col)`, `find(id)`, `select(:col)`). `size`, `empty?`, `any?`, `many?`,
+  `includes?(record)`, `first(n)` and `first?` answer from the loaded rows, or with a `COUNT`/`EXISTS`/`LIMIT` query.
+  `User.first?` is added.
+
 - `update_all(**attrs)` on relations, association collections and model classes changes only the rows the relation
   selects (conditions, joins, order, limit) and returns the rows changed (`Int64`; MySQL counts changed rows): `User.where { age > 65 }.update_all(retired:
   true)`, `user.posts.update_all(published: false)`. No validations, callbacks or `updated_at`. The class's
@@ -115,6 +122,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AlterTable#create_index(name, columns)`, `#drop_index(name)`, `#drop_column` and `#drop_foreign_key`, and `Table#unique_constraint` and `#check_constraint`: use `add_index`, `remove_index`, `remove_column`, `remove_foreign_key`, `unique` and `check`. They still work, warn at compile time, and go in the next major version. Mind `drop_index :idx_users_email` becomes `remove_index name: "idx_users_email"` (or `remove_index :email`): a positional argument of `remove_index` is a column. `add_column` keeps its `null: true` default for now; it becomes `null: false`, as in a table block, in the next major version, so write `null:` explicitly.
 
 ### Changed
+
+- A relation's `to_a` and `each` read the rows once and reuse them (`to_a` returned a fresh query's result each time);
+  call `reload` to read again, or `all`, which still runs the query on every call. `size` returns `Int64`, and
+  `size`, `empty?`, `any?` and `many?` answer from the loaded rows once a relation is loaded. `PartialBuilder` (the
+  relation a column `select` returns) takes the row type as a second argument: `PartialBuilder(User, User::Row)`.
 
 - An association collection's `where`, `order`, `limit` and `offset` return the scoped `QueryBuilder(Target)` instead
   of a `CQL::Query`, so typed blocks, `order_by`, `pluck`, scopes and every other relation method chain after them.

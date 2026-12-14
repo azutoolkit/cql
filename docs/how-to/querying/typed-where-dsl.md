@@ -123,7 +123,7 @@ rows = User.query
   .select(:id, :name) # keeps the chain; returns User::Row records
   .order_by(age: :desc)
   .limit(20)
-  .to_a               # to_a is all
+  .to_a               # reads the rows once; the relation keeps them
 # SELECT users.id, users.name FROM users INNER JOIN profiles ON ... WHERE ... ORDER BY users.age DESC LIMIT ?
 
 rows.first.name # => "Ada" (String?)

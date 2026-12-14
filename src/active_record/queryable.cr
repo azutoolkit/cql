@@ -1,6 +1,7 @@
 require "../query"
 require "json"
 require "digest/md5"
+require "./query_builder_sql_methods"
 require "./query_builder"
 
 module CQL
@@ -69,7 +70,7 @@ module CQL
 
         # Select only these columns; the result rows are `Model::Row` records whose unselected columns are nil.
         # - **@param** columns [Symbol*] The columns to select
-        # - **@return** [PartialBuilder(T)] The query builder for the partial rows
+        # - **@return** [PartialBuilder(T, T::Row)] The query builder for the partial rows
         def self.select(*columns : Symbol)
           query.select(*columns)
         end
@@ -337,6 +338,11 @@ module CQL
         # - **@return** [T?] First model instance or nil
         def self.first
           query.first
+        end
+
+        # The first record or nil: `User.first?` (same as `first`).
+        def self.first?
+          query.first?
         end
 
         # Find first record matching the current query, raises if not found

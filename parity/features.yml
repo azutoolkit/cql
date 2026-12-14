@@ -2983,10 +2983,11 @@
 - id: query.tally-by-group-count-via-enumerable
   area: Query interface
   feature: tally_by (group count via Enumerable)
-  status: partial
+  status: done
+  evidence:
+  - spec/patterns/active_record/enumerable_relation_spec.cr
   source:
   - src/active_record/query_builder.cr
-  gap: QueryBuilder is not Enumerable; only stdlib tally_by on the loaded Array from all; no spec found.
   phase: Phase 3 (Enumerable)
 - id: query.none-null-relation
   area: Query interface
@@ -3156,8 +3157,12 @@
 - id: query.relation-load-loaded-reset-records-memoization
   area: Query interface
   feature: Relation load / loaded? / reset / records memoization
-  status: missing
-  gap: 'QueryBuilder does not memoize records: no load/loaded?/reset (only association collections have loaded?/reload).'
+  status: done
+  evidence:
+  - spec/patterns/active_record/enumerable_relation_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  gap: 'reset is spelled reload (reads again at once); all still queries on every call.'
   phase: Phase 3 (Enumerable)
 - id: query.second-third-fourth-fifth-forty-two-second-to-last-third-to-
   area: Query interface

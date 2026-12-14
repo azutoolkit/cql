@@ -4,9 +4,14 @@ module CQL
       # The QueryBuilder class provides a chainable interface for building queries
       # while maintaining type safety and integration with the CQL::Query system.
       class QueryBuilder(T)
+        include Enumerable(T)
+        include SqlMethods(T)
+
         @query : CQL::Query
         @model_class : T.class
         @preload_specs : Array(Symbol) = [] of Symbol
+        # The records once read by `load` or a first iteration; chain calls build a new, unloaded builder.
+        @records : Array(T)? = nil
 
         # Initialize a new QueryBuilder with the given query
         # - **@param** query [CQL::Query] The underlying query object
@@ -69,28 +74,6 @@ module CQL
         # - **@return** [QueryBuilder(T)] A new query builder instance
         protected def clone_builder : self
           self.class.new(@query.clone, @model_class, @preload_specs.dup)
-        end
-
-        # Add columns to select
-        # - **@param** columns [Symbol*] The columns to select
-        # - **@return** [QueryBuilder(T)] Self for chaining
-        def select(*columns : Symbol | String)
-          clone_builder.tap(&.query.select(*columns))
-        end
-
-        # Select only these columns; the result rows (`to_a`, `first`, ...) are
-        # `Model::Row` records whose unselected columns are nil.
-        def select(*columns : Symbol) : PartialBuilder(T)
-          query = @query.clone
-          columns.each { |column| query.columns << T.cql_column(column) }
-          PartialBuilder(T).new(query, @model_class, @preload_specs.dup)
-        end
-
-        # Add columns to select with hash syntax
-        # - **@param** fields [Hash] The fields to select using hash syntax
-        # - **@return** [QueryBuilder(T)] Self for chaining
-        def select(**fields)
-          clone_builder.tap(&.query.select(**fields))
         end
 
         # Add where conditions
@@ -252,23 +235,6 @@ module CQL
           clone_builder.tap(&.query.distinct)
         end
 
-        # Execute automatic inner join
-        # - **@param** table_or_alias [Symbol | Hash] The table or alias mapping
-        # - **@return** [QueryBuilder(T)] Self for chaining
-        def join(table_or_alias : Symbol)
-          clone_builder.tap(&.query.join(table_or_alias))
-        end
-
-        # Execute inner join with block conditions
-        # - **@param** table_or_alias [Symbol | Hash] The table or alias mapping
-        # - **@yield** [FilterBuilder] The block to build join conditions
-        # - **@return** [QueryBuilder(T)] Self for chaining
-        def join(table_or_alias : Symbol, &block : Expression::FilterBuilder -> Expression::ConditionBuilder)
-          builder = clone_builder
-          builder.query.join(table_or_alias, &block)
-          builder
-        end
-
         # Execute automatic left join
         # - **@param** table_or_alias [Symbol | Hash] The table or alias mapping
         # - **@return** [QueryBuilder(T)] Self for chaining
@@ -303,13 +269,6 @@ module CQL
           builder
         end
 
-        # Execute automatic inner join using named arguments for table aliasing
-        # - **@param** tables_with_aliases [NamedTuple] Table name => alias
-        # - **@return** [QueryBuilder(T)] Self for chaining
-        def join(**tables_with_aliases)
-          clone_builder.tap(&.query.join(**tables_with_aliases))
-        end
-
         # Execute automatic left join using named arguments for table aliasing
         # - **@param** tables_with_aliases [NamedTuple] Table name => alias
         # - **@return** [QueryBuilder(T)] Self for chaining
@@ -322,20 +281,6 @@ module CQL
         # - **@return** [QueryBuilder(T)] Self for chaining
         def right(**tables_with_aliases)
           clone_builder.tap(&.query.right(**tables_with_aliases))
-        end
-
-        # Counts the rows the query returns, or the non-NULL values of *column*.
-        # Without LIMIT or OFFSET, ORDER BY is dropped. With either it counts a derived
-        # table (`SELECT COUNT(*) FROM (...) AS counted_rows`); ORDER BY stays inside it
-        # when counting a column, since it decides which rows fall in the window, and
-        # `group` counts the groups in the window.
-        # `distinct` with joins plus LIMIT or OFFSET keeps every joined column inside
-        # the derived table (MySQL rejects duplicate column names there), and unaliased
-        # aggregate selects cannot be counted with LIMIT or OFFSET.
-        # - **@param** column [Symbol] The column to count (defaults to *)
-        # - **@return** [Int64] The count result
-        def count(column : Symbol = :*)
-          read_count(count_query(column))
         end
 
         # The `CQL::Query` that `count` runs, on the same executor as this query.
@@ -402,15 +347,6 @@ module CQL
           selected || deduplicated || query.group_by? || !query.having.nil?
         end
 
-        # Add sum aggregate
-        # - **@param** column [Symbol] The column to sum
-        # - **@return** [Float64 | Int64] The sum result
-        def sum(column : Symbol)
-          result = @query.clone.sum(column)
-          result = result.get(Int64 | Float64 | Int32 | Nil) if result.responds_to?(:get)
-          result || 0_i64
-        end
-
         # Add avg aggregate
         # - **@param** column [Symbol] The column to average
         # - **@return** [Float64] The average result
@@ -418,24 +354,6 @@ module CQL
           result = @query.clone.avg(column)
           result = result.get(Float64 | Int64 | Int32 | Nil) if result.responds_to?(:get)
           result || 0.0
-        end
-
-        # Add min aggregate
-        # - **@param** column [Symbol] The column to find minimum
-        # - **@return** [DB::Any] The minimum result
-        def min(column : Symbol)
-          result = @query.clone.min(column)
-          result = result.get(Int64 | Float64 | Int32 | Nil) if result.responds_to?(:get)
-          result || 0
-        end
-
-        # Add max aggregate
-        # - **@param** column [Symbol] The column to find maximum
-        # - **@return** [DB::Any] The maximum result
-        def max(column : Symbol)
-          result = @query.clone.max(column)
-          result = result.get(Int64 | Float64 | Int32 | Nil) if result.responds_to?(:get)
-          result || 0
         end
 
         {% for aggregate in %w[sum avg min max] %}
@@ -514,9 +432,78 @@ module CQL
           rebind(@query.schema.bind(CQL::Binding.new(executor)))
         end
 
-        # Alias of `all`.
-        def to_a
-          all
+        # The records, read once and kept on this builder: later iteration (`each`, `map`, `select { }` and every
+        # other `Enumerable` method) uses them without a query. Without a block a method keeps its SQL meaning
+        # (`count`, `sum(:col)`, `find(id)`, `select(:col)`); with a block it works on the loaded records.
+        # `all` always runs the query. `find_each` streams in batches and keeps nothing.
+        def to_a : Array(T)
+          loaded_records.dup
+        end
+
+        # Reads the records now, if not read yet, and returns this builder.
+        def load : self
+          loaded_records
+          self
+        end
+
+        # Whether the records were read (by `load`, `to_a` or an iteration).
+        def loaded? : Bool
+          !memo.nil?
+        end
+
+        # Forgets the records read and reads them again.
+        def reload : self
+          @records = nil
+          load
+        end
+
+        private def loaded_records : Array(T)
+          @records ||= all
+        end
+
+        # The records read, of either builder's row type, for the methods that answer from them when loaded.
+        private def memo
+          @records
+        end
+
+        # The first *n* records: the loaded ones, else a query with `LIMIT n` (or the relation's own, if smaller).
+        def first(n : Int) : Array(T)
+          if records = @records
+            return records.first(n)
+          end
+          limited_to(n).all
+        end
+
+        # The first record or nil, by `LIMIT 1` unless the records are loaded.
+        def first? : T?
+          if records = @records
+            return records.first?
+          end
+          first
+        end
+
+        protected def limited_to(n : Int) : self
+          raise ArgumentError.new("first(n) needs a non-negative n, got #{n}") if n < 0
+          limit(capped_limit(n.to_i32))
+        end
+
+        # Whether a record with *record*'s primary key is among the selected rows: an `EXISTS` on that key,
+        # unless the records are loaded or a limit, offset or grouping decides which rows there are.
+        def includes?(record : T) : Bool
+          key = record.id
+          return false if key.nil?
+          return where_primary_key(key).exists? unless memo || windowed?
+          loaded_records.any? { |loaded| loaded.id == key }
+        end
+
+        # A limit, offset or row-shaping clause: adding a condition would change which rows it keeps.
+        private def windowed? : Bool
+          !@query.limit.nil? || !@query.offset.nil? || shapes_rows?(@query)
+        end
+
+        # Drops the loaded rows, after a statement that changed them.
+        protected def forget_loaded : Nil
+          @records = nil
         end
 
         # Execute the query and return all results as a custom type
@@ -587,12 +574,9 @@ module CQL
           bind_record(@query.get(as_kind))
         end
 
-        # Iterate over each result
-        # - **@yield** [T] Each model instance
+        # Yields each record, reading them first if not loaded yet (see `to_a`); `find_each` streams instead.
         def each(& : T ->)
-          # Preloading needs the whole set, to load each association with one query
-          return all.each { |record| yield record } if @preload_specs.any?
-          row_query(T).each(as: T) { |record| yield record }
+          loaded_records.each { |record| yield record }
         end
 
         # Fetches one row with the order reversed; queries that reshape their rows
@@ -639,12 +623,6 @@ module CQL
           where(**conditions).exists?
         end
 
-        # Check if no records exist
-        # - **@return** [Bool] True if no records exist
-        def empty?
-          !exists?
-        end
-
         # Convert to SQL string for debugging
         # - **@return** [String] The SQL query string
         def to_sql
@@ -664,13 +642,6 @@ module CQL
         end
 
         # Additional QueryBuilder methods needed for full Active Record compatibility
-
-        # Find record by primary key
-        # - **@param** id [Int32 | Int64] The primary key value
-        # - **@return** [T?] The record or nil if not found
-        def find(id)
-          where_primary_key(id).first
-        end
 
         # Rows whose primary key (`T.primary_key_column`) is *key*. A UUID is bound as text.
         def where_primary_key(key : DB::Any | UUID) : QueryBuilder(T)
@@ -696,15 +667,6 @@ module CQL
 
         private def bindable_key(key : DB::Any) : DB::Any
           key
-        end
-
-        # Find record by primary key, raises if not found
-        # - **@param** id [Int32 | Int64] The primary key value
-        # - **@return** [T] The record
-        def find!(id)
-          result = find(id)
-          raise DB::NoResultsError.new("No records found with #{T.primary_key_column}=#{id}") unless result
-          result
         end
 
         # Find record by attributes
@@ -908,6 +870,7 @@ module CQL
         # order. Other models delete by id in bulk (soft-deletable models set `deleted_at`) and ignore
         # *batch_size*.
         def delete_all(batch_size : Int32 = DESTROY_BATCH_SIZE) : Int64
+          forget_loaded
           return persistence_model.delete_ids(selected_ids(ordered: false)) unless T.destroy_callbacks? || T.delete_applies_dependents?
           raise ArgumentError.new("batch_size must be positive, got #{batch_size}") unless batch_size > 0
 
@@ -931,6 +894,7 @@ module CQL
 
         # :ditto:
         def update_all(attrs : Hash(Symbol, DB::Any)) : Int64
+          forget_loaded
           persistence_model.update_ids(selected_ids(ordered: false), attrs)
         end
 
@@ -946,12 +910,6 @@ module CQL
           keys.compact_map { |key| by_key[T.id_from(key)]? }
         end
 
-        # Alias of `group`.
-        @[Deprecated("Use `group`")]
-        def group_by(*columns : Symbol | String)
-          group(*columns)
-        end
-
         # Return a QueryBuilder that will return no results
         # - **@return** [QueryBuilder(T)] A query builder that returns no results
         def none
@@ -965,54 +923,101 @@ module CQL
           QueryBuilder(T).new(none_query, @model_class)
         end
 
-        # Check if any records exist
-        # - **@return** [Bool] True if any records exist
-        def any?
-          exists?
-        end
-
         # Check if many records exist (more than one)
         # - **@return** [Bool] True if more than one record exists
         def many?
+          if records = memo
+            return records.size > 1
+          end
           returns_at_least?(2)
-        end
-
-        # Get the count of records
-        # - **@return** [Int64] The number of records
-        def size
-          count
         end
       end
 
       # A builder after `select(:a, :b)`: it keeps the whole chain API, but results
-      # are `T::Row` records carrying only the selected columns.
-      class PartialBuilder(T) < QueryBuilder(T)
+      # are `T::Row` records carrying only the selected columns. *R* is `T::Row`, given
+      # as a type argument because an `include` cannot name a constant of `T`.
+      class PartialBuilder(T, R) < QueryBuilder(T)
+        include Enumerable(R)
+        include SqlMethods(T)
+
+        @rows : Array(R)? = nil
+
+        def to_a : Array(R)
+          loaded_rows.dup
+        end
+
+        def load : self
+          loaded_rows
+          self
+        end
+
+        def reload : self
+          @rows = nil
+          load
+        end
+
+        private def loaded_rows : Array(R)
+          @rows ||= all
+        end
+
+        private def memo
+          @rows
+        end
+
+        protected def forget_loaded : Nil
+          @rows = nil
+          super
+        end
+
+        def first(n : Int) : Array(R)
+          if rows = @rows
+            return rows.first(n)
+          end
+          limited_to(n).all
+        end
+
+        def first? : R?
+          if rows = @rows
+            return rows.first?
+          end
+          first
+        end
+
+        def includes?(record : R) : Bool
+          loaded_rows.includes?(record)
+        end
+
+        # A column select yields rows, not records: compare against a row.
+        def includes?(record : T) : Bool
+          raise ArgumentError.new("includes? on a column select takes a #{R}, not a #{T}")
+        end
+
         def preload(*associations : Symbol) : self
           raise ArgumentError.new("preload is not supported after a partial select")
         end
 
         def all
-          @query.all(T::Row)
+          @query.all(R)
         end
 
-        def first(as as_kind = T::Row)
+        def first(as as_kind = R)
           @query.first(as_kind)
         end
 
-        def first!(as as_kind = T::Row)
+        def first!(as as_kind = R)
           @query.first!(as_kind)
         end
 
-        def last(as as_kind = T::Row)
+        def last(as as_kind = R)
           last_row(@query, as_kind)
         end
 
-        def last!(as as_kind = T::Row)
+        def last!(as as_kind = R)
           last(as_kind) || raise DB::NoResultsError.new("No records found")
         end
 
-        def each(& : T::Row ->)
-          @query.each(as: T::Row) { |record| yield record }
+        def each(& : R ->)
+          loaded_rows.each { |record| yield record }
         end
       end
     end

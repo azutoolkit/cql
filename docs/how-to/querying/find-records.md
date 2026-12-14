@@ -36,7 +36,9 @@ User.exists?(email: "ada@example.com")   # => true; SELECT users.id FROM users W
 
 ```crystal
 User.first                            # => User?; ... FROM users LIMIT ? (no ORDER BY)
+User.first?                           # same as first
 User.first!                           # raises DB::NoResultsError when no row matches
+User.order_by(id: :asc).first(3)      # => Array(User); ... LIMIT ? (or the relation's own limit, if smaller)
 User.last                             # => User?; ... ORDER BY users.id DESC LIMIT ?
 User.last!                            # raises DB::NoResultsError when no row matches
 
@@ -44,8 +46,8 @@ User.order(created_at: :desc).first   # newest
 User.order(created_at: :asc).last     # newest too: the order reversed, ties to the higher id
 # ... ORDER BY users.created_at DESC, users.id DESC LIMIT ?
 
-User.all                              # => Array(User)
-User.where(active: true).to_a         # to_a is all
+User.all                              # => Array(User), a query each time
+User.where(active: true).to_a         # => Array(User), read once and kept on the relation
 ```
 
 ## Iterate Over Records
@@ -55,10 +57,38 @@ User.where(active: true).to_a         # to_a is all
 # the block may run other queries, and break stops early
 User.where(active: true).each { |user| puts user.name }
 
-# Loads 500 rows per query, paging by primary key
+# Loads 500 rows per query, paging by primary key, and keeps none
 User.where(active: true).find_each(batch_size: 500) { |user| user.touch }
 # SELECT ... WHERE users.active = ? ORDER BY users.id ASC LIMIT ?
 ```
+
+A relation is `Enumerable`: `map`, `select { }`, `group_by { }`, `sum { }`, `each_slice` and the rest work on it. The
+first iteration (or `to_a`, or `load`) reads the rows and keeps them on that relation, so later iteration runs no
+query; `loaded?` tells, `reload` reads them again. A chain call (`where`, `order_by`, `limit` ...) returns a new,
+unloaded relation.
+
+```crystal
+active = User.where(active: true).order_by(name: :asc)
+active.map(&.email)                      # one SELECT
+active.select { |user| user.admin? }     # no query: the rows are loaded
+active.reload.size                       # SELECT again, then the loaded count
+```
+
+Without a block a method keeps its SQL meaning; with a block it works on the loaded records:
+
+| Call | Without a block (SQL) | With a block (in memory) |
+| :--- | :--- | :--- |
+| `count` | `count`, `count(:email)`: a `COUNT` query, always | `count { \|u\| u.admin? }` |
+| `sum`, `min`, `max` | `sum(:age)`: an aggregate query | `sum(&.age)` |
+| `find` | `find(id)`: by primary key | `find { \|u\| u.age > 30 }` |
+| `select` | `select(:id, :name)`: the columns read | `select { \|u\| u.admin? }` |
+| `group_by` | deprecated, see `group` | `group_by(&.role)` |
+
+`size`, `empty?`, `any?`, `many?`, `first(n)`, `first?` and `includes?(record)` answer from the loaded rows when
+there are some, and with a `COUNT`, `EXISTS` or `LIMIT` query otherwise (`includes?` compares primary keys, and reads
+the rows when a limit, offset or grouping decides which rows there are). `count`, `first` and `last` always query.
+`update_all` and `delete_all` drop the loaded rows, so the next read sees the change. The rows a relation keeps are
+the objects it yields: a relation is a short-lived value, not a cache to share between fibers or keep for later.
 
 ## Find or Create
 
