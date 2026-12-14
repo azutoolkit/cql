@@ -424,6 +424,29 @@ module CQL
       self
     end
 
+    # `NOT (...)` over the pairs, ANDed with the existing WHERE: a row is left out when it matches all of them.
+    #
+    # ```
+    # AcmeDB.query.from(:users).where_not(role: "guest", active: false)
+    # # WHERE NOT (users.role = ? AND users.active = ?)
+    # ```
+    def where_not(**fields) : self
+      merge_where_condition(Expression::Not.new(build_condition_from_hash(fields)))
+      self
+    end
+
+    # :ditto:
+    def where_not(hash : Hash(String | Symbol, DB::Any | Array(DB::Any))) : self
+      merge_where_condition(Expression::Not.new(build_condition_from_hash(hash)))
+      self
+    end
+
+    # `NOT (condition)` for an already built condition (typed DSL, `CQL.raw`).
+    def where_not(condition : Expression::ConditionBuilder) : self
+      merge_where_condition(Expression::Not.new(condition.condition))
+      self
+    end
+
     # Support for LIKE conditions
     def where_like(field : Symbol | String, pattern : String)
       column = find_column(field)

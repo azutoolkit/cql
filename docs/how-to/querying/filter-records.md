@@ -42,6 +42,37 @@ User.where(active: true).where { age > 18 }.all
 
 `in`, `between`, `null`, `.not` and the other operators are listed in [Write Typed Queries](typed-where-dsl.md#use-the-operators).
 
+## Exclude Records
+
+`where` with no arguments starts a negated condition. The pairs are ANDed, then negated, so a row is left out only when
+it matches all of them:
+
+```crystal
+User.where.not(role: "guest")                  # ... WHERE NOT (users.role = ?)
+User.where.not(role: "guest", active: false)   # ... WHERE NOT ((users.role = ?) AND (users.active = ?))
+User.where.not(deleted_at: nil)                # ... WHERE NOT (users.deleted_at IS NULL)
+User.where.not { (age < 18) | (role == "guest") }
+```
+
+{% hint style="warning" %}
+SQL's `NOT` does not select NULLs: `where.not(role: "guest")` leaves out the rows whose `role` is NULL too. Add them
+back with `.or(User.where(role: nil))` when you want them.
+{% endhint %}
+
+## Combine Two Relations
+
+`or` and `and` join the conditions of two relations of the same model. The relations may differ only in their `where`
+and `having`; anything else (joins, order, limit, preload) raises `ArgumentError`, so build those on the result.
+WHERE and HAVING are combined each on its own: `a.or(b)` is `(a's WHERE) OR (b's WHERE)`, then the same for HAVING.
+
+```crystal
+User.where(role: "admin").or(User.where { age > 65 }).order_by(name: :asc)
+# ... WHERE (users.role = ?) OR (users.age > ?) ORDER BY users.name ASC
+User.where { age > 18 }.and(User.where.not(role: "guest"))
+```
+
+A side with no condition selects every row, so `x.or(User.query)` has no condition either.
+
 ## Match Patterns
 
 ```crystal

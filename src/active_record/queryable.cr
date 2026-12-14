@@ -3,6 +3,7 @@ require "json"
 require "digest/md5"
 require "./query_builder_sql_methods"
 require "./query_builder"
+require "./where_chain"
 
 module CQL
   module ActiveRecord
@@ -80,6 +81,11 @@ module CQL
         # - **@return** [QueryBuilder(T)] The query builder instance
         def self.select(**fields)
           query.select(**fields)
+        end
+
+        # `where.not(...)`, `where.missing(:assoc)`, `where.associated(:assoc)`.
+        def self.where
+          query.where
         end
 
         # Create a QueryBuilder and execute where on it

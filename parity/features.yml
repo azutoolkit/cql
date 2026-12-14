@@ -2716,14 +2716,11 @@
 - id: query.or-and-flat-api-on-builder
   area: Query interface
   feature: or / and (flat API on builder)
-  status: partial
+  status: done
   evidence:
-  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/patterns/active_record/where_chain_spec.cr
   source:
-  - src/active_record/query_builder.cr
-  - src/expression/condition_builder.cr
-  gap: Chained where is AND and the block DSL has | and &, but QueryBuilder has no flat or()/and() method.
-  phase: Phase 4 (query parity)
+  - src/active_record/where_chain.cr
 - id: query.or-block-form-grouped-or-clause
   area: Query interface
   feature: or (block form — grouped OR clause)
@@ -2960,9 +2957,11 @@
 - id: query.where-missing-where-has-association-based-join-conditions
   area: Query interface
   feature: where.missing / where.has (association-based JOIN conditions)
-  status: missing
-  gap: No where_missing/where_has; must be written as left_joins plus a null check by hand.
-  phase: Phase 4 (query parity)
+  status: done
+  evidence:
+  - spec/patterns/active_record/where_chain_spec.cr
+  source:
+  - src/active_record/where_chain.cr
 - id: query.aggregations-count-sum-avg-min-max-model-count-returns-int64
   area: Query interface
   feature: aggregations (count / sum / avg / min / max; Model.count returns Int64)
@@ -3249,9 +3248,11 @@
 - id: query.where-associated
   area: Query interface
   feature: where.associated
-  status: missing
-  gap: No where_associated; use joins(:assoc) by hand.
-  phase: Phase 4 (query parity)
+  status: done
+  evidence:
+  - spec/patterns/active_record/where_chain_spec.cr
+  source:
+  - src/active_record/where_chain.cr
 - id: query.where-with-nested-table-hash-joined-table-columns-record-val
   area: Query interface
   feature: where with nested table hash / joined-table columns / record values
@@ -3277,21 +3278,20 @@
 - id: query.where-not-with-hash-multi-condition-nand-and-non-scalar-valu
   area: Query interface
   feature: where.not with hash / multi-condition (NAND) and non-scalar values
-  status: partial
+  status: done
   evidence:
-  - spec/expression/predicates_spec.cr
-  - spec/patterns/active_record/typed_dsl_spec.cr
+  - spec/patterns/active_record/where_chain_spec.cr
   source:
-  - src/expression/filter_builder.cr
-  - src/active_record/dsl/column.cr
-  gap: Negation only in the block DSL (not(...), not_in, !=); no where_not(hash) with NAND semantics.
-  phase: Phase 4 (query parity)
+  - src/active_record/where_chain.cr
+  - src/query.cr
 - id: query.or-and-with-a-relation-argument-and-structural-compatibility
   area: Query interface
   feature: or / and with a relation argument and structural-compatibility check
-  status: missing
-  gap: No or(relation)/and(relation); merge ANDs only and has no structural-compatibility check.
-  phase: Phase 4 (query parity)
+  status: done
+  evidence:
+  - spec/patterns/active_record/where_chain_spec.cr
+  source:
+  - src/active_record/where_chain.cr
 - id: query.select-with-raw-sql-expressions-aliases-and-block-form
   area: Query interface
   feature: select with raw SQL expressions, aliases and block form

@@ -131,8 +131,9 @@ module CQL
               [{% for name in names %}:{{ name.id }}, {% end %}] of Symbol
             end
 
-            # The joined table and ON condition for an association, used by `joins`.
-            def self.cql_association(name : Symbol) : {Symbol, Proc(::Expression::FilterBuilder, ::Expression::ConditionBuilder)}
+            # The joined table, its column in the ON condition and that condition, for an association: used by
+            # `joins`, and by `where.missing` (that column is NULL when no row joins).
+            def self.cql_association(name : Symbol) : {Symbol, Symbol, Proc(::Expression::FilterBuilder, ::Expression::ConditionBuilder)}
               case name
               {% for meta in associations %}
                 {% target = meta.constant(:TARGET) %}
@@ -140,7 +141,7 @@ module CQL
                 {% target_key = meta.constant(:TARGET).resolve.constant(:CQL_PRIMARY_KEY_COLUMN) || :id %}
                 {% target_column, owner_column = meta.constant(:KIND) == :belongs_to ? {target_key, fk} : {fk, owner_key} %}
                 when :{{ meta.constant(:ASSOCIATION).id }}
-                  { {{ target }}.table, ->(j : ::Expression::FilterBuilder) { j.table({{ target }}.table).{{ target_column.id }}.eq(j.table({{ owner }}.table).{{ owner_column.id }}) } }
+                  { {{ target }}.table, :{{ target_column.id }}, ->(j : ::Expression::FilterBuilder) { j.table({{ target }}.table).{{ target_column.id }}.eq(j.table({{ owner }}.table).{{ owner_column.id }}) } }
               {% end %}
               else
                 raise ArgumentError.new("#{self} has no association #{name.inspect}. Associations: #{([{% for meta in associations %}{{ meta.constant(:ASSOCIATION).id.stringify }}, {% end %}] of String).join(", ")}")

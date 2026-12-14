@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `where` with no arguments: `User.where.not(role: "guest")` (the pairs ANDed, then negated), `where.not { ... }`,
+  `where.missing(:posts)` (a LEFT JOIN and an IS NULL) and `where.associated(:posts)` (an INNER JOIN). `CQL::Query`
+  gains `where_not`.
+- `or` and `and` between two relations of one model: `User.where(role: "admin").or(User.where { age > 65 })`. The
+  relations may differ only in their `where` and `having`, otherwise `ArgumentError`. A `where(**opts)` call with
+  an empty `opts` now returns this chain instead of raising "needs at least one condition".
+
 - Relations (`QueryBuilder`, and the rows of a column `select`) are `Enumerable`: `User.where(active: true).map(&.email)`,
   `select { }`, `group_by { }`, `sum(&.age)` ... The first iteration, `to_a` or `load` reads the rows once and keeps them
   on the relation (`loaded?`, `reload`); chain calls return a new, unloaded relation. Without a block a method keeps

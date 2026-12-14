@@ -116,6 +116,17 @@ Generating the SQL raises `CQL::DialectError` ("SQLite does not support DISTINCT
 
 An association collection's `where`, `order`, `order_by`, `limit` and `offset` return the same relation as the model, scoped to the parent: `user.posts.where { published == true }.order_by(id: :desc)` (see [Read the Posts](../relationships/has-many.md#read-the-posts)). To join associations, use `User.joins(:posts)` and `left_joins` from [Join Associations](typed-where-dsl.md#join-associations).
 
+To select by whether an associated row exists:
+
+```crystal
+User.where.missing(:posts)      # ... LEFT JOIN posts ON posts.user_id = users.id WHERE posts.user_id IS NULL
+User.where.associated(:posts)   # ... INNER JOIN posts ON posts.user_id = users.id
+```
+
+`where.associated` is an inner join, so a user with three posts comes back three times; add `.distinct` to read each
+once. Like `left_joins`, `where.missing` raises when the association's table is already in the query (joined before,
+or the model's own table).
+
 ## Fall Back to Raw SQL
 
 For a fragment inside a query, see [Use Raw SQL Fragments Safely](../advanced-sql/raw-fragments.md). Run a whole statement on a pooled connection and map the rows yourself:

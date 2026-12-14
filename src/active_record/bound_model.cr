@@ -42,6 +42,10 @@ module CQL::ActiveRecord
       T.only_deleted.rebind(schema)
     end
 
+    def where
+      query.where
+    end
+
     def where(&)
       columns = T.cql_columns
       condition = with columns yield columns

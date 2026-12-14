@@ -142,7 +142,7 @@ module CQL
         end
 
         private def join_association(association : Symbol, type : Expression::JoinType, extra : Expression::ConditionBuilder? = nil) : self
-          table, on = T.cql_association(association)
+          table, _key, on = T.cql_association(association)
           clone_builder.tap do |builder|
             builder.query.join_on(table, type) do |join|
               condition = on.call(join)

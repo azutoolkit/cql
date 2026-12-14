@@ -433,8 +433,9 @@ module CQL
       # `WHERE <attributes> AND id IN (SELECT <target_key> FROM <through> WHERE <key> = ?)`.
       # Going through `Target.on(binding).where` keeps the target's default scope (soft deletes) and returns
       # each target once.
-      private def target_matches(attributes : NamedTuple) : CQL::ActiveRecord::Queryable::QueryBuilder(Target)
-        targets = attributes.empty? ? Target.on(binding).query : Target.on(binding).where(**attributes)
+      private def target_matches(attributes : A) : CQL::ActiveRecord::Queryable::QueryBuilder(Target) forall A
+        # Decided at compile time: `where` with no arguments is `where.not`'s chain, not a relation.
+        targets = {% if A.keys.empty? %} Target.on(binding).query {% else %} Target.on(binding).where(**attributes) {% end %}
         condition = associated_targets
         targets.where { condition }
       end

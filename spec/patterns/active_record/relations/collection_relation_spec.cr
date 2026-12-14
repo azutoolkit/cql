@@ -76,6 +76,7 @@ describe "an association collection as a relation" do
     ada.posts.where { title == "Hello" }.count.should eq(1)
     ada.posts.query.where { title.like("O%") }.first.try(&.title).should eq("Other")
     ada.posts.where(title: "Hello").exists?.should be_true
+    ada.posts.where.not(title: "Hello").map(&.title).should eq(["Other"])
   end
 
   it "keeps the old all(Target) call shape" do
