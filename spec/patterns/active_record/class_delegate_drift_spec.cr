@@ -16,6 +16,14 @@ private MODEL_CLASS_METHODS = {{ DriftProbe.class.methods.select { |method| meth
 # Relation methods that are not meant to be called on the model class (`get` reads a scalar after a `select`).
 private RELATION_ONLY = %w[count_query get merge model_class rebind to_a to_sql to_sql_with_params using with_query]
 
+# Relation methods whose block is evaluated in a scope of their own (`with <scope> yield`). A forward
+# written as a plain `yield` (as `method_missing` makes) loses that scope, so each needs a hand-written forward.
+private TYPED_BLOCK_METHODS = {{ CQL::ActiveRecord::Queryable::QueryBuilder.methods
+                                   .select { |method| method.visibility == :public && method.accepts_block? && method.body.stringify =~ /with\s+\S+\s+yield/ }
+                                   .map(&.name.stringify).uniq.sort }}
+private CLASS_BLOCK_METHODS = {{ DriftProbe.class.methods.select { |method| method.visibility == :public && method.accepts_block? }.map(&.name.stringify).uniq.sort }}
+private BOUND_BLOCK_METHODS = {{ CQL::ActiveRecord::BoundModel.methods.select { |method| method.visibility == :public && method.accepts_block? }.map(&.name.stringify).uniq.sort }}
+
 # Names only are compared, so a missing overload passes, and so does a method added to the relation from another file.
 describe "model class methods and QueryBuilder" do
   it "offers every relation method on the model class" do
@@ -24,5 +32,11 @@ describe "model class methods and QueryBuilder" do
 
   it "lists as relation-only only methods the relation still has" do
     (RELATION_ONLY - RELATION_METHODS).should be_empty
+  end
+
+  it "forwards every typed-block relation method from the class and the bound model" do
+    TYPED_BLOCK_METHODS.should eq %w[having joins left_joins where]
+    (TYPED_BLOCK_METHODS - CLASS_BLOCK_METHODS).should be_empty
+    (TYPED_BLOCK_METHODS - BOUND_BLOCK_METHODS).should be_empty
   end
 end

@@ -54,10 +54,14 @@ module CQL::ActiveRecord
       query.having { condition }
     end
 
-    def order_by(&)
-      columns = T.cql_columns
-      value = with columns yield columns
-      query.order_by { value }
+    # Typed join conditions keep their column scope only through a forward of their own: `method_missing`
+    # passes a block on with a plain `yield`.
+    def joins(association : Symbol, &)
+      query.joins(association) { |columns| with columns yield columns }
+    end
+
+    def left_joins(association : Symbol, &)
+      query.left_joins(association) { |columns| with columns yield columns }
     end
 
     def find?(id)

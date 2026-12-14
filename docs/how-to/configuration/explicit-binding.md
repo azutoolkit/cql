@@ -43,7 +43,7 @@ A declaration-only mapping generates SQL but raises on execution until bound. It
 
 Bound queries preserve scopes and default predicates, including soft-delete filters. Hydrated and built records carry a serialization-ignored `binding`; saves, reloads, deletes, preloads, lazy associations, and relationship writes use it. Queries and records from different bindings cannot be combined. Struct models return updated values, and preloads replace the corresponding array entries.
 
-`Account.on(binding)` provides queries, `build`, `create!`, `insert_all`, `upsert_all`, update/delete operations, soft-delete restoration, and `transaction`. Low-level builders are also available as `Account.insert(binding)`, `.update(binding)`, and `.delete(binding)`. Explicit insert builders retain supplied natural keys and run no callbacks.
+`Account.on(binding)` provides every relation method, typed blocks included (`accounts.joins(:orders) { orders.total > 100 }`, `accounts.where { name.like("A%") }.update_all(active: true)`), plus `build`, `create!`, `insert_all`, `upsert_all`, update/delete operations, soft-delete restoration, and `transaction`. Low-level builders are also available as `Account.insert(binding)`, `.update(binding)`, and `.delete(binding)`. Explicit insert builders retain supplied natural keys and run no callbacks.
 
 Callbacks run on the bound record. An explicitly qualified call to another model must pass the context, for example `Audit.on(binding).create!(action: "changed")` inside a record method. Application class methods are not automatically delegated by the bound receiver. Tenant predicates and PostgreSQL schema selection remain application-owned.
 

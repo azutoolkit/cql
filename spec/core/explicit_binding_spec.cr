@@ -344,4 +344,26 @@ describe "bound query composition" do
       expect_raises(CQL::Error, "different bindings") { first.clone.where { key.in(second) }.to_sql }
     end
   end
+
+  it "forwards every relation method, block forms included, on the bound database" do
+    ExplicitBindingSpec.with_databases do |_, _, first_binding, second_binding|
+      users = ExplicitBindingSpec::BoundUser.on(first_binding)
+      ada = users.create!(name: "Ada")
+      bob = users.create!(name: "Bob")
+      ada.posts.create(title: "Hello")
+      bob.posts.create(title: "Other")
+      ExplicitBindingSpec::BoundUser.on(second_binding).create!(name: "Elsewhere")
+
+      users.joins(:posts) { posts.title == "Hello" }.pluck(:name, as: String).should eq(["Ada"])
+      users.left_joins(:posts).count.should eq(2)
+      users.order_by(name: :desc).first.try(&.name).should eq("Bob")
+      users.where_primary_key([ada.id!]).count.should eq(1)
+      users.distinct_values(:name, as: String).sort.should eq(["Ada", "Bob"])
+      ada.posts.where { title == "Hello" }.count.should eq(1)
+      users.where(name: "Bob").update_all(name: "Robert").should eq(1)
+      users.update_all(name: "All").should eq(2)
+
+      ExplicitBindingSpec::BoundUser.on(second_binding).pluck(:name, as: String).should eq(["Elsewhere"])
+    end
+  end
 end

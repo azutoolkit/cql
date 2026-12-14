@@ -185,6 +185,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A typed join block through a bound model (`User.on(binding).joins(:posts) { posts.title == "x" }`, and `left_joins`)
+  compiled to an undefined-method error: `method_missing` forwarded the block without its column scope. A spec now
+  requires a forward on the class and on the bound model for every typed-block relation method.
+- `Model.on(binding).order_by { ... }` returned the rows unordered (the relation has no block form, so the block was
+  dropped). It is removed: use `order_by(name: :desc)`.
 - A model subclass no longer adds its callbacks, validations, validators and `dependent:` associations to its parent. Before, `class Admin < User` with a `before_save` of its own put that method on `User`'s list, so `User` failed to compile (or ran the subclass's methods), and a subclass's rules were checked on every `User`. Each class now keeps its own lists; a subclass runs the parent's first, then its own, and the parent never runs a subclass's. A callback, validator or association registered more than once along the class chain (in one class too, which ran twice before) runs once. A model class that defines `macro inherited` of its own keeps CQL's hook: both run.
 - `schema.database.table`, `columns` and the schema dump raised on a live MySQL 8.0 server (`not supported read`: the driver
   cannot read `INFORMATION_SCHEMA.COLUMNS.DATA_TYPE` as MySQL 8 sends it) and on a live CockroachDB server
