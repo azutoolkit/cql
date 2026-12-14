@@ -2983,9 +2983,11 @@
 - id: query.calculate-generic-aggregation-method
   area: Query interface
   feature: calculate (generic aggregation method)
-  status: missing
-  gap: No calculate(operation, column) dispatcher.
-  phase: Phase 4 (query parity)
+  status: done
+  source:
+  - src/active_record/calculations.cr
+  evidence:
+  - spec/patterns/active_record/calculations_spec.cr
 - id: query.tally-by-group-count-via-enumerable
   area: Query interface
   feature: tally_by (group count via Enumerable)
@@ -3334,9 +3336,13 @@
 - id: query.grouped-aggregations-returning-hash-group-sum-average-minimu
   area: Query interface
   feature: grouped aggregations returning Hash (group.sum/average/minimum/maximum)
-  status: missing
-  gap: group(...).count/sum return a scalar, not a Hash of group => value.
-  phase: Phase 4 (query parity)
+  status: done
+  source:
+  - src/active_record/calculations.cr
+  evidence:
+  - spec/patterns/active_record/calculations_spec.cr
+  - spec/postgres/calculations_live_spec.cr
+  gap: Spelled grouped_count / grouped_sum / ... with typed keys and values; group(...).count keeps returning a number.
 - id: query.pluck-pick-typed-results-and-sql-expressions
   area: Query interface
   feature: pluck / pick typed results and SQL expressions

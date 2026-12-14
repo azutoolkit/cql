@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Grouped aggregates as a `Hash`: `grouped_count`, `grouped_sum`, `grouped_average`, `grouped_minimum` and
+  `grouped_maximum` on a grouped relation (`Post.group(:status).grouped_count(keys: String)`), with the key type
+  (`keys:`, a `Tuple` type for several group columns) and value type (`as:`) given. `calculate(:sum, :views)` names
+  the aggregate (`count`, `sum`, `average`, `minimum`, `maximum`). `Executable#each_row` yields the result set at
+  each row. `none` keeps the relation's group, so grouped aggregates on it answer `{}`.
 - NULLS placement in ordering: `order_by(score: :desc_nulls_last)` (also `asc_nulls_first`, ...), as `NULLS FIRST` /
   `NULLS LAST` on PostgreSQL, CockroachDB and SQLite (3.30 or later) and as an `IS NULL` sort term on MySQL; `reverse_order` flips it.
   An unknown direction raises `ArgumentError`.

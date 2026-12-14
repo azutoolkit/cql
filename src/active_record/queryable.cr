@@ -5,6 +5,7 @@ require "./query_builder_sql_methods"
 require "./query_builder"
 require "./where_chain"
 require "./finder_methods"
+require "./calculations"
 require "./default_scope"
 
 module CQL
@@ -158,6 +159,11 @@ module CQL
         # The model's query keeping only the named parts of its `default_scope`: `Post.only(:where)`.
         def self.only(*parts : Symbol)
           query.only(*parts)
+        end
+
+        # The aggregate named by *operation* over the model's query (see `QueryBuilder#calculate`).
+        def self.calculate(operation : Symbol, column : Symbol = :*)
+          query.calculate(operation, column)
         end
 
         # A record of the model's query, with no order added (see `QueryBuilder#take`).

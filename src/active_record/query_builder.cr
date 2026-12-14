@@ -986,6 +986,7 @@ module CQL
           none_query.where("1 = 0")
           none_query.readonly = readonly?
           none_query.create_with = @query.create_with.dup
+          none_query.group_by.concat(@query.group_by) if @query.group_by? # so grouped aggregates answer {}
           QueryBuilder(T).new(none_query, @model_class)
         end
 

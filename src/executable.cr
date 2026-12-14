@@ -84,6 +84,12 @@ module CQL
       all(kind).each { |record| yield record }
     end
 
+    # Yields the result set at each row, for reading columns of different types in turn. The connection is held
+    # while the block runs, so the block must not run other queries.
+    def each_row(& : DB::ResultSet ->) : Nil
+      execute { |conn, sql, params| conn.query_each(sql, args: params) { |rows| yield rows } }
+    end
+
     protected def contextualize(record : U) : U forall U
       if record.responds_to?(:with_binding)
         record.with_binding(schema.binding)

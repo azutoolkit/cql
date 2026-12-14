@@ -41,11 +41,31 @@ User.where(active: true).avg(:age)          # SELECT AVG(users.age) ...; average
 Post.min(:views_count)                      # min / max read numeric columns
 Post.max(:views_count)
 Post.order(created_at: :asc).first          # the oldest row: order instead of min on a Time column
+Post.calculate(:sum, :views_count)          # the aggregate by name: count, sum, average, minimum, maximum
 ```
 
 ## Group and Filter Groups
 
-Model queries map every row to the model, so group on `CQL::Query` (`AppDB.query`) and give `all` the row shape:
+On a grouped model query, `grouped_count`, `grouped_sum`, `grouped_average`, `grouped_minimum` and
+`grouped_maximum` return a `Hash` from each group's value to its aggregate, in the query's order. `keys:` gives the
+key's type (one type, a nilable one such as `String?` when the group column holds NULL, or a `Tuple` type for
+several group columns) and `as:` the value's. A group whose values are all NULL maps to `nil` for sum, average,
+minimum and maximum, and to 0 for `grouped_count(:column)`. `where`, `having`, `limit` and `offset` apply as written;
+the query's `select` and `distinct` are replaced, and only its order on group columns is kept:
+
+```crystal
+Post.group(:status).grouped_count(keys: String)            # => {"draft" => 2, "live" => 5}
+# SELECT posts.status, COUNT(*) FROM posts GROUP BY posts.status
+Post.where(published: true).group(:user_id).grouped_sum(:views_count, keys: Int64, as: Int64)
+Post.group(:status, :year).grouped_count(keys: Tuple(String, Int32)) # => {{"live", 2026} => 5, ...}
+Product.group(:category).grouped_average(:price, keys: String, as: BigDecimal) # with require "cql/decimal"
+```
+
+Without `keys:` the key is a `DB::Any`; without `as:` the value is `Int64 | Int32 | Float64`, which fits SQLite and
+integer sums and extremes. PostgreSQL's averages and sums of `bigint`, and MySQL's sums and averages, are decimals:
+read them with `as: BigDecimal`. `calculate` refuses a grouped query.
+
+For other row shapes, group on `CQL::Query` (`AppDB.query`) and give `all` the row shape:
 
 ```crystal
 rows = AppDB.query
@@ -60,13 +80,9 @@ rows.each { |category_id, post_count| puts "#{category_id}: #{post_count}" }
 # ❌ One COUNT query per user
 User.where(active: true).all.map { |user| {user, Post.where(user_id: user.id!).count} }
 
-# ✅ One grouped query, sorted in Crystal
-counts = AppDB.query.from(:posts)
-  .select(:user_id, count: :id)
-  .where(published: true)
-  .group(:user_id)
-  .all(as: {Int64, Int64})
-top_authors = counts.sort_by { |(_, posts)| -posts }.first(10)
+# ✅ One grouped query
+counts = Post.where(published: true).group(:user_id).grouped_count(keys: Int64)
+top_authors = counts.to_a.sort_by { |(_, posts)| -posts }.first(10)
 ```
 
 ## Order and Deduplicate
