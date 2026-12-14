@@ -39,6 +39,11 @@ module CQL
   class RecordNotSaved < Error
   end
 
+  # Raised when a read-only record (read through `readonly`, or marked with `readonly!`) is saved, updated,
+  # touched, deleted or restored.
+  class ReadOnlyRecord < Error
+  end
+
   # Raised when a record is not found
   class RecordNotFound < Error
   end

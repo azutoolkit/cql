@@ -77,6 +77,24 @@ User.where(active: true).order_by(name: :asc).limit(5).only(:where)   # ... WHER
 `only` without `:where`, and `unscope(:where)`, drop every condition, the soft-delete filter and `none` included.
 {% endhint %}
 
+## Read Records You Must Not Change
+
+`readonly` marks every record the relation reads: saving, updating, touching, deleting or restoring one raises
+`CQL::ReadOnlyRecord`, and the row stays as it was. The relation also refuses `update_all` and `delete_all`.
+`reload!` still works.
+
+```crystal
+report = User.readonly.where(active: true).to_a
+report.first.readonly?         # => true
+report.first.save              # raises CQL::ReadOnlyRecord
+User.readonly.readonly(false)  # records writable again
+user.readonly!                 # mark one record
+```
+
+The mark survives chain calls, `unscope`, `only`, and `merge`, `or` and `and` from either side. Records loaded by
+`preload` or read through an association are not marked, and writes through a read-only owner
+(`post.comments.create(...)`) are allowed.
+
 ## Combine Two Relations
 
 `or` and `and` join the conditions of two relations of the same model. The relations may differ only in their `where`

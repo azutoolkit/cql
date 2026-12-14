@@ -182,6 +182,25 @@ describe "CQL::ActiveRecord::Relations::ManyToMany Enhanced Tests" do
       movie.actors.size.should eq(0)
     end
 
+    it "refuses deleting a read-only target it would delete, and unlinks one it would keep" do
+      movie = Movie.new("Alien", 1979)
+      movie.create!
+      actor = Actor.new("Sigourney Weaver", 30)
+      actor.create!
+      movie.actors << actor
+      deleting = CQL::ActiveRecord::Relations::ManyCollection(Actor, MoviesActor, Int32).new(
+        key: :movie_id, id: movie.id!, target_key: :actor_id, dependent: :delete_all
+      )
+      expect_raises(CQL::ReadOnlyRecord) { deleting.delete(Actor.readonly.find!(actor.id!)) }
+      MoviesActor.count.should eq(1)
+      unlinking = CQL::ActiveRecord::Relations::ManyCollection(Actor, MoviesActor, Int32).new(
+        key: :movie_id, id: movie.id!, target_key: :actor_id
+      )
+      unlinking.delete(Actor.readonly.find!(actor.id!))
+      MoviesActor.count.should eq(0)
+      Actor.find!(actor.id!).should_not be_nil
+    end
+
     it "deletes the targets of a delete_all collection in one statement" do
       movie = Movie.new("Heat", 1995)
       movie.create!

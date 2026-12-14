@@ -49,6 +49,7 @@ module CQL
 
         # Sends only the changed columns, and nothing when no column changed. A rollback makes them unsaved again.
         def self.update!(record : {{@type.id}})
+          record.check_writable!("update")
           changed = record.without_generated(record.changed_columns)
           record.ensure_exact_decimals!(changed.keys)
           record.stamp_deferred_update(changed)

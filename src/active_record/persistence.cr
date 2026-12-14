@@ -89,6 +89,7 @@ module CQL
         # user.touch(:updated_at, time: Time.utc - 1.hour)
         # ```
         def touch(*fields, time : Time = Time.utc)
+          check_writable!("touch")
           raise CQL::Error.new("Cannot touch on a new record object") if new_record?
 
           # Default to :updated_at if no fields specified
@@ -208,6 +209,7 @@ module CQL
         # errors start empty before `before_validation`, so an `errors.add` in either validation callback or in a
         # validator stops the save as a failed rule does.
         private def save_record(strict : Bool) : Bool
+          check_writable!("save")
           # Set timestamps before running callbacks
           set_timestamps!
 

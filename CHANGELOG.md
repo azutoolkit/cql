@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `readonly` on relations and model classes (`Post.readonly.where(...)`): the records it reads raise
+  `CQL::ReadOnlyRecord` on `save`, `update!`, `touch`, `delete!`, `force_delete!`, `restore!`, `Model.update!(record)`,
+  `Model.create!(record)` and a collection's `delete(record)` (a many-to-many one when it deletes the target), and the relation refuses `update_all` and `delete_all`; `readonly(false)` lifts
+  it, and `merge`, `or` and `and` keep it from either side. `record.readonly!` and `readonly?` mark and test one
+  record; `CQL::Query#readonly?` carries the flag. Records loaded by `preload` or through associations are not marked.
 - `rewhere(**pairs)` replaces the conditions on the named columns (a `default_scope`'s included) and keeps the others;
   `reselect(*columns)`, `regroup(*columns)` and `only(*parts)` on relations and model classes. `CQL::Query` gains
   `rewhere` and `only`.

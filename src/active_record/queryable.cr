@@ -159,6 +159,11 @@ module CQL
           query.only(*parts)
         end
 
+        # The model's query, its records read-only: `Post.readonly.where(...)`.
+        def self.readonly(value : Bool = true)
+          query.readonly(value)
+        end
+
         # Create a QueryBuilder and execute where on it
         # - **@param** conditions [Hash] The conditions to filter by
         # - **@return** [QueryBuilder(T)] The query builder instance

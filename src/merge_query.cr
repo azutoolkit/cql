@@ -21,6 +21,7 @@ module CQL
 
       merge_distinct
       merge_locking
+      @current_query.readonly = @current_query.readonly? || @other_query.readonly?
       merge_ctes
       merge_collections
       merge_query_tables

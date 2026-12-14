@@ -30,6 +30,7 @@ module CQL
 
         private def bind_record(record : T) : T
           record.with_binding(@query.schema.binding)
+          @query.readonly? ? record.readonly! : record
         end
 
         private def bind_record(record : U) : U forall U
@@ -893,12 +894,29 @@ module CQL
           clone_builder.tap(&.query.only(*parts))
         end
 
+        # Records read through the relation raise `CQL::ReadOnlyRecord` on `save`, `update!`, `touch`, `delete!`
+        # and `restore!`, and the relation refuses `delete_all` and `update_all`: `Post.readonly.where(...)`.
+        # `readonly(false)` lifts it; chain calls, `unscope`, `only`, `merge`, `or` and `and` keep it.
+        def readonly(value : Bool = true) : self
+          clone_builder.tap(&.query.readonly = value)
+        end
+
+        # Whether the relation is `readonly`.
+        def readonly? : Bool
+          @query.readonly?
+        end
+
+        private def check_writable!(action : String) : Nil
+          raise CQL::ReadOnlyRecord.new("This #{T.name} relation is read-only: cannot #{action}") if readonly?
+        end
+
         # Deletes the matching records and returns how many. A model with destroy callbacks or
         # `dependent:` strategies deletes each record so they run, all in one transaction: the ids are
         # read once, then at most *batch_size* records at a time are loaded and deleted, in the query's
         # order. Other models delete by id in bulk (soft-deletable models set `deleted_at`) and ignore
         # *batch_size*.
         def delete_all(batch_size : Int32 = DESTROY_BATCH_SIZE) : Int64
+          check_writable!("delete_all")
           forget_loaded
           return persistence_model.delete_ids(selected_ids(ordered: false)) unless T.destroy_callbacks? || T.delete_applies_dependents?
           raise ArgumentError.new("batch_size must be positive, got #{batch_size}") unless batch_size > 0
@@ -923,6 +941,7 @@ module CQL
 
         # :ditto:
         def update_all(attrs : Hash(Symbol, DB::Any)) : Int64
+          check_writable!("update_all")
           forget_loaded
           persistence_model.update_ids(selected_ids(ordered: false), attrs)
         end
@@ -949,6 +968,7 @@ module CQL
           none_query.from(table)
           # Never true, whatever the primary key's type
           none_query.where("1 = 0")
+          none_query.readonly = readonly?
           QueryBuilder(T).new(none_query, @model_class)
         end
 

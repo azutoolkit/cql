@@ -125,6 +125,7 @@ module CQL
         # user.delete!
         # ```
         def delete!
+          check_writable!("delete")
           return false if id.nil?
 
           check_delete_restrictions

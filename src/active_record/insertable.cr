@@ -165,6 +165,7 @@ module CQL
         # User.create!(user)
         # ```
         def self.create!(record : {{@type.id}}) : {{@type.id}}
+          record.check_writable!("create")
           undo_insert = record.persistence_snapshot
           schema = record.persistence_schema
           record.ensure_exact_decimals!

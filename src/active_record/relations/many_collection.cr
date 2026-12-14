@@ -160,6 +160,7 @@ module CQL
       # - **param** : record (Target)
       # - **return** : Target? - The record if association was removed, nil otherwise
       def delete(record : Target) : Target?
+        record.check_writable!("delete") if @dependent.in?(:destroy, :delete_all)
         record = record.with_binding(binding)
         record_id = target_record_id(record)
         success = delete(record_id)

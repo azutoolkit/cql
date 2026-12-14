@@ -58,6 +58,7 @@ module CQL
 
         # Update a record using optimistic locking
         def self.update_with_lock!(record : {{@type.id}})
+          record.check_writable!("update")
           raise CQL::Error.new("Record must be persisted for optimistic locking") if record.new_record?
           if record.responds_to?(:stamp_deferred_update)
             return record unless record.changed?
@@ -94,6 +95,7 @@ module CQL
 
         # Override the standard update! method to use optimistic locking
         def update!
+          check_writable!("update")
           updated = persistence_model.update_with_lock!(self)
           self.attributes(updated.attributes)
           self.clear_changes! if self.responds_to?(:clear_changes!)

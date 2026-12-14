@@ -100,6 +100,7 @@ module CQL
         # still apply, and `restore!` does not undo them. An already soft deleted record is left as it
         # is (false, no callbacks), so it keeps its first `deleted_at`.
         def delete! : Bool
+          check_writable!("delete")
           return false if id.nil? || deleted?
 
           check_delete_restrictions
@@ -133,6 +134,7 @@ module CQL
 
         # Permanently delete the record from the database, applying the `dependent:` strategies
         def force_delete! : Bool
+          check_writable!("delete")
           return false if id.nil?
 
           check_delete_restrictions
@@ -164,6 +166,7 @@ module CQL
 
         # Restore a soft-deleted record
         def restore! : Bool
+          check_writable!("restore")
           return false unless deleted?
 
           where_attrs = {self.class.primary_key_column => CQL::ActiveRecord::IdChunks.bound(id!)}

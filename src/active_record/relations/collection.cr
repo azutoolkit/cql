@@ -350,6 +350,7 @@ module CQL::ActiveRecord::Relations
     # user.posts.delete(post) # => true
     # ```
     def delete(record : Target)
+      record.check_writable!("delete")
       record = record.with_binding(binding)
       delete(target_record_id(record))
     end

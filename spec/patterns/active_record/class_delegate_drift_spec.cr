@@ -19,7 +19,7 @@ private MODEL_CLASS_METHODS = {{ DriftProbe.class.methods.select { |method| meth
 
 # Relation methods that are not meant to be called on the model class (`get` reads a scalar after a `select`; a
 # relation's loaded records are kept on the relation, so `load`, `loaded?`, `reload` and `includes?` need one).
-private RELATION_ONLY = %w[and count_query get includes? load loaded? merge model_class or rebind reload to_a to_sql to_sql_with_params using with_query]
+private RELATION_ONLY = %w[and count_query get includes? load loaded? merge model_class or readonly? rebind reload to_a to_sql to_sql_with_params using with_query]
 
 # Relation methods whose block is evaluated in a scope of their own (`with <scope> yield`). A forward
 # written as a plain `yield` (as `method_missing` makes) loses that scope, so each needs a hand-written forward.

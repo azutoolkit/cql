@@ -37,6 +37,7 @@ module CQL
           clone_builder.tap do |builder|
             builder.query.where = new_where.try { |condition| Expression::Where.new(condition) }
             builder.query.having = new_having.try { |condition| Expression::Having.new(condition) }
+            builder.query.readonly = readonly? || other.readonly?
           end
         end
 

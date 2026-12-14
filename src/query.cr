@@ -100,6 +100,9 @@ module CQL
     property? recursive : Bool = false
     lazy_collection distinct_on, Array(Expression::BaseColumn)
     property row_lock : Expression::RowLock? = nil
+    # Whether the records a model relation reads from this query are read-only (`QueryBuilder#readonly`).
+    # It renders nothing and outlives `unscope` and `only`.
+    property? readonly : Bool = false
 
     # Initializes the `Query` object with the provided schema.
     # - **@param** schema [Schema] The schema object to use for the query
@@ -143,6 +146,7 @@ module CQL
       new_query.distinct = @distinct
       new_query.recursive = recursive?
       new_query.row_lock = @row_lock
+      new_query.readonly = @readonly
       new_query.executor = @executor
       new_query.copy_lazy_collections(self)
     end

@@ -3004,9 +3004,12 @@
 - id: query.readonly-relations-prevent-persistence-on-fetched-records
   area: Query interface
   feature: readonly relations (prevent persistence on fetched records)
-  status: missing
-  gap: No readonly relation or readonly? record flag.
-  phase: Phase 4 (query parity)
+  status: done
+  evidence:
+  - spec/patterns/active_record/readonly_relation_spec.cr
+  source:
+  - src/active_record/query_builder.cr
+  - src/active_record/bound_model.cr
 - id: query.explain-explain-query-plan
   area: Query interface
   feature: explain (EXPLAIN query plan)

@@ -106,6 +106,7 @@ module CQL
         # User.update!(bob)
         # ```
         def self.update!(record : {{@type.id}})
+          record.check_writable!("update")
           record.ensure_exact_decimals!
           attrs = record.writable_attributes
 
@@ -171,6 +172,7 @@ module CQL
         # user.update!
         # ```
         def update!
+          check_writable!("update")
           updated = persistence_model.update!(self)
           self.attributes(updated.attributes)
           self.clear_changes! if self.responds_to?(:clear_changes!)
@@ -187,6 +189,7 @@ module CQL
         # user.update!(name: "Alice", email: "alice@example.com")
         # ```
         def update!(**attrs)
+          check_writable!("update")
           self.attributes(**attrs)
           update!
         end
@@ -201,6 +204,7 @@ module CQL
         # user.update!({:active => true} of Symbol => DB::Any)
         # ```
         def update!(attrs : Hash(Symbol, DB::Any))
+          check_writable!("update")
           self.attributes(attrs)
           update!
         end

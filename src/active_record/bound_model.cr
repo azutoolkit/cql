@@ -304,6 +304,30 @@ module CQL::ActiveRecord
       @[YAML::Field(ignore: true)]
       getter binding : CQL::Binding? = nil
 
+      @[DB::Field(ignore: true)]
+      @[JSON::Field(ignore: true)]
+      @[YAML::Field(ignore: true)]
+      @cql_readonly : Bool = false
+
+      # Whether `save`, `update!`, `touch`, `delete!` and `restore!` raise `CQL::ReadOnlyRecord`: the record was read
+      # through a `readonly` relation, or marked with `readonly!`.
+      def readonly? : Bool
+        @cql_readonly
+      end
+
+      # Marks the record read-only (see `readonly?`). `reload!` still reads it.
+      def readonly! : self
+        @cql_readonly = true
+        self
+      end
+
+      # :nodoc:
+      def check_writable!(action : String) : Nil
+        return unless @cql_readonly
+        raise CQL::ReadOnlyRecord.new("#{self.class.name} is read-only (read through `readonly` or marked with " \
+                                      "`readonly!`): cannot #{action} it")
+      end
+
       def with_binding(value : CQL::Binding?) : self
         if previous = @binding
           if value.nil? || !previous.same?(value)
