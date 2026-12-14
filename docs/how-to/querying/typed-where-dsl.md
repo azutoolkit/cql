@@ -49,11 +49,11 @@ Post.query.where { views_count > id }          # another column of the same type
 # ❌ Compile errors
 User.query.where { agee > 1 }                  # undefined local variable or method 'agee' for User::Columns
 User.query.where { age > "old" }               # CQL: cannot compare a Int32 column with String using `>`
-User.query.order_by(nope: :asc)                # CQL order_by: User has no column `nope`. Columns: id, name, ...
-User.query.joins(:posts) { posts.nope == 1 }   # undefined method 'nope' for Post::Columns
+User.order_by(nope: :asc)                      # CQL order_by: User has no column `nope`. Columns: id, name, ...
+User.joins(:posts) { posts.nope == 1 }         # undefined method 'nope' for Post::Columns
 
 # ❌ Runtime ArgumentError
-User.query.joins(:nope)             # User has no association :nope. Associations: posts, profile
+User.joins(:nope)                   # User has no association :nope. Associations: posts, profile
 User.query.select(:name, :nope)     # User has no column :nope in table users. Columns: id, name, ...
 User.query.where { age == 3_000_000_000 } # ArgumentError: 3000000000 does not fit a Int32 column (users.age)
 ```
@@ -89,7 +89,7 @@ Error: CQL: cannot compare a Int32 column with String using `>`; use a Int32 val
 ## Order with order_by
 
 ```crystal
-User.query.order_by(created_at: :desc, name: :asc)
+User.order_by(created_at: :desc, name: :asc)
 # ... ORDER BY users.created_at DESC, users.name ASC
 ```
 
@@ -100,18 +100,18 @@ The untyped `order(name: :asc)` works too, without the compile-time check.
 `joins(:assoc)` and `left_joins(:assoc)` take a `has_one`, `has_many` or `belongs_to` association. The optional block adds typed conditions to the `ON` clause and reaches the association's columns by name:
 
 ```crystal
-User.query.joins(:profile) { profile.country == "US" }
+User.joins(:profile) { profile.country == "US" }
 # INNER JOIN profiles ON (profiles.user_id = users.id) AND (profiles.country = ?)
 
-User.query.joins(:posts)  # INNER JOIN posts ON posts.user_id = users.id
-Post.query.joins(:user)   # INNER JOIN users ON users.id = posts.user_id
+User.joins(:posts)  # INNER JOIN posts ON posts.user_id = users.id
+Post.joins(:user)   # INNER JOIN users ON users.id = posts.user_id
 
-User.query.left_joins(:profile) { (profile.country == "US") & (age > 1) }
+User.left_joins(:profile) { (profile.country == "US") & (age > 1) }
 # LEFT JOIN profiles ON (profiles.user_id = users.id) AND ((profiles.country = ?) AND (users.age > ?))
 
-User.query.joins(:posts).count               # counts joined rows: one per post
-User.query.joins(:profile).pluck(:name, as: String)
-User.query.joins(:posts).find_each { |user| } # yields each user once
+User.joins(:posts).count               # counts joined rows: one per post
+User.joins(:profile).pluck(:name, as: String)
+User.joins(:posts).find_each { |user| } # yields each user once
 ```
 
 ## Select Columns

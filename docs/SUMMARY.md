@@ -138,6 +138,7 @@
 - [Configuration Reference](reference/configuration.md)
 - [Database Support](reference/database-support.md)
 - [Error Codes](reference/error-codes.md)
+- [Deprecations](reference/deprecations.md)
 - [ActiveRecord Parity](reference/parity.md)
 
 ### API Reference

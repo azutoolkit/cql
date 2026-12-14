@@ -534,7 +534,7 @@ describe CQL::ActiveRecord::Queryable do
         TestUser.create!(name: "Frank", email: "frank@example.com", age: 25, password: "pass6")
         TestUser.create!(name: "Grace", email: "grace@example.com", age: 30, password: "pass7")
 
-        distinct_ages = TestUser.distinct(:age)
+        distinct_ages = TestUser.distinct_values(:age)
         distinct_ages.should be_a(Array(DB::Any))
         distinct_ages.size.should eq(5) # 25, 30, 35, 40, 45
         distinct_ages.should contain(25)

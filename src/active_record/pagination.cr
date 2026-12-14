@@ -46,7 +46,7 @@ module CQL
         # next_page = User.after_cursor(first_page.last.id!, limit: 10)
         # ```
         def self.after_cursor(cursor_id : Pk, limit : Int32 = 10)
-          query.where_gt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id))
+          query.tap(&.query.where_gt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
                .order(primary_key_column)
                .limit(CQL::Paging.limit(limit))
                .all({{@type.id}})
@@ -66,7 +66,7 @@ module CQL
         # previous_page = User.before_cursor(page.first.id!, limit: 10)
         # ```
         def self.before_cursor(cursor_id : Pk, limit : Int32 = 10)
-          query.where_lt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id))
+          query.tap(&.query.where_lt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
                .tap(&.query.order_by.[]=(table_columns[primary_key_column], ::Expression::OrderDirection::DESC))
                .limit(CQL::Paging.limit(limit))
                .all({{@type.id}})
@@ -88,7 +88,7 @@ module CQL
         # recent_users = User.paginate_by(:created_at, Time.utc - 1.day, limit: 20)
         # ```
         def self.paginate_by(column : Symbol, after_value, limit : Int32 = 10)
-          query.where_gt(column, after_value.as(DB::Any))
+          query.tap(&.query.where_gt(column, after_value.as(DB::Any)))
                .order(column)
                .limit(CQL::Paging.limit(limit))
                .all({{@type.id}})

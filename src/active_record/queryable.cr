@@ -107,8 +107,37 @@ module CQL
           query.where { |columns| with columns yield columns }
         end
 
+        @[Deprecated("Use `where { name.like(\"%a%\") }`")]
         def self.where_like(field : Symbol | String, pattern : String)
           query.where_like(field, pattern)
+        end
+
+        # Rows whose primary key is *key*, or any of *keys* (none for an empty array).
+        def self.where_primary_key(key)
+          query.where_primary_key(key)
+        end
+
+        # Order by typed columns: `User.order_by(created_at: :desc)`. An unknown column does not compile.
+        def self.order_by(**fields)
+          query.order_by(**fields)
+        end
+
+        # Inner join on an association declared on the model; the block adds typed conditions to the join.
+        def self.joins(association : Symbol)
+          query.joins(association)
+        end
+
+        def self.joins(association : Symbol, &)
+          query.joins(association) { |columns| with columns yield columns }
+        end
+
+        # Left join on an association declared on the model; the block adds typed conditions to the join.
+        def self.left_joins(association : Symbol)
+          query.left_joins(association)
+        end
+
+        def self.left_joins(association : Symbol, &)
+          query.left_joins(association) { |columns| with columns yield columns }
         end
 
         # Create a QueryBuilder and execute order on it
@@ -146,9 +175,8 @@ module CQL
           query.group(*columns)
         end
 
-        # Create a QueryBuilder and execute group_by on it (alias for group)
-        # - **@param** columns [Symbol*] The columns to group by
-        # - **@return** [QueryBuilder(T)] The query builder instance
+        # Alias of `group`.
+        @[Deprecated("Use `group`")]
         def self.group_by(*columns : Symbol | String)
           query.group(*columns)
         end
@@ -500,11 +528,14 @@ module CQL
           query.avg(column)
         end
 
-        # Get distinct values for a column
-        # - **@param** column [Symbol] The column to get distinct values
-        # - **@return** [Array(DB::Any)] Array of distinct values
+        # The distinct values of *column*: `User.distinct_values(:role, as: String)`.
+        def self.distinct_values(column : Symbol, as as_kind = DB::Any)
+          query.distinct_values(column, as: as_kind)
+        end
+
+        @[Deprecated("Use `distinct_values`")]
         def self.distinct(column : Symbol, as as_kind = DB::Any)
-          query.distinct.select(column).all(as: as_kind)
+          distinct_values(column, as: as_kind)
         end
 
         # Delete all records matching current scope

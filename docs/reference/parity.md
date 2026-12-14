@@ -365,13 +365,13 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | pick (single/multi column first row) | Partial | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | pick takes one column only; no multi-column pick. | Phase 4 (query parity) |
 | ids (pluck all primary keys efficiently) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/custom_primary_key_spec.cr` | — | — |
 | select / custom column projection (SELECT id, name FROM ...) | Done | `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/queryable_spec.cr` | — | — |
-| distinct | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/expression/locking_and_distinct_spec.cr` | — | — |
+| distinct | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/expression/locking_and_distinct_spec.cr`, `spec/patterns/active_record/class_relation_methods_spec.cr` | — | — |
 | group / group_by | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | — | — |
 | having | Done | `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/queryable_spec.cr` | — | — |
 | order (single/multi-field, asc/desc) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | — | — |
 | reorder / reverse_order / rewhere / reselect / regroup | Partial | `spec/patterns/active_record/queryable_spec.cr` | reorder and reverse_order exist; rewhere, reselect and regroup are missing (unscope then re-add). | Phase 4 (query parity) |
-| joins (INNER JOIN) | Done | `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/patterns/active_record/inferred_context_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | — | — |
-| left_outer_joins (LEFT JOIN) | Done | `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/core/query_spec.cr` | — | — |
+| joins (INNER JOIN) | Done | `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/patterns/active_record/inferred_context_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/class_relation_methods_spec.cr` | — | — |
+| left_outer_joins (LEFT JOIN) | Done | `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/core/query_spec.cr`, `spec/patterns/active_record/class_relation_methods_spec.cr` | — | — |
 | where.missing / where.has (association-based JOIN conditions) | Missing | — | No where_missing/where_has; must be written as left_joins plus a null check by hand. | Phase 4 (query parity) |
 | aggregations (count / sum / avg / min / max; Model.count returns Int64) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | — | — |
 | calculate (generic aggregation method) | Missing | — | No calculate(operation, column) dispatcher. | Phase 4 (query parity) |

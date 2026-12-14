@@ -77,7 +77,7 @@ describe "Range Support in Where Queries" do
       it "combines range with other conditions" do
         users = TestUser.query
           .where(age: 25..35)
-          .where_like(:name, "%A%")
+          .where { name.like("%A%") }
           .all
         users.size.should eq(2)
         users.map(&.name).should contain("Alice")

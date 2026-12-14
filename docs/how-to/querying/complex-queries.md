@@ -75,7 +75,7 @@ top_authors = counts.sort_by { |(_, posts)| -posts }.first(10)
 Post.order(published: :desc, created_at: :desc).all
 # ... ORDER BY posts.published DESC, posts.created_at DESC
 
-Post.distinct(:category_id, as: Int64)                         # => [1, 2, 3]
+Post.distinct_values(:category_id, as: Int64)                  # => [1, 2, 3]
 Post.where(published: true).distinct_values(:category_id, as: Int64)
 # SELECT DISTINCT posts.category_id FROM posts WHERE posts.published = ?
 ```

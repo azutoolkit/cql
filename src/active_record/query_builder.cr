@@ -67,7 +67,7 @@ module CQL
 
         # Clone the current QueryBuilder and apply modifications
         # - **@return** [QueryBuilder(T)] A new query builder instance
-        private def clone_builder : self
+        protected def clone_builder : self
           self.class.new(@query.clone, @model_class, @preload_specs.dup)
         end
 
@@ -172,6 +172,7 @@ module CQL
         # - **@param** field [Symbol | String] The field to match
         # - **@param** pattern [String] The LIKE pattern
         # - **@return** [QueryBuilder(T)] Self for chaining
+        @[Deprecated("Use `where { name.like(\"%a%\") }`")]
         def where_like(field : Symbol | String, pattern : String)
           clone_builder.tap(&.query.where_like(field, pattern))
         end
@@ -181,6 +182,7 @@ module CQL
         # - **@param** field [Symbol | String] The field to compare
         # - **@param** value [DB::Any] The value to compare against
         # - **@return** [QueryBuilder(T)] Self for chaining
+        @[Deprecated("Use `where { age > 5 }`")]
         def where_gt(field : Symbol | String, value : DB::Any)
           clone_builder.tap(&.query.where_gt(field, value))
         end
@@ -190,6 +192,7 @@ module CQL
         # - **@param** field [Symbol | String] The field to compare
         # - **@param** value [DB::Any] The value to compare against
         # - **@return** [QueryBuilder(T)] Self for chaining
+        @[Deprecated("Use `where { age < 5 }`, or `where(age: ...5)`")]
         def where_lt(field : Symbol | String, value : DB::Any)
           clone_builder.tap(&.query.where_lt(field, value))
         end
@@ -758,7 +761,7 @@ module CQL
             batch = rows.uniq(&.id)
             yield batch unless batch.empty?
             break if rows.size < batch_size
-            page = ordered.where_gt(primary_key, keyset_value(rows.last.id!))
+            page = ordered.clone_builder.tap(&.query.where_gt(primary_key, keyset_value(rows.last.id!)))
           end
         end
 
@@ -924,9 +927,8 @@ module CQL
           keys.compact_map { |key| by_key[T.id_from(key)]? }
         end
 
-        # Alias for group method to match ActiveRecord naming
-        # - **@param** columns [Symbol*] The columns to group by
-        # - **@return** [QueryBuilder(T)] Self for chaining
+        # Alias of `group`.
+        @[Deprecated("Use `group`")]
         def group_by(*columns : Symbol | String)
           group(*columns)
         end

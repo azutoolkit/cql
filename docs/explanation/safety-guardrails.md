@@ -43,7 +43,7 @@ Table, column, alias and constraint names are part of the statement's structure,
 
 ### Resolved Against the Schema
 
-Column names given to `where(attr: value)`, `order`, `where_like` and similar methods are looked up in the query's tables. An unknown name raises `CQL::UnknownColumnError` ("Table :users declares no column :bogus ...") before any SQL exists, so `order(params["sort"])` with a bogus value fails instead of injecting. You still handle the error and keep an allow list: a real column the user should not sort by is still a real column. Do not send the error's message to the caller: it lists the declared columns (up to 12) and the closest name, which is help for a developer and a map of the schema for anyone else.
+Column names given to `where(attr: value)`, `order` and similar methods are looked up in the query's tables. An unknown name raises `CQL::UnknownColumnError` ("Table :users declares no column :bogus ...") before any SQL exists, so `order(params["sort"])` with a bogus value fails instead of injecting. You still handle the error and keep an allow list: a real column the user should not sort by is still a real column. Do not send the error's message to the caller: it lists the declared columns (up to 12) and the closest name, which is help for a developer and a map of the schema for anyone else.
 
 ### Validated With `CQL::Identifier`
 

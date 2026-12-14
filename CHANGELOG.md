@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Model classes offer every query method of `QueryBuilder(T)`: `User.joins(:posts)`, `User.left_joins(:profile) { ... }`,
+  `User.order_by(created_at: :desc)`, `User.where_primary_key(ids)` and `User.distinct_values(:role, as: String)` no
+  longer need `.query` in front. A spec fails when the relation gains a method the class lacks.
+
 - `validate :email, uniqueness: true` (also `uniqueness: {scope: :account_id | [:a, :b], case_sensitive: false}`):
   one query through the record's binding for another row with the value; `nil` is not checked; the error type is
   `:taken` (`email has already been taken`). When a unique index refuses a save whose columns are a uniqueness rule's
@@ -95,6 +99,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- `where_like` (model class and relation), `where_gt` and `where_lt` (relation): use the typed block
+  (`where { name.like("%a%") }`, `where { age > 5 }`). `group_by(*columns)` (class and relation): use `group`. The
+  class's `distinct(column, as:)`: use `distinct_values`.
+  They still work and go in the next major version; `docs/reference/deprecations.md` lists every deprecated name.
 - `AlterTable#create_index(name, columns)`, `#drop_index(name)`, `#drop_column` and `#drop_foreign_key`, and `Table#unique_constraint` and `#check_constraint`: use `add_index`, `remove_index`, `remove_column`, `remove_foreign_key`, `unique` and `check`. They still work, warn at compile time, and go in the next major version. Mind `drop_index :idx_users_email` becomes `remove_index name: "idx_users_email"` (or `remove_index :email`): a positional argument of `remove_index` is a column. `add_column` keeps its `null: true` default for now; it becomes `null: false`, as in a table block, in the next major version, so write `null:` explicitly.
 
 ### Changed

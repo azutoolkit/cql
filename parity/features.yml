@@ -2886,6 +2886,7 @@
   evidence:
   - spec/patterns/active_record/queryable_spec.cr
   - spec/expression/locking_and_distinct_spec.cr
+  - spec/patterns/active_record/class_relation_methods_spec.cr
   source:
   - src/active_record/query_builder.cr
   - src/query.cr
@@ -2938,6 +2939,7 @@
   - spec/patterns/active_record/typed_dsl_spec.cr
   - spec/patterns/active_record/inferred_context_spec.cr
   - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/class_relation_methods_spec.cr
   source:
   - src/active_record/query_builder.cr
   - src/active_record/typed_columns.cr
@@ -2948,6 +2950,7 @@
   evidence:
   - spec/patterns/active_record/typed_dsl_spec.cr
   - spec/core/query_spec.cr
+  - spec/patterns/active_record/class_relation_methods_spec.cr
   source:
   - src/active_record/query_builder.cr
   - src/query.cr

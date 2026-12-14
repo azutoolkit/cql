@@ -109,7 +109,7 @@ User.where(email: "ada@example.com").exists?
 # ✅ SELECT SUM(users.age) / AVG(users.age) / DISTINCT users.age FROM users
 User.sum(:age)
 User.average(:age)
-User.distinct(:age, as: Int32)
+User.distinct_values(:age, as: Int32)
 
 # ✅ Comment counts for every post in one grouped query
 counts = AppDB.query

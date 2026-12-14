@@ -52,7 +52,6 @@ User.where { name.eq_ignore_case("ada") }.all   # LOWER(name) = LOWER(?)
 User.where { name.ilike("%ADA%") }.all         # case-insensitive:
 # SQLite, MySQL: LOWER(users.name) LIKE LOWER(?)   PostgreSQL, CockroachDB: users.name ILIKE $1
 User.where { name.not_ilike("%ADA%") }.all     # NOT LIKE on SQLite and MySQL, NOT ILIKE on PostgreSQL
-User.where_like(:name, "%ada%").all            # LIKE without a block
 
 User.where { name.contains("50%_off") }.all    # ... WHERE users.name LIKE ? ESCAPE '!'   params: ["%50!%!_off%"]
 User.where { name.starts_with("Ada") }.all     # params: ["Ada%"]
