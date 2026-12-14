@@ -132,21 +132,33 @@ module CQL
           # Run before destroy callbacks
           return false unless run_callbacks(:before_destroy)
 
-          success = false
-          ran = cql_run_around_destroy do
-            success = delete_with_dependents { delete_row! }
+          destroy_in_transaction do
+            success = false
+            ran = cql_run_around_destroy do
+              watch_rollback(:destroy)
+              success = delete_with_dependents { delete_row! }
+            end
+            if success && ran
+              run_callbacks(:after_destroy)
+              undo_delete_on_rollback
+              clear_id!
+              self.destroyed = true
+            end
+            success && ran
           end
-          success &&= ran
+        end
 
-          # Run after destroy callbacks and clear the ID if successful
-          if success
-            run_callbacks(:after_destroy)
-            undo_delete_on_rollback
-            clear_id!
-            self.destroyed = true
+        # Runs a delete (the block: whether it removed the row) and its `after_destroy` in one transaction, a
+        # savepoint inside an open one, so a callback that raises puts the row back; queues the `after_commit`
+        # callbacks after it (the block queues the `after_rollback` ones before its write). A `DB::Rollback` from a callback makes it answer false.
+        private def destroy_in_transaction(& : -> Bool) : Bool
+          deleted = false
+          destroyed_id = id
+          persistence_schema.atomically do
+            deleted = yield
+            watch_commit(:destroy, destroyed_id) if deleted
           end
-
-          success
+          deleted
         end
 
         # A rollback puts the row back, so the record gets its id back, and `save!` updates it.

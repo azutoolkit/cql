@@ -231,10 +231,11 @@
   status: partial
   evidence:
   - spec/core/rollback_hooks_spec.cr
+  - spec/patterns/active_record/commit_callbacks_spec.cr
   source:
   - src/schema.cr
   - src/rollback_hooks.cr
-  gap: Only Schema#on_rollback hooks; no public current_transaction object and no after_commit hook on a transaction.
+  gap: Schema#on_rollback and Schema#on_commit hooks; no public current_transaction object.
   phase: Later
 - id: adapters.model-independent-connection-level-transaction
   area: Adapters & connections
@@ -3654,7 +3655,7 @@
   status: done
   evidence:
   - spec/patterns/active_record/around_callbacks_spec.cr
-  gap: Unlike Rails, around_save opens after before_create / before_update (all before_* callbacks run before the save's transaction) and closes before after_save; around_destroy has no transaction of its own.
+  gap: Unlike Rails, around_save opens after before_create / before_update (all before_* callbacks run before the save's transaction) and closes before after_save.
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.around-validation-callback
   area: Validations & callbacks
@@ -3684,14 +3685,18 @@
 - id: validations.after-commit-after-rollback-after-create-commit-after-update
   area: Validations & callbacks
   feature: after_commit, after_rollback, after_create_commit, after_update_commit, after_destroy_commit
-  status: missing
-  gap: No after_commit/after_rollback family.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/commit_callbacks_spec.cr
+  gap: 'after_commit / after_rollback with on:; no after_create_commit / after_update_commit / after_destroy_commit shorthands (write on: instead). Not run inside a transaction CQL did not begin (a lent DB::Transaction).'
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.after-rollback-fires-on-explicit-transaction-rollback
   area: Validations & callbacks
   feature: after_rollback fires on explicit transaction rollback
-  status: missing
-  gap: No after_rollback callback (rollback only resets record state internally).
+  status: done
+  evidence:
+  - spec/patterns/active_record/commit_callbacks_spec.cr
+  gap: Runs after CQL restored the record's state (id, dirty tracking).
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.callback-ordering-multiple-callbacks-on-same-event
   area: Validations & callbacks
@@ -3838,8 +3843,10 @@
 - id: validations.after-commit-after-rollback-on-option-on-create-update-destr
   area: Validations & callbacks
   feature: 'after_commit/after_rollback on: option (on: [:create, :update, :destroy])'
-  status: missing
-  gap: No after_commit/after_rollback at all.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/commit_callbacks_spec.cr
+  gap: 'on: takes one symbol, not an array (declare the callback once per kind of write).'
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.callback-conditions-as-arrays-and-combined-if-unless-lists
   area: Validations & callbacks

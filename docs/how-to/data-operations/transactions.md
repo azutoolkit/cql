@@ -59,7 +59,9 @@ A record inserted with `save!` or `Model.create!(record)` in a transaction or sa
 its `id` is nil, and with dirty tracking its attributes count as unsaved, so a later `save!` inserts it. A record
 deleted in it (`delete!`, `force_delete!`) gets its `id` back, and a soft-deleted one is not deleted any more. A
 record updated in it keeps its new values, but with dirty tracking they count as unsaved again, and an
-optimistic-locking version goes back. To undo state of your own, register a block with `AppDB.on_rollback`; it runs
+optimistic-locking version goes back. Model callbacks `after_commit` and `after_rollback`, and `AppDB.on_commit { }`,
+run code once the outcome is known (see [Use Callbacks](../models/use-callbacks.md)). To undo state of your own,
+register a block with `AppDB.on_rollback`; it runs
 when the transaction rolls back, but not after the block ended it itself (`tx.commit`, `tx.rollback`), nor after a
 COMMIT whose outcome is unknown (a lost reply), nor for a transaction passed in with `AppDB.transaction(tx)` from
 another connection. CQL cannot see a COMMIT or ROLLBACK the block sends as SQL, or a statement that commits implicitly

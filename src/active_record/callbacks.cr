@@ -40,10 +40,13 @@ module CQL
       # The callback lists, one constant per event. Each model class has its own (a subclass gets
       # empty ones from `inherited`), and a class runs its ancestors' callbacks before its own.
       EVENTS = %w[before_validation after_validation before_save after_save before_create after_create
-        before_update after_update before_destroy after_destroy]
+        before_update after_update before_destroy after_destroy after_commit after_rollback]
 
       # The events whose callbacks take `on: :create | :update`: they run for both kinds of save.
       CONTEXT_EVENTS = %w[before_validation after_validation before_save after_save around_save]
+
+      # The events that run once the transaction around the write ended; they take `on: :create | :update | :destroy`.
+      COMMIT_EVENTS = %w[after_commit after_rollback]
 
       # Callbacks that wrap the work of their event: the method yields to run it, and not yielding stops it.
       AROUND_EVENTS = %w[around_save around_create around_update around_destroy]
@@ -59,27 +62,64 @@ module CQL
           {% end %}
         end
 
-        # Whether the model declares before_destroy, after_destroy or around_destroy callbacks. Bulk deletes
-        # load and delete record by record only then, so the callbacks run.
+        # Whether the model declares before_destroy, after_destroy or around_destroy callbacks, or after_commit /
+        # after_rollback ones that run for a destroy. Bulk deletes load and delete record by record only then, so
+        # the callbacks run.
         def self.destroy_callbacks? : Bool
-          \{{ ([@type] + @type.ancestors).any? { |type| !type.module? && type.has_constant?(:BEFORE_DESTROY) && !(type.constant(:BEFORE_DESTROY).empty? && type.constant(:AFTER_DESTROY).empty? && type.constant(:AROUND_DESTROY).empty?) } }}
+          \{{ ([@type] + @type.ancestors).any? { |type| !type.module? && type.has_constant?(:BEFORE_DESTROY) && (!(type.constant(:BEFORE_DESTROY).empty? && type.constant(:AFTER_DESTROY).empty? && type.constant(:AROUND_DESTROY).empty?) || (type.constant(:AFTER_COMMIT) + type.constant(:AFTER_ROLLBACK)).any? { |callback| callback[1][:on].nil? || callback[1][:on] == :destroy }) } }}
+        end
+
+        # :nodoc:
+        # Queues the `after_rollback` callbacks of a write of *context* (`:create`, `:update`, `:destroy`) for a
+        # rollback of the transaction `save` or `delete!` opened; called just before the write (inside the around
+        # callbacks), so a write or an after_* callback that raises reaches them.
+        private def watch_rollback(context : Symbol) : Nil
+          \{% if ([@type] + @type.ancestors).any? { |type| !type.module? && type.has_constant?(:AFTER_ROLLBACK) && !type.constant(:AFTER_ROLLBACK).empty? } %}
+            record = self
+            persistence_schema.on_rollback_callback { record.run_callbacks(:after_rollback, context) }
+          \{% end %}
+        end
+
+        # :nodoc:
+        # Queues the `after_commit` callbacks of a write of *context* for the outermost commit, or runs them at once
+        # when no transaction is open; called last, once the after_* callbacks ran. A deleted record has no id any
+        # more: *destroyed_id* gives it back while the callbacks run.
+        private def watch_commit(context : Symbol, destroyed_id : Pk? = nil) : Nil
+          \{% if ([@type] + @type.ancestors).any? { |type| !type.module? && type.has_constant?(:AFTER_COMMIT) && !type.constant(:AFTER_COMMIT).empty? } %}
+            record = self
+            persistence_schema.on_commit do
+              if (deleted_id = destroyed_id) && record.id.nil?
+                record.id = deleted_id
+                begin
+                  record.run_callbacks(:after_commit, context)
+                ensure
+                  record.clear_id!
+                end
+              else
+                record.run_callbacks(:after_commit, context)
+              end
+            end
+          \{% end %}
         end
 
         {% for event in ::CQL::ActiveRecord::Callbacks::EVENTS + ::CQL::ActiveRecord::Callbacks::AROUND_EVENTS %}
           # Registers a method to run on `{{ event.id }}`. Returning `false` from a `before_*` callback
           # stops the operation. `if:` and `unless:` name a method that decides whether it runs{% if ::CQL::ActiveRecord::Callbacks::CONTEXT_EVENTS.includes?(event) %}; `on: :create` or
-          # `on: :update` runs it for that kind of save only{% end %}.
+          # `on: :update` runs it for that kind of save only{% elsif ::CQL::ActiveRecord::Callbacks::COMMIT_EVENTS.includes?(event) %}; `on: :create`,
+          # `on: :update` or `on: :destroy` runs it for that kind of write only{% end %}.
           #
           # ```
           # {{ event.id }} :method_name, if: :condition?
           # ```
           macro {{ event.id }}(method, **options)
             \{% for key, value in options %}
-              \{% unless ({{ ::CQL::ActiveRecord::Callbacks::CONTEXT_EVENTS.includes?(event) ? %w[if unless on] : %w[if unless] }}).includes?(key.stringify) %}
-                \{{ raise "CQL callback error in #{@type}: `{{ event.id }} #{method}` takes {{ (::CQL::ActiveRecord::Callbacks::CONTEXT_EVENTS.includes?(event) ? "if:, unless: and on:" : "if: and unless:").id }}, not `#{key}:`." }}
+              {% takes_on = (::CQL::ActiveRecord::Callbacks::CONTEXT_EVENTS + ::CQL::ActiveRecord::Callbacks::COMMIT_EVENTS).includes?(event) %}
+              \{% unless ({{ takes_on ? %w[if unless on] : %w[if unless] }}).includes?(key.stringify) %}
+                \{{ raise "CQL callback error in #{@type}: `{{ event.id }} #{method}` takes {{ (takes_on ? "if:, unless: and on:" : "if: and unless:").id }}, not `#{key}:`." }}
               \{% end %}
-              \{% if key.stringify == "on" && !(value.is_a?(SymbolLiteral) && [:create, :update].includes?(value)) %}
-                \{{ raise "CQL callback error in #{@type}: `on:` for `{{ event.id }} #{method}` must be :create or :update, got #{value}." }}
+              {% contexts = ::CQL::ActiveRecord::Callbacks::COMMIT_EVENTS.includes?(event) ? [:create, :update, :destroy] : [:create, :update] %}
+              \{% if key.stringify == "on" && !(value.is_a?(SymbolLiteral) && {{ contexts }}.includes?(value)) %}
+                \{{ raise "CQL callback error in #{@type}: `on:` for `{{ event.id }} #{method}` must be {{ contexts.map(&.stringify).join(", ").gsub(/, (?=[^,]*$)/, " or ").id }}, got #{value}." }}
               \{% elsif key.stringify != "on" && !value.is_a?(SymbolLiteral) %}
                 \{{ raise "CQL callback error in #{@type}: `#{key}:` for `{{ event.id }} #{method}` must name a method, such as :published?, got #{value}." }}
               \{% end %}

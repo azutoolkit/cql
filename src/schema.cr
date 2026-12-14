@@ -479,7 +479,7 @@ module CQL
       observer = Telemetry.begin_transaction(@adapter, !parent.nil?)
       rollback_hooks = RollbackHooks.new
       enclosing = parent.try { |frame| open_transactions_on(frame.transaction.connection) }
-      left = raised = false
+      left = raised = failed = false
       open_transaction(parent, before_begin) do |tx|
         after_begin.try { |sql| tx.connection.unprepared.exec(sql) } # bypasses Execution, so telemetry sees no user statement
         with_active_transaction(tx, rollback_hooks) do
@@ -501,15 +501,18 @@ module CQL
       # We log it for debugging, but don't convert to ConnectionError.
       Log.warn { "Transaction rolled back via DB::Rollback: #{ex.message}" }
     rescue ex
+      failed = true
       # Not the block's error: COMMIT (or a savepoint's RELEASE) failed. Undo only what the database surely did not keep.
       rollback_hooks.try &.run if !raised && dialect.commit_refused?(ex)
       observer.try &.failed(ex)
       raise ex
     ensure
       rollback_hooks.try &.run if raised
+      observer.try &.finish # before the commit callbacks, so their time is not the transaction's
+      # This COMMIT made the work durable: not a savepoint, nor a transaction inside one the caller lent.
+      rollback_hooks.try &.committed if !raised && !failed && parent.nil? && !@source.is_a?(BorrowedTransactionSource)
       # Hooks still pending belong to work that was kept (committed, or left by a `return` from the block).
       rollback_hooks.try &.hand_to(parent.try(&.rollback_hooks))
-      observer.try &.finish
     end
 
     # Whether *tx*, or one of the *enclosing* transactions open when it began, was ended (`commit`, `rollback`).
@@ -743,6 +746,34 @@ module CQL
     # A COMMIT the block sends as SQL, or a statement that commits implicitly, is not seen: the hooks would still run.
     def on_rollback(&hook : ->) : Nil
       settled_frame.try { |frame| frame.rollback_hooks << hook }
+    end
+
+    # Runs *hook* once the fiber's outermost transaction on this schema commits, and at once when none is open;
+    # hooks run in the order they were added. Dropped when that transaction, or the savepoint the hook was added in,
+    # rolls back, after a COMMIT whose outcome is unknown, and inside a transaction this schema did not begin (a
+    # lent `DB::Transaction`, `transaction(tx)`), whose commit it cannot see. A savepoint the block ended itself
+    # (`tx.rollback`) cannot be told from one it committed (`tx.commit`): its hooks go on to the enclosing
+    # transaction, so roll a savepoint back by raising. A raising hook is logged, not raised: the data is committed.
+    #
+    # ```
+    # AppDB.transaction do
+    #   user.save!
+    #   AppDB.on_commit { Mailer.welcome(user) } # after COMMIT, not if the transaction rolls back
+    # end
+    # ```
+    def on_commit(&hook : ->) : Nil
+      if frame = settled_frame
+        frame.rollback_hooks.on_commit(hook)
+      else
+        RollbackHooks.call_logged("after_commit callback", hook)
+      end
+    end
+
+    # :nodoc:
+    # Runs *hook* when the fiber's innermost open transaction on this schema rolls back (or an enclosing one, once
+    # that savepoint committed), after the `on_rollback` undo steps; dropped outside a transaction.
+    def on_rollback_callback(&hook : ->) : Nil
+      settled_frame.try(&.rollback_hooks.on_rollback_callback(hook))
     end
 
     # Raises where DDL commits implicitly, because running it inside an open transaction would

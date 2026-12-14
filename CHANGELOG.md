@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `after_commit` and `after_rollback` callbacks, with `if:`, `unless:` and `on: :create | :update | :destroy`.
+  `after_commit` runs once the outermost transaction around a `save` or `delete!` commits (a savepoint that commits
+  hands it on), at once when there is none; `after_rollback` runs when the transaction or savepoint around the write
+  rolls back, after CQL restored the record. Exceptions from either are logged, not raised. Neither runs inside a
+  transaction CQL did not begin (a lent `DB::Transaction`). `Schema#on_commit { }` registers such a block directly;
+  it runs at once outside a transaction. `Model.destroy_callbacks?` counts the ones that run for a destroy, so
+  `delete_all` loads those records and runs them.
 - `around_save`, `around_create`, `around_update` and `around_destroy` callbacks: a method that takes a block and
   yields to run what it wraps (`around_save`: the write and its `after_create` / `after_update`; `around_create` /
   `around_update`: the `INSERT` or `UPDATE`; `around_destroy`: the `DELETE`, or a soft delete's `UPDATE`). Not yielding
@@ -86,6 +93,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The instance `delete!` (soft delete: `delete!`, `force_delete!`) runs `around_destroy`, the delete and
+  `after_destroy` in one transaction, a savepoint inside an open one, as `save` does: an `after_destroy` that raises
+  puts the row back, and `DB::Rollback` from it makes `delete!` return `false`. Each `delete!` outside a transaction
+  now sends `BEGIN` and `COMMIT`.
 - `record.errors` no longer runs the rules on every call: it holds what the last `valid?`, `validate!` or `save`
   found (a record never validated is validated when it is first read), so call `valid?` again after changing an
   attribute. It returns `CQL::Errors` instead of `Array(Validations::Error)`; code that types it as an array uses

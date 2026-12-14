@@ -253,15 +253,22 @@ module CQL
           wrote = false
           saved = cql_run_around_save(context) do
             if creating
-              wrote = cql_run_around_create { insert_record }
+              wrote = cql_run_around_create do
+                watch_rollback(context)
+                insert_record
+              end
               run_callbacks(:after_create) if wrote
             else
-              wrote = cql_run_around_update { update! }
+              wrote = cql_run_around_update do
+                watch_rollback(context)
+                update!
+              end
               run_callbacks(:after_update) if wrote
             end
           end
           return false unless saved && wrote
           run_callbacks(:after_save, context)
+          watch_commit(context)
           true
         end
 

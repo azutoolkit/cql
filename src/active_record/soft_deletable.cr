@@ -115,21 +115,20 @@ module CQL
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = timestamp.as(DB::Any)
 
-          success = false
-          ran = cql_run_around_destroy do
-            success = delete_with_dependents { persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0 }
+          destroy_in_transaction do
+            success = false
+            ran = cql_run_around_destroy do
+              watch_rollback(:destroy)
+              success = delete_with_dependents { persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0 }
+            end
+            if success && ran
+              undo_soft_delete_on_rollback
+              @deleted_at = timestamp
+              run_callbacks(:after_destroy)
+              self.destroyed = true
+            end
+            success && ran
           end
-          success &&= ran
-
-          # Run after destroy callbacks
-          if success
-            undo_soft_delete_on_rollback
-            @deleted_at = timestamp
-            run_callbacks(:after_destroy)
-            self.destroyed = true
-          end
-
-          success
         end
 
         # Permanently delete the record from the database, applying the `dependent:` strategies
@@ -141,21 +140,20 @@ module CQL
           # Run before destroy callbacks
           return false unless run_callbacks(:before_destroy)
 
-          success = false
-          ran = cql_run_around_destroy do
-            success = delete_with_dependents { persistence_model.force_delete!(id!).rows_affected > 0 }
+          destroy_in_transaction do
+            success = false
+            ran = cql_run_around_destroy do
+              watch_rollback(:destroy)
+              success = delete_with_dependents { persistence_model.force_delete!(id!).rows_affected > 0 }
+            end
+            if success && ran
+              run_callbacks(:after_destroy)
+              undo_delete_on_rollback
+              clear_id!
+              self.destroyed = true
+            end
+            success && ran
           end
-          success &&= ran
-
-          # Run after destroy callbacks and clear the ID if successful
-          if success
-            run_callbacks(:after_destroy)
-            undo_delete_on_rollback
-            clear_id!
-            self.destroyed = true
-          end
-
-          success
         end
 
         # A rollback undoes a soft delete or a restore, so the record's `deleted_at` is what its row holds again.
