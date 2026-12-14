@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `collection.query` (`user.posts.query`) is the association as a relation, a `QueryBuilder(Target)` scoped to the
+  parent; collections also take `where { ... }` typed blocks and `order_by`. `QueryBuilder#to_sql(generator)` returns
+  the SQL and parameters in another dialect, as `CQL::Query#to_sql(generator)` does.
+
 - Model classes offer every query method of `QueryBuilder(T)`: `User.joins(:posts)`, `User.left_joins(:profile) { ... }`,
   `User.order_by(created_at: :desc)`, `User.where_primary_key(ids)` and `User.distinct_values(:role, as: String)` no
   longer need `.query` in front. A spec fails when the relation gains a method the class lacks.
@@ -106,6 +110,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AlterTable#create_index(name, columns)`, `#drop_index(name)`, `#drop_column` and `#drop_foreign_key`, and `Table#unique_constraint` and `#check_constraint`: use `add_index`, `remove_index`, `remove_column`, `remove_foreign_key`, `unique` and `check`. They still work, warn at compile time, and go in the next major version. Mind `drop_index :idx_users_email` becomes `remove_index name: "idx_users_email"` (or `remove_index :email`): a positional argument of `remove_index` is a column. `add_column` keeps its `null: true` default for now; it becomes `null: false`, as in a table block, in the next major version, so write `null:` explicitly.
 
 ### Changed
+
+- An association collection's `where`, `order`, `limit` and `offset` return the scoped `QueryBuilder(Target)` instead
+  of a `CQL::Query`, so typed blocks, `order_by`, `pluck`, scopes and every other relation method chain after them.
+  `.all(Post)`, `.first(Post)` and `.to_sql(generator)` keep working; `.all` alone now returns the targets and `.count`
+  an `Int64` (it was a query to `.get`). Code that typed the result as `CQL::Query` or used another `CQL::Query`-only
+  method takes `.query` on the result. `to_sql` without an argument now returns the SQL `String` (`to_sql_with_params`
+  gives `{sql, params}`). Like the collection before, the relation does not add a soft-deletable target's
+  `deleted_at IS NULL` filter.
 
 - The instance `delete!` (soft delete: `delete!`, `force_delete!`) runs `around_destroy`, the delete and
   `after_destroy` in one transaction, a savepoint inside an open one, as `save` does: an `after_destroy` that raises

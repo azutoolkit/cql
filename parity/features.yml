@@ -839,9 +839,10 @@
   evidence:
   - spec/patterns/active_record/collection_spec.cr
   - spec/patterns/active_record/relations/has_many_enhanced_spec.cr
+  - spec/patterns/active_record/relations/collection_relation_spec.cr
   source:
   - src/active_record/relations/collection.cr
-  gap: where/limit/offset/order return a raw CQL::Query, not QueryBuilder(T); no pluck/sum/distinct/select/find_each/scopes on the collection.
+  gap: where/order/order_by/limit/offset and collection.query return the scoped QueryBuilder(T); the collection itself has no pluck/sum/distinct/find_each/scopes (call them on collection.query).
   phase: Phase 6 (persistence and associations)
 - id: associations.collection-ordinal-finders-and-multi-id-find-first-n-last-n-
   area: Associations

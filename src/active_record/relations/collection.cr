@@ -428,43 +428,50 @@ module CQL::ActiveRecord::Relations
       end
     end
 
-    # Returns a new query for chaining where conditions
-    # - **param** : conditions (NamedTuple | Hash(Symbol, DB::Any))
-    # - **return** : CQL::Query
-    #
-    # **Example**
+    # The association as a relation: a `QueryBuilder(Target)` scoped to the parent record, so every query method
+    # (typed blocks, `order_by`, `joins`, `pluck`, scopes ...) works on it.
     #
     # ```
-    # user.posts.where(title: "Hello").where(published: true).all(Post)
+    # user.posts.query.where { published == true }.order_by(id: :desc).limit(5).all
     # ```
+    def query : CQL::ActiveRecord::Queryable::QueryBuilder(Target)
+      query_builder(query_copy)
+    end
+
+    # The association's rows matching *conditions*, as a relation:
+    # `user.posts.where(title: "Hello").where(published: true).all`.
     def where(**conditions)
-      query_copy.where(**conditions)
+      query.where(**conditions)
     end
 
     # A raw SQL fragment with bound `?` / `:name` values, scoped to this association.
     def where(__sql sql : String, *positional, **named)
-      query_copy.where(sql, *positional, **named)
+      query.where(sql, *positional, **named)
     end
 
-    # Apply a limit to the query
-    # - **param** : limit_count (Int32)
-    # - **return** : CQL::Query
+    # Typed conditions on the target's columns: `user.posts.where { published == true }`.
+    def where(&)
+      query.where { |columns| with columns yield columns }
+    end
+
+    # At most *limit_count* of the association's rows, as a relation.
     def limit(limit_count : Int32)
-      query_copy.limit(limit_count)
+      query.limit(limit_count)
     end
 
-    # Apply an offset to the query
-    # - **param** : offset_count (Int32)
-    # - **return** : CQL::Query
+    # The association's rows after the first *offset_count*, as a relation.
     def offset(offset_count : Int32)
-      query_copy.offset(offset_count)
+      query.offset(offset_count)
     end
 
-    # Order the query results, for example `user.posts.order(created_at: :desc)`
-    # - **param** : order_by (column: direction) - each column with :asc or :desc
-    # - **return** : CQL::Query
+    # The association's rows in this order, as a relation: `user.posts.order(created_at: :desc)`.
     def order(**order_by)
-      query_copy.order(**order_by)
+      query.order(**order_by)
+    end
+
+    # Order by typed columns; an unknown column does not compile: `user.posts.order_by(created_at: :desc)`.
+    def order_by(**fields)
+      query.order_by(**fields)
     end
 
     # Clears all associated records from the parent record with the association's `dependent:`

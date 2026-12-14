@@ -66,11 +66,11 @@ user.posts.find(title: "Hello")       # => Array(Post)
 user.posts.find_by(title: "Hello")    # => Post?
 user.posts.exists?(published: true)   # => Bool
 
-# where, order, limit and offset return a CQL::Query scoped to the user
-user.posts.where(published: true).order(id: :desc).limit(5).all(Post)
-
-# For the typed DSL and scopes, query the model
-Post.where(user_id: user.id!).where { title.like("H%") }.all
+# where, order, order_by, limit and offset return a relation (QueryBuilder(Post)) scoped to the user
+user.posts.where(published: true).order_by(id: :desc).limit(5).all
+user.posts.where { title.like("H%") }.pluck(:title, as: String)
+user.posts.query.ids         # query: the scoped relation, for any other query method
+# The association does not hide soft-deleted posts (Post.query does): add where(deleted_at: nil)
 
 User.preload(:posts).all    # one extra query per chunk of the bind limit
 ```

@@ -651,6 +651,12 @@ module CQL
           @query.to_sql.first
         end
 
+        # The SQL and parameters as *generator*'s dialect writes them:
+        # `User.where(active: true).to_sql(Expression::Generator.new(CQL::Adapter::Postgres))`.
+        def to_sql(generator : Expression::Generator) : {String, Array(DB::Any)}
+          @query.to_sql(generator)
+        end
+
         # Get the SQL query and parameters
         # - **@return** [Tuple(String, Array)] The SQL query and parameters
         def to_sql_with_params

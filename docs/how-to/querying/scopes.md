@@ -43,10 +43,13 @@ Post.published.newest_first.limit(10).all
 Post.featured.limit(5).all                # ... ORDER BY posts.views_count DESC LIMIT ?
 Post.active.order(created_at: :desc).all  # ... WHERE (posts.deleted_at IS NULL) AND (posts.published = ?)
 
-# Scopes also follow where, order and limit. user.posts is a Collection without scopes, so start from Post:
+# Scopes also follow where, order and limit, on the model or on an association:
 Post.where(user_id: user.id!).published.all # ... WHERE (posts.user_id = ?) AND (posts.published = ?)
+user.posts.query.published.count            # the same rows, from the association
 Post.by_author(user.id!).draft.count
 ```
+
+A scope body that starts again from the model (`Post.query.where(...)`) replaces the query it is chained on, so on an association it drops the parent filter: write scope bodies as `where(...)`, which continues the chain.
 
 ## Choose a Scope at Runtime
 

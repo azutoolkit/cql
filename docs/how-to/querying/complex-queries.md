@@ -114,7 +114,7 @@ Generating the SQL raises `CQL::DialectError` ("SQLite does not support DISTINCT
 
 ## Query Associated Records
 
-Start from the model, as in `Post.where(user_id: user.id!)`, to keep scopes and typed blocks: an association collection's `where`, `order` and `limit` return a plain `CQL::Query` (see [Read the Posts](../relationships/has-many.md#read-the-posts)). To join associations, use `User.query.joins(:posts)` and `left_joins` from [Join Associations](typed-where-dsl.md#join-associations).
+An association collection's `where`, `order`, `order_by`, `limit` and `offset` return the same relation as the model, scoped to the parent: `user.posts.where { published == true }.order_by(id: :desc)` (see [Read the Posts](../relationships/has-many.md#read-the-posts)). To join associations, use `User.joins(:posts)` and `left_joins` from [Join Associations](typed-where-dsl.md#join-associations).
 
 ## Fall Back to Raw SQL
 
