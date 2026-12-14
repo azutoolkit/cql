@@ -4,6 +4,7 @@ require "digest/md5"
 require "./query_builder_sql_methods"
 require "./query_builder"
 require "./where_chain"
+require "./finder_methods"
 require "./default_scope"
 
 module CQL
@@ -157,6 +158,57 @@ module CQL
         # The model's query keeping only the named parts of its `default_scope`: `Post.only(:where)`.
         def self.only(*parts : Symbol)
           query.only(*parts)
+        end
+
+        # A record of the model's query, with no order added (see `QueryBuilder#take`).
+        def self.take
+          query.take
+        end
+
+        # :ditto:
+        def self.take(n : Int)
+          query.take(n)
+        end
+
+        # :ditto:
+        def self.take!
+          query.take!
+        end
+
+        # The one record of the model's query (see `QueryBuilder#sole`).
+        def self.sole
+          query.sole
+        end
+
+        # The one record matching *fields* (see `QueryBuilder#find_sole_by`).
+        def self.find_sole_by(**fields)
+          query.find_sole_by(**fields)
+        end
+
+        # :ditto:
+        def self.find_sole_by(conditions : Hash(String | Symbol, DB::Any | Array(DB::Any)))
+          query.find_sole_by(conditions)
+        end
+
+        # The model's query with attributes for the records it builds or creates (see `QueryBuilder#create_with`).
+        def self.create_with(**attributes)
+          query.create_with(**attributes)
+        end
+
+        # :ditto:
+        def self.create_with(attributes : Hash(Symbol, DB::Any) | Nil)
+          query.create_with(attributes)
+        end
+
+        # The first record matching *fields*, or a new unsaved one (see `QueryBuilder#find_or_initialize_by`).
+        def self.find_or_initialize_by(**fields)
+          query.find_or_initialize_by(**fields)
+        end
+
+        # A record created from *fields*, or the existing one a unique constraint points to (see
+        # `QueryBuilder#create_or_find_by`).
+        def self.create_or_find_by(**fields)
+          query.create_or_find_by(**fields)
         end
 
         # The model's query, its records read-only: `Post.readonly.where(...)`.

@@ -103,6 +103,9 @@ module CQL
     # Whether the records a model relation reads from this query are read-only (`QueryBuilder#readonly`).
     # It renders nothing and outlives `unscope` and `only`.
     property? readonly : Bool = false
+    # Attributes a model relation gives the records it builds or creates (`QueryBuilder#create_with`). It
+    # renders nothing.
+    property create_with : Hash(Symbol, DB::Any)? = nil
 
     # Initializes the `Query` object with the provided schema.
     # - **@param** schema [Schema] The schema object to use for the query
@@ -147,6 +150,7 @@ module CQL
       new_query.recursive = recursive?
       new_query.row_lock = @row_lock
       new_query.readonly = @readonly
+      new_query.create_with = @create_with.dup
       new_query.executor = @executor
       new_query.copy_lazy_collections(self)
     end
@@ -478,6 +482,33 @@ module CQL
       kept = all.reject { |conjunct| tests_only?(conjunct, replaced) }
       return if kept.size == all.size
       @where = kept.empty? ? nil : Expression::Where.new(Expression::Predicate.all(kept))
+    end
+
+    # The values the ANDed conditions fix on *table*'s own columns (`where(role: "admin")`, `where(deleted_at: nil)`,
+    # `where { role == "admin" }`), by column name: what a record built from this query should hold. Conditions
+    # inside OR groups or negations, ranges, lists and raw SQL fix nothing and are skipped.
+    def equality_attributes(table : CQL::Table) : Hash(Symbol, DB::Any)
+      attributes = {} of Symbol => DB::Any
+      condition = @where.try(&.condition)
+      return attributes unless condition
+      own_alias = find_alias_for_table_name(table.table_name)
+      conjuncts(condition).each do |conjunct|
+        case conjunct
+        when Expression::Compare
+          next unless conjunct.operator == "=" && on_own_column?(conjunct.left, table, own_alias)
+          attributes[conjunct.left.column.name] = conjunct.right
+        when Expression::IsNull
+          next unless on_own_column?(conjunct.column, table, own_alias)
+          attributes[conjunct.column.column.name] = nil
+        end
+      end
+      attributes
+    end
+
+    private def on_own_column?(column : Expression::BaseColumn, table : CQL::Table, own_alias : String?) : Bool
+      return false unless column.column.table.try(&.table_name) == table.table_name
+      qualifier = column.alias_name || @column_aliases.try(&.[column.column]?)
+      qualifier.nil? || qualifier == own_alias
     end
 
     private def conjuncts(condition : Expression::Condition) : Array(Expression::Condition)

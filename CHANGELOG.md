@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `take`, `take(n)` and `take!`, `sole` and `find_sole_by` (raising `CQL::SoleRecordExceeded` when more than one row
+  matches), `create_with`, `build`, `find_or_initialize_by`, `find_or_create_by` and `create_or_find_by` on relations
+  and model classes. A record built or created through a relation takes its equality conditions
+  (`where(role: "admin")`), then the `create_with` attributes, then the given ones. `create_or_find_by` inserts in a
+  savepoint and reads the existing row after a `CQL::RecordNotUnique`. `find_or_create_by` and `create_or_find_by`
+  insert only those attributes, as `create!` does. On a relation, `take(n)` is now a `LIMIT n` query instead of
+  `Enumerable#take` over the loaded records.
+
 - `readonly` on relations and model classes (`Post.readonly.where(...)`): the records it reads raise
   `CQL::ReadOnlyRecord` on `save`, `update!`, `touch`, `delete!`, `force_delete!`, `restore!`, `Model.update!(record)`,
   `Model.create!(record)` and a collection's `delete(record)` (a many-to-many one when it deletes the target), and the relation refuses `update_all` and `delete_all`; `readonly(false)` lifts
@@ -144,6 +152,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AlterTable#create_index(name, columns)`, `#drop_index(name)`, `#drop_column` and `#drop_foreign_key`, and `Table#unique_constraint` and `#check_constraint`: use `add_index`, `remove_index`, `remove_column`, `remove_foreign_key`, `unique` and `check`. They still work, warn at compile time, and go in the next major version. Mind `drop_index :idx_users_email` becomes `remove_index name: "idx_users_email"` (or `remove_index :email`): a positional argument of `remove_index` is a column. `add_column` keeps its `null: true` default for now; it becomes `null: false`, as in a table block, in the next major version, so write `null:` explicitly.
 
 ### Changed
+
+- `Model.find_or_create_by` goes through the model's query: the record it inserts takes a `default_scope`'s equality
+  conditions, and the lookup applies the scope (as `find_by` already did). It still inserts as `create!` does, without
+  validations or callbacks.
 
 - A relation's `to_a` and `each` read the rows once and reuse them (`to_a` returned a fresh query's result each time);
   call `reload` to read again, or `all`, which still runs the query on every call. `size` returns `Int64`, and

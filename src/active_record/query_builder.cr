@@ -969,6 +969,7 @@ module CQL
           # Never true, whatever the primary key's type
           none_query.where("1 = 0")
           none_query.readonly = readonly?
+          none_query.create_with = @query.create_with.dup
           QueryBuilder(T).new(none_query, @model_class)
         end
 

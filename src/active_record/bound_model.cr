@@ -93,11 +93,11 @@ module CQL::ActiveRecord
     end
 
     def find_or_create_by(fields : Hash(Symbol, DB::Any)) : T
-      query.where(fields).first || create!(fields)
+      query.find_or_create_by(fields)
     end
 
     def find_or_create_by(**fields) : T
-      query.where(**fields).first || create!(**fields)
+      query.find_or_create_by(**fields)
     end
 
     def insert

@@ -41,6 +41,11 @@ User.first!                           # raises DB::NoResultsError when no row ma
 User.order_by(id: :asc).first(3)      # => Array(User); ... LIMIT ? (or the relation's own limit, if smaller)
 User.last                             # => User?; ... ORDER BY users.id DESC LIMIT ?
 User.last!                            # raises DB::NoResultsError when no row matches
+User.take, User.take(3), User.take!   # first, first(3), first!: LIMIT, no order added
+User.where(email: "ada@example.com").sole   # the one row; DB::NoResultsError for none,
+                                            # CQL::SoleRecordExceeded for more (reads at most two)
+User.find_sole_by(email: "ada@example.com") # where(...).sole
+# take, take! and sole query the database even when the relation is loaded
 
 User.order(created_at: :desc).first   # newest
 User.order(created_at: :asc).last     # newest too: the order reversed, ties to the higher id
@@ -93,14 +98,31 @@ the objects it yields: a relation is a short-lived value, not a cache to share b
 ## Find or Create
 
 ```crystal
-# Find or build: the new record is not saved
-user = User.find_by(email: "ada@example.com") || User.new("Ada", "ada@example.com")
+# Find, or build a new unsaved record (the model needs an initializer that takes no argument)
+user = User.find_or_initialize_by(email: "ada@example.com")
+user.name = "Ada" if user.new_record?
+user.save!                        # validations and callbacks run
 
-# Looks up by all the given attributes and calls create! with them when nothing matches
+# Looks up by all the given attributes and inserts only those, as create! does, when nothing matches
 user = User.find_or_create_by(email: "ada@example.com", name: "Ada")
 # SELECT ... WHERE (users.email = ?) AND (users.name = ?) LIMIT ?
 # INSERT INTO users (email, name) VALUES (?, ?)
+
+# The record also takes the relation's equality conditions and the create_with attributes
+User.where(role: "admin").create_with(active: true).find_or_create_by(email: "root@example.com")
+# INSERT INTO users (role, active, email) ...
+
+# Inserts first; when a unique index refuses the row, reads the existing one instead
+User.create_with(name: "Ada").create_or_find_by(email: "ada@example.com")
 ```
+
+`find_or_create_by` reads, then inserts: two callers can both miss and both insert. `create_or_find_by` inserts in a
+savepoint and reads only after a `CQL::RecordNotUnique`, so it needs a unique index on the attributes; it raises the
+error again when no row matches the relation and the attributes (a row outside a scope, or a conflict on another
+unique column). On a lent connection (`Model.on(connection)`) with no CQL transaction open it runs without a savepoint.
+Columns the attributes leave out get their database defaults, and the stored row is read back. Neither runs validations or callbacks; use
+`find_or_initialize_by` and `save!` when the rules must hold. On a model with a `default_scope`, the new record
+takes the scope's equality conditions (`where(published: true)` gives `published: true`).
 
 ## Read Values Without Records
 

@@ -1076,14 +1076,13 @@
 - id: core.find-or-create-by-find-or-initialize-by
   area: Core persistence & attributes
   feature: find_or_create_by / find_or_initialize_by
-  status: partial
+  status: done
   evidence:
+  - spec/patterns/active_record/finder_methods_spec.cr
   - spec/patterns/active_record/insertable_spec.cr
-  - spec/operations/active_record/insertable_spec.cr
   source:
+  - src/active_record/finder_methods.cr
   - src/active_record/insertable.cr
-  gap: find_or_create_by exists (creates with raw create!, no block); find_or_initialize_by is missing.
-  phase: Phase 6 (persistence and associations)
 - id: core.touch-instance-level-updates-updated-at-optional-fields
   area: Core persistence & attributes
   feature: touch (instance-level, updates updated_at + optional fields)
@@ -1298,15 +1297,20 @@
 - id: core.create-or-find-by-unique-constraint-race-safe-create
   area: Core persistence & attributes
   feature: create_or_find_by (unique-constraint race-safe create)
-  status: missing
-  gap: No create_or_find_by; no RecordNotUnique to rescue.
-  phase: Phase 6 (persistence and associations)
+  status: done
+  evidence:
+  - spec/patterns/active_record/finder_methods_spec.cr
+  - spec/postgres/finder_methods_live_spec.cr
+  source:
+  - src/active_record/finder_methods.cr
 - id: core.create-with-relation-defaults
   area: Core persistence & attributes
   feature: create_with relation defaults
-  status: missing
-  gap: No create_with on QueryBuilder.
-  phase: Phase 6 (persistence and associations)
+  status: done
+  evidence:
+  - spec/patterns/active_record/finder_methods_spec.cr
+  source:
+  - src/active_record/finder_methods.cr
 - id: core.non-bang-increment-decrement-toggle-in-memory-only
   area: Core persistence & attributes
   feature: Non-bang increment / decrement / toggle (in-memory only)
@@ -3052,9 +3056,11 @@
 - id: query.sole-find-sole-by
   area: Query interface
   feature: sole / find_sole_by
-  status: missing
-  gap: No sole or find_sole_by.
-  phase: Phase 4 (query parity)
+  status: done
+  evidence:
+  - spec/patterns/active_record/finder_methods_spec.cr
+  source:
+  - src/active_record/finder_methods.cr
 - id: query.wherechain-like-not-like-is-null-is-not-null-not-in-between-
   area: Query interface
   feature: WhereChain (LIKE, NOT LIKE, IS NULL, IS NOT NULL, NOT IN, BETWEEN, comparison ops, EXISTS/NOT EXISTS)
@@ -3122,12 +3128,13 @@
   feature: Relation take / first / last result helpers
   status: partial
   evidence:
+  - spec/patterns/active_record/finder_methods_spec.cr
   - spec/patterns/active_record/query_builder_spec.cr
   - spec/patterns/active_record/queryable_spec.cr
   source:
+  - src/active_record/finder_methods.cr
   - src/active_record/query_builder.cr
-  - src/active_record/queryable.cr
-  gap: first/first!/last/last! exist; no take and no first(n)/last(n).
+  gap: take, first(n), first/first!/last/last! exist; no last(n).
   phase: Phase 4 (query parity)
 - id: query.relation-destroy-all-callback-aware-relation-deletion
   area: Query interface
@@ -3180,13 +3187,13 @@
   feature: Relation-level finders (find with ids/array, find_by, find_by!, find_sole_by, find_or_create_by, find_or_initialize_by, create_or_find_by)
   status: partial
   evidence:
+  - spec/patterns/active_record/finder_methods_spec.cr
   - spec/patterns/active_record/queryable_spec.cr
   - spec/patterns/active_record/custom_primary_key_spec.cr
   source:
+  - src/active_record/finder_methods.cr
   - src/active_record/query_builder.cr
-  - src/active_record/insertable.cr
-  gap: Relation has find, find_by, find_by!, where_primary_key(array); find_or_create_by is model-level only; no find(array), find_sole_by, find_or_initialize_by,
-    create_or_find_by.
+  gap: find(*ids) / find([ids]) is missing (where_primary_key takes an array).
   phase: Phase 4 (query parity)
 - id: query.relation-build-create-create-new-with-scope-attributes-creat
   area: Query interface
@@ -3194,9 +3201,11 @@
   status: partial
   evidence:
   - spec/patterns/active_record/collection_spec.cr
+  - spec/patterns/active_record/finder_methods_spec.cr
   source:
   - src/active_record/relations/collection.cr
-  gap: Only association collections build/create with scope attributes; QueryBuilder has no build/create/create_with/scope_attributes.
+  - src/active_record/finder_methods.cr
+  gap: QueryBuilder has build, create_with and the scope's equality attributes (Query#equality_attributes); no relation create/create!/new.
   phase: Phase 4 (query parity)
 - id: query.relation-update-update-per-record-with-callbacks
   area: Query interface

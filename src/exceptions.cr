@@ -44,6 +44,10 @@ module CQL
   class ReadOnlyRecord < Error
   end
 
+  # Raised by `sole` and `find_sole_by` when more than one record matches.
+  class SoleRecordExceeded < Error
+  end
+
   # Raised when a record is not found
   class RecordNotFound < Error
   end

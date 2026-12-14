@@ -11,6 +11,13 @@ module CQL
     def initialize(@current_query : Query, @other_query : Query)
     end
 
+    # The other query's `create_with` attributes win over the current one's.
+    private def merge_create_with : Nil
+      theirs = @other_query.create_with
+      return unless theirs
+      @current_query.create_with = (@current_query.create_with || {} of Symbol => DB::Any).merge(theirs)
+    end
+
     # Executes the merge operation, modifying `@current_query` in place.
     # - @return The modified `@current_query` object.
     def execute : Query
@@ -22,6 +29,7 @@ module CQL
       merge_distinct
       merge_locking
       @current_query.readonly = @current_query.readonly? || @other_query.readonly?
+      merge_create_with
       merge_ctes
       merge_collections
       merge_query_tables

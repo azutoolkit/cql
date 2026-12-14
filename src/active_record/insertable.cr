@@ -25,7 +25,9 @@ module CQL
     # ```
     module Insertable
       macro included
-        # Find a record by attributes or create it if not found
+        # Find a record by attributes or create it if not found, through the model's query (its default scope's
+        # equality conditions are given to the new record). It is inserted as `create!` does, without
+        # validations or callbacks. See `QueryBuilder#find_or_create_by`.
         # - **@param** attributes [NamedTuple] The attributes to match, and to create with
         #   (an overload takes a `Hash(Symbol, DB::Any)`)
         # - **@return** [{{@type.id}}] The found or created record
@@ -36,11 +38,11 @@ module CQL
         # user = User.find_or_create_by(name: "Alice", email: "alice@example.com")
         # ```
         def self.find_or_create_by(**attributes) : {{@type.id}}
-          find_by(**attributes) || create!(**attributes)
+          query.find_or_create_by(**attributes)
         end
 
         def self.find_or_create_by(attributes : Hash(Symbol, DB::Any)) : {{@type.id}}
-          find_by(attributes) || create!(attributes)
+          query.find_or_create_by(attributes)
         end
 
         # Inserts *rows* with multi-row INSERT statements and returns the number inserted.

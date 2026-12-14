@@ -65,7 +65,7 @@ read it back by id. A model with its own `self.query` (a tenant filter, a soft-d
 that scope, so a row outside the scope makes `create!` raise `DB::NoResultsError` after inserting.
 
 {% hint style="danger" %}
-`User.create!(**fields)` and `find_or_create_by` run no validations and no callbacks: `User.create!(name: "", email: "nope")` inserts the row. Use `User.new(...).save` when the rules must hold.
+`User.create!(**fields)`, `find_or_create_by` and `create_or_find_by` run no validations and no callbacks: `User.create!(name: "", email: "nope")` inserts the row. Use `User.new(...).save` (or `find_or_initialize_by` then `save`) when the rules must hold.
 {% endhint %}
 
 ## Create Related Records
