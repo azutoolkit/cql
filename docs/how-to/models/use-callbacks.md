@@ -51,7 +51,7 @@ user.email    # => "ada@example.com"
 user.slug     # => "ada-lovelace"
 ```
 
-The macros are `before_validation`, `after_validation`, `before_save`, `after_save`, `before_create`, `after_create`, `before_update`, `after_update`, `before_destroy` and `after_destroy`. Each takes one method name (the method may be private) and the options below.
+The macros are `before_validation`, `after_validation`, `before_save`, `after_save`, `before_create`, `after_create`, `before_update`, `after_update`, `before_destroy` and `after_destroy`, and the wrapping forms `around_save`, `around_create`, `around_update` and `around_destroy`. Each takes one method name (the method may be private) and the options below.
 
 ## Run a Callback Only Sometimes
 
@@ -63,7 +63,7 @@ after_save :log_change, on: :update     # updates only
 ```
 
 `if:` and `unless:` name a method that is called when the event comes; every macro takes them. `on:` is for
-`before_validation`, `after_validation`, `before_save` and `after_save`, which run for both kinds of save; any other
+`before_validation`, `after_validation`, `before_save`, `after_save` and `around_save`, which run for both kinds of save; any other
 option, an `on:` other than `:create` or `:update`, or a condition that is not a method name fails at compile time.
 
 ## Know the Order
@@ -101,6 +101,32 @@ To undo the write from an `after_create`, `after_update` or `after_save`, raise:
 {% hint style="warning" %}
 These callbacks run before `COMMIT`, and a transaction of yours around the `save` can still roll back after them. Send mail, enqueue jobs and notify other processes once your outermost transaction has committed, not from an `after_*` callback.
 {% endhint %}
+
+## Wrap the Write
+
+An `around_*` callback is a method that takes a block and yields to run the write it wraps:
+
+```crystal
+class User
+  around_save :log_timing
+  around_destroy :keep_audit_row
+
+  private def log_timing(&)
+    started = Time.instant
+    yield                         # the INSERT or UPDATE and its after_create / after_update
+    Log.info { "user #{id} saved in #{Time.instant - started}" }
+  end
+
+  private def keep_audit_row(&)
+    yield unless legal_hold?      # not yielding stops the delete: delete! returns false
+  end
+end
+```
+
+`around_save` runs inside the save's transaction, after every `before_*` callback, and wraps `around_create` or
+`around_update`, which wrap the `INSERT` or `UPDATE` alone. A method that does not yield stops the save (`save` returns
+`false`); an exception after the yield rolls the write back. In a subclass the parent's around callbacks are the
+outer ones.
 
 ## Callbacks in a Subclass
 

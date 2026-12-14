@@ -132,7 +132,11 @@ module CQL
           # Run before destroy callbacks
           return false unless run_callbacks(:before_destroy)
 
-          success = delete_with_dependents { delete_row! }
+          success = false
+          ran = cql_run_around_destroy do
+            success = delete_with_dependents { delete_row! }
+          end
+          success &&= ran
 
           # Run after destroy callbacks and clear the ID if successful
           if success

@@ -228,8 +228,7 @@ module CQL
           saved = false
           begin
             persistence_schema.atomically do
-              write_with_after_callbacks(creating)
-              saved = true
+              saved = write_with_after_callbacks(creating)
             end
           ensure
             # The insert's rollback hook holds a copy of a struct record: forget the id here too. (A struct
@@ -246,19 +245,31 @@ module CQL
         end
 
         # The write and the callbacks after it, which `save_record` runs in one transaction (a savepoint
-        # inside an open one): a callback that raises undoes the write.
-        private def write_with_after_callbacks(creating : Bool) : Nil
-          if creating
-            # Already validated; the instance create! would validate again. A struct is inserted as a copy:
-            # the id comes back from it.
-            self.id = persistence_model.create!(self).id!
-            self.clear_changes! if self.responds_to?(:clear_changes!)
-            run_callbacks(:after_create)
-          else
-            update!
-            run_callbacks(:after_update)
+        # inside an open one): a callback that raises undoes the write. `around_save` wraps the write and its
+        # `after_create` / `after_update`, `around_create` / `around_update` the write alone; one that does not
+        # yield stops the save (false), and nothing after it runs.
+        private def write_with_after_callbacks(creating : Bool) : Bool
+          context = creating ? :create : :update
+          wrote = false
+          saved = cql_run_around_save(context) do
+            if creating
+              wrote = cql_run_around_create { insert_record }
+              run_callbacks(:after_create) if wrote
+            else
+              wrote = cql_run_around_update { update! }
+              run_callbacks(:after_update) if wrote
+            end
           end
-          run_callbacks(:after_save, creating ? :create : :update)
+          return false unless saved && wrote
+          run_callbacks(:after_save, context)
+          true
+        end
+
+        # Already validated; the instance create! would validate again. A struct is inserted as a copy: the id
+        # comes back from it.
+        private def insert_record : Nil
+          self.id = persistence_model.create!(self).id!
+          self.clear_changes! if self.responds_to?(:clear_changes!)
         end
 
         # Automatically set timestamp fields before save

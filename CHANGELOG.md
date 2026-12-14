@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `around_save`, `around_create`, `around_update` and `around_destroy` callbacks: a method that takes a block and
+  yields to run what it wraps (`around_save`: the write and its `after_create` / `after_update`; `around_create` /
+  `around_update`: the `INSERT` or `UPDATE`; `around_destroy`: the `DELETE`, or a soft delete's `UPDATE`). Not yielding
+  stops the operation (`save` returns `false`, `save!` raises `CQL::RecordNotSaved`, `delete!` returns `false`); the
+  first declared, a parent's in a subclass, is outermost. They take `if:` and `unless:`, and `around_save` takes `on:`.
+  They run inside the save's transaction, after every `before_*` callback (Rails opens `around_save` before
+  `before_create`). `record.run_around_callbacks(type, context = nil) { }` runs a block inside them;
+  `Model.destroy_callbacks?` counts `around_destroy`.
 - Conditions on validations and callbacks. `validate` takes `if: :method`, `unless: :method`, `allow_nil: true` and
   `allow_blank: true` (the predicates then see a non-nil value, so `match:` works on a `String?`); every callback macro
   takes `if:` and `unless:`, and `before_validation`, `after_validation`, `before_save` and `after_save` take

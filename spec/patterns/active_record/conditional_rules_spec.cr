@@ -276,6 +276,8 @@ describe "rule and callback options at compile time" do
       %(before_create :check, on: :create)                => "`before_create :check` takes if: and unless:, not `on:`",
       %(before_save :check, on: :publish)                 => "`on:` for `before_save :check` must be :create or :update",
       %(after_save :check, if: true)                      => "`if:` for `after_save :check` must name a method",
+      %(around_create :check, on: :create)                => "`around_create :check` takes if: and unless:, not `on:`",
+      %(around_save :check, on: :destroy)                 => "`on:` for `around_save :check` must be :create or :update",
     }.each do |line, message|
       source = <<-CRYSTAL
         require "./src/cql"

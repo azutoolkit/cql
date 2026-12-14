@@ -3651,8 +3651,10 @@
 - id: validations.around-save-around-create-around-update-around-destroy
   area: Validations & callbacks
   feature: around_save, around_create, around_update, around_destroy
-  status: missing
-  gap: No around_* callbacks.
+  status: done
+  evidence:
+  - spec/patterns/active_record/around_callbacks_spec.cr
+  gap: Unlike Rails, around_save opens after before_create / before_update (all before_* callbacks run before the save's transaction) and closes before after_save; around_destroy has no transaction of its own.
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.around-validation-callback
   area: Validations & callbacks

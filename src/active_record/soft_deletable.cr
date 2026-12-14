@@ -115,7 +115,11 @@ module CQL
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = timestamp.as(DB::Any)
 
-          success = delete_with_dependents { persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0 }
+          success = false
+          ran = cql_run_around_destroy do
+            success = delete_with_dependents { persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0 }
+          end
+          success &&= ran
 
           # Run after destroy callbacks
           if success
@@ -137,7 +141,11 @@ module CQL
           # Run before destroy callbacks
           return false unless run_callbacks(:before_destroy)
 
-          success = delete_with_dependents { persistence_model.force_delete!(id!).rows_affected > 0 }
+          success = false
+          ran = cql_run_around_destroy do
+            success = delete_with_dependents { persistence_model.force_delete!(id!).rows_affected > 0 }
+          end
+          success &&= ran
 
           # Run after destroy callbacks and clear the ID if successful
           if success

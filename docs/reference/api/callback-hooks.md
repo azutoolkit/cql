@@ -1,12 +1,13 @@
 ---
-description: "The ten lifecycle callback macros, the order they run in, and which persistence calls run them."
+description: "The lifecycle callback macros, the around_* forms, the order they run in, and which persistence calls run them."
 ---
 
 # Callback Hooks Reference
 
-Every callback names an instance method (private ones too); there are no block or `around_*` forms. Each macro takes
+Every callback names an instance method (private ones too); there are no block forms. Each macro takes
 `if: :method` and `unless: :method`, and the validation and save callbacks (`before_validation`, `after_validation`,
-`before_save`, `after_save`) also take `on: :create` or `on: :update`, which runs them for that kind of save only.
+`before_save`, `after_save`, `around_save`) also take `on: :create` or `on: :update`, which runs them for that kind of
+save only.
 
 ## Macros
 
@@ -22,6 +23,28 @@ Every callback names an instance method (private ones too); there are no block o
 | **`after_save :method`** | Last in `save`, after `after_create` / `after_update` | later `after_save` callbacks only |
 | **`before_destroy :method`** | First in the instance `delete!` (and soft-delete `delete!` / `force_delete!`) | `delete!` returns `false`; nothing is deleted |
 | **`after_destroy :method`** | After a DELETE that removed a row, before `id` is cleared | later `after_destroy` callbacks only |
+| **`around_save :method`** | Around the write and its `after_create` / `after_update`, inside the save's transaction | not yielding: `save` returns `false`, nothing is written |
+| **`around_create :method`** | Around the INSERT alone | not yielding: `save` returns `false` |
+| **`around_update :method`** | Around the UPDATE alone | not yielding: `save` returns `false` |
+| **`around_destroy :method`** | Around the DELETE (soft delete: the UPDATE of `deleted_at`), after `before_destroy` | not yielding: `delete!` returns `false`; nothing is deleted |
+
+An `around_*` method takes a block and yields once to run what it wraps:
+
+```crystal
+around_save :measure
+
+private def measure(&)
+  started = Time.instant
+  yield
+  Log.info { "saved in #{Time.instant - started}" }
+end
+```
+
+Several around callbacks of one event nest: the first declared (the parent's, in a subclass) is outermost. A method
+that does not yield stops the operation: `save` returns `false` (`save!` raises `CQL::RecordNotSaved`) and no later
+callback of the save runs. In `around_save`, `around_create` and `around_update` an exception raised after the yield
+rolls the write back; `around_destroy` has no transaction of its own (as `after_destroy`), so wrap `delete!` in one to
+undo the delete. Yield once: yielding twice writes twice.
 
 Several callbacks for one event run in the order they are declared.
 
@@ -110,13 +133,16 @@ end
 | :--- | :--- | :--- | :--- |
 | 0 | timestamps set | timestamps set | `dependent: :restrict_with_error` check (raises `RelationError`) |
 | 1 | `before_validation` | `before_validation` | `before_destroy` |
-| 2 | validation rules (`save` returns `false`, `save!` raises `ValidationError`, when invalid) | validation rules | `DELETE` (with `dependent:` handling) |
+| 2 | validation rules (`save` returns `false`, `save!` raises `ValidationError`, when invalid) | validation rules | `DELETE` (with `dependent:` handling), inside `around_destroy` |
 | 3 | `after_validation` | `after_validation` | `after_destroy` |
 | 4 | `before_save` | `before_save` | `id` cleared |
 | 5 | `before_create` | `before_update` | |
-| 6 | `INSERT` | `UPDATE` | |
-| 7 | `after_create` | `after_update` | |
+| 6 | `around_save` opens, then `around_create` around the `INSERT` | `around_save` opens, then `around_update` around the `UPDATE` | |
+| 7 | `after_create`, then `around_save` closes | `after_update`, then `around_save` closes | |
 | 8 | `after_save` | `after_save` | |
+
+Unlike Rails, `around_save` opens after `before_create` / `before_update`, not before: all `before_*` callbacks run
+before the save's transaction, and the `around_*` ones inside it.
 
 ```crystal
 post = Post.new("  Hello  ")
@@ -158,8 +184,9 @@ Steps 6 to 8 of `save` run in one transaction, a savepoint when one is already o
 | Method | Returns | Behavior |
 | :--- | :--- | :--- |
 | `record.run_callbacks(type : Symbol, context : Symbol? = nil)` | `Bool` | Runs the callbacks for one event (`:before_save`, ...), checking each one's `if:` / `unless:`; `false` when one returned `false`. With a context (`:create` or `:update`) an `on:` callback runs only for its own; without one, `on:` callbacks run too. |
+| `record.run_around_callbacks(type : Symbol, context : Symbol? = nil, &)` | `Bool` | Runs the block inside the `around_*` callbacks of one event (`:around_save`, ...), checking `if:` / `unless:` / `on:`; `false` when one did not yield. Another symbol raises `ArgumentError`. |
 | `record.run_destroy_callbacks`, `record.run_after_destroy_callbacks` | `Bool` | `before_destroy` / `after_destroy`. |
-| `Model.destroy_callbacks?` | `Bool` | `true` when the model declares `before_destroy` or `after_destroy`. |
+| `Model.destroy_callbacks?` | `Bool` | `true` when the model declares `before_destroy`, `after_destroy` or `around_destroy`. |
 
 ```crystal
 post.run_callbacks(:before_save) # => true
