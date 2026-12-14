@@ -2927,14 +2927,13 @@
 - id: query.reorder-reverse-order-rewhere-reselect-regroup
   area: Query interface
   feature: reorder / reverse_order / rewhere / reselect / regroup
-  status: partial
+  status: done
   evidence:
   - spec/patterns/active_record/queryable_spec.cr
+  - spec/patterns/active_record/replace_parts_spec.cr
   source:
   - src/active_record/query_builder.cr
   - src/query.cr
-  gap: reorder and reverse_order exist; rewhere, reselect and regroup are missing (unscope then re-add).
-  phase: Phase 4 (query parity)
 - id: query.joins-inner-join
   area: Query interface
   feature: joins (INNER JOIN)
@@ -3216,15 +3215,15 @@
 - id: query.only-except-relation-clause-filtering
   area: Query interface
   feature: only / except (relation clause filtering)
-  status: partial
+  status: done
   evidence:
   - spec/patterns/active_record/queryable_spec.cr
   - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/replace_parts_spec.cr
   source:
   - src/active_record/query_builder.cr
   - src/query.cr
-  gap: unscope covers except; there is no only(*clauses).
-  phase: Phase 4 (query parity)
+  gap: except is spelled unscope.
 - id: query.in-order-of-order-by-explicit-value-list
   area: Query interface
   feature: in_order_of (order by explicit value list)

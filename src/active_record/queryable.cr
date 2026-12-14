@@ -134,6 +134,31 @@ module CQL
           query.where
         end
 
+        # The model's query with the conditions on the named columns replaced, its `default_scope`'s included.
+        def self.rewhere(**fields)
+          query.rewhere(**fields)
+        end
+
+        # :ditto:
+        def self.rewhere(conditions : Hash(String | Symbol, DB::Any | Array(DB::Any)))
+          query.rewhere(conditions)
+        end
+
+        # The model's query reading only *columns*, whatever its `default_scope` selects.
+        def self.reselect(*columns : Symbol)
+          query.reselect(*columns)
+        end
+
+        # The model's query grouped by *columns*, whatever its `default_scope` groups by.
+        def self.regroup(*columns : Symbol | String)
+          query.regroup(*columns)
+        end
+
+        # The model's query keeping only the named parts of its `default_scope`: `Post.only(:where)`.
+        def self.only(*parts : Symbol)
+          query.only(*parts)
+        end
+
         # Create a QueryBuilder and execute where on it
         # - **@param** conditions [Hash] The conditions to filter by
         # - **@return** [QueryBuilder(T)] The query builder instance

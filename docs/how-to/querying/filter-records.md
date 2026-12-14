@@ -59,6 +59,24 @@ SQL's `NOT` does not select NULLs: `where.not(role: "guest")` leaves out the row
 back with `.or(User.where(role: nil))` when you want them.
 {% endhint %}
 
+## Replace Part of a Query
+
+`rewhere` replaces the conditions on the named columns (a `default_scope`'s included, and a `where.not` that tests
+nothing but those columns) and keeps the others: raw SQL fragments, OR groups and column-to-column comparisons stay. `reselect`, `regroup` and `reorder` replace the selected columns, the grouping and
+the order; `only` keeps the named parts and drops the rest, `unscope` drops the named ones:
+
+```crystal
+User.where(role: "admin").where { age > 18 }.rewhere(role: "guest")
+# ... WHERE (users.age > ?) AND (users.role = ?)
+Post.rewhere(published: false)           # the drafts a default_scope { where(published: true) } hides
+User.select(:id).reselect(:name)         # SELECT users.name FROM users
+User.where(active: true).order_by(name: :asc).limit(5).only(:where)   # ... WHERE users.active = ?
+```
+
+{% hint style="warning" %}
+`only` without `:where`, and `unscope(:where)`, drop every condition, the soft-delete filter and `none` included.
+{% endhint %}
+
 ## Combine Two Relations
 
 `or` and `and` join the conditions of two relations of the same model. The relations may differ only in their `where`

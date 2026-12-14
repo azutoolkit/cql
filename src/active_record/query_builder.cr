@@ -864,6 +864,35 @@ module CQL
           clone_builder.tap(&.query.unscope(scope_type))
         end
 
+        # Replaces the conditions on the named columns, a default scope's included:
+        # `Post.rewhere(published: false)`. Negations of them go too; other conditions, raw SQL and OR
+        # groups stay.
+        def rewhere(**fields) : self
+          clone_builder.tap(&.query.rewhere(**fields))
+        end
+
+        # :ditto:
+        def rewhere(conditions : Hash(String | Symbol, DB::Any | Array(DB::Any))) : self
+          clone_builder.tap(&.query.rewhere(conditions))
+        end
+
+        # Replaces the selected columns: `select(:id).reselect(:name)` reads only `name`. Takes column names
+        # only; use `unscope(:select).select(...)` for the other `select` forms.
+        def reselect(*columns : Symbol)
+          unscope(:select).select(*columns)
+        end
+
+        # Replaces the grouping: `group(:role).regroup(:country)`. `group` already replaces; this names it.
+        def regroup(*columns : Symbol | String) : self
+          unscope(:group).group(*columns)
+        end
+
+        # Keeps only the named parts and drops the others `unscope` knows: `relation.only(:where, :order)`.
+        # Without `:where` it drops every condition, a soft-delete filter and `none` included.
+        def only(*parts : Symbol) : self
+          clone_builder.tap(&.query.only(*parts))
+        end
+
         # Deletes the matching records and returns how many. A model with destroy callbacks or
         # `dependent:` strategies deletes each record so they run, all in one transaction: the ids are
         # read once, then at most *batch_size* records at a time are loaded and deleted, in the query's

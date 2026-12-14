@@ -85,6 +85,7 @@ end
 Post.where(title: "Hello") # ... WHERE (posts.published = ?) AND (posts.title = ?) ORDER BY posts.id DESC
 Post.find(7)               # nil when post 7 is not published
 Post.unscoped.count        # every row: no default scope, no soft-delete filter
+Post.rewhere(published: false).count   # the scope's condition on published replaced, the rest kept
 ```
 
 Where it applies:

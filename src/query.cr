@@ -447,6 +447,84 @@ module CQL
       self
     end
 
+    # Replaces the conditions on the named columns: the ANDed conditions whose subject is one of them are
+    # removed (negations of them too), then the pairs are added. Other conditions, raw SQL fragments, OR
+    # groups and column-to-column comparisons stay.
+    #
+    # ```
+    # AcmeDB.query.from(:users).where(role: "admin").where(age: 30).rewhere(role: "guest")
+    # # WHERE (users.age = ?) AND (users.role = ?)
+    # ```
+    def rewhere(**fields) : self
+      without_conditions_on(fields.keys)
+      where(**fields)
+    end
+
+    # :ditto:
+    def rewhere(hash : Hash(String | Symbol, DB::Any | Array(DB::Any))) : self
+      without_conditions_on(hash.keys)
+      where(hash)
+    end
+
+    private def without_conditions_on(names) : Nil
+      replaced = names.map { |name| condition_key(aliased(find_column(name))) }.to_set
+      condition = @where.try(&.condition)
+      return unless condition
+      all = conjuncts(condition)
+      kept = all.reject { |conjunct| tests_only?(conjunct, replaced) }
+      return if kept.size == all.size
+      @where = kept.empty? ? nil : Expression::Where.new(Expression::Predicate.all(kept))
+    end
+
+    private def conjuncts(condition : Expression::Condition) : Array(Expression::Condition)
+      return [condition] unless condition.is_a?(Expression::And)
+      conjuncts(condition.left) + conjuncts(condition.right)
+    end
+
+    # Whether *condition* tests only columns in *keys*: one condition on such a column, or a negation of
+    # conditions all on them (`where.not(status: "x")`).
+    private def tests_only?(condition : Expression::Condition, keys : Set({String, String})) : Bool
+      if condition.is_a?(Expression::Not)
+        parts = conjuncts(condition.condition)
+        return parts.all? { |part| tests_only?(part, keys) }
+      end
+      subject = condition_subject(condition)
+      !subject.nil? && keys.includes?(condition_key(subject))
+    end
+
+    # The qualifier and name a column renders with, so a condition matches whichever column object built it
+    # (a typed column, a rebound table, a self-join alias).
+    private def condition_key(column : Expression::BaseColumn) : {String, String}
+      table = column.column.table
+      qualifier = column.alias_name || @column_aliases.try(&.[column.column]?) ||
+                  table.try { |known| find_alias_for_table_name(known.table_name) } || ""
+      {qualifier, column.column.name.to_s}
+    end
+
+    # The column a single-column condition tests, as `where(column: value)` and the typed block write them.
+    private def condition_subject(condition : Expression::Condition) : Expression::BaseColumn?
+      case condition
+      when Expression::Compare
+        condition.left
+      when Expression::Between, Expression::InCondition, Expression::IsNull, Expression::IsNotNull,
+           Expression::Like, Expression::NotLike, Expression::EqualsIgnoreCase, Expression::EscapedLike
+        condition.column
+      end
+    end
+
+    # Keeps only the named parts (`:where`, `:order`, ...) and drops every other one `unscope` knows.
+    #
+    # ```
+    # AcmeDB.query.from(:users).where(active: true).order(:name).limit(5).only(:where)
+    # # SELECT ... FROM users WHERE users.active = ?
+    # ```
+    def only(*parts : Symbol) : self
+      unknown = parts.to_a - UNSCOPABLE
+      raise ArgumentError.new("Unknown part #{unknown.first.inspect}: use #{UNSCOPABLE.join(", ")}") unless unknown.empty?
+      (UNSCOPABLE - parts.to_a).each { |part| unscope(part) }
+      self
+    end
+
     # Support for LIKE conditions
     def where_like(field : Symbol | String, pattern : String)
       column = find_column(field)

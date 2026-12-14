@@ -120,6 +120,14 @@ describe "default_scope" do
     scoped_titles(ScopedArticle.query).should eq(["Second"])
   end
 
+  it "is replaced in part by rewhere and only" do
+    scoped_titles(ScopedArticle.rewhere(published: false)).should eq(["Draft"])
+    sql = ScopedArticle.only(:where).to_sql
+    sql.should_not contain("ORDER BY")
+    sql.should contain("WHERE")
+    ScopedArticle.only(:where).count.should eq(2)
+  end
+
   it "is lifted by unscoped" do
     scoped_titles(ScopedArticle.unscoped.order_by(title: :asc)).should eq(["Draft", "First", "Second"])
     ScopedArticle.unscoped.count.should eq(3)

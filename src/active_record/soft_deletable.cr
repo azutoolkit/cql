@@ -70,8 +70,8 @@ module CQL
           end
         end
 
-        # Every record, soft-deleted ones included. It starts a query: once `query` has filtered out
-        # the soft-deleted rows, no later call can bring them back.
+        # Every record, soft-deleted ones included. It starts a query, since a relation from `query`
+        # already filters the soft-deleted rows out (only `unscope(:where)` and friends drop that filter).
         def self.with_deleted
           query_without_soft_delete_filter
         end
