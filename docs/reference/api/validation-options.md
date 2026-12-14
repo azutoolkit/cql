@@ -25,6 +25,7 @@ The default message is what `errors.map(&.message)` returns.
 | **`exclude`** | `Array` or `Range` | the value is not included | `password must not be included in ["password", "123456"]` |
 | **`confirmation`** | `Symbol` (another getter) | the two getters are equal | `password_confirmation confirmation doesn't match` |
 | **`accept`** | `true`, a value, or an `Array` | `true`: one of `true "true" "1" "on" "yes"`; otherwise equal to the value or in the array | `terms must be accepted` |
+| **`uniqueness`** | `true`, or `{scope: :col \| [:a, :b], case_sensitive: false}` | no other row of the table has the value (and the same `scope:` values); `nil` is not checked. One query (`LOWER(col) = LOWER(?)` with `case_sensitive: false`), through the record's binding; a soft-deletable model ignores deleted rows | `email has already been taken` (type `:taken`) |
 | **`message`** | `String` | | Replaces the default message of every failing rule in that call |
 | **`on`** | `:create`, `:update` or another `Symbol` | | Runs the call's rules only in that context: `on: :create` while the record is new, `on: :update` once it is saved |
 | **`if`** | `Symbol` (a method) | | Runs the call's rules only when the method returns a truthy value |
@@ -158,7 +159,21 @@ end
 Order.new(10.0, 20.0).errors.map(&.message) # => ["cannot exceed total"]
 ```
 
-There are no `format`, `uniqueness`, `length`, `numericality` or `inclusion` options. A `before_save` callback that returns `false` also stops a save, without adding errors.
+`uniqueness:` checks before the write, so two writers can both pass it. Back it with a unique index: when the
+index refuses the second write and its columns are the rule's attribute and `scope:`, `save` returns `false` with the
+rule's error (`save!` raises `ValidationError`) instead of raising `CQL::RecordNotUnique`. The columns come from the
+error on SQLite, or from the index or constraint name the schema declares (and PostgreSQL's `<table>_<columns>_key`).
+A violation of another table (a callback's write) and an index on an expression are not mapped and still raise.
+
+- `allow_nil:` is implied; `allow_blank: true` also skips blank values.
+- A `scope:` value that is `nil` matches rows whose column is `NULL`, which a unique index would accept.
+- `case_sensitive: false` compares `LOWER(col) = LOWER(?)` and calls `to_s` on the value. A plain index cannot serve
+  that comparison, and the race is backed only by a unique index on `lower(col)`, which `save` does not map (it
+  raises `CQL::RecordNotUnique`).
+- On a soft-deletable model deleted rows are not counted, so back the rule with a partial index
+  (`where: "deleted_at IS NULL"`) or a deleted duplicate makes `save` raise.
+
+There are no `format`, `length`, `numericality` or `inclusion` options. A `before_save` callback that returns `false` also stops a save, without adding errors.
 
 ## See Also
 

@@ -407,6 +407,10 @@ module Expression
       node.insensitive? ? @dialect.format_ilike(column, bind(node.value)) : @dialect.format_like(column, bind(node.value))
     end
 
+    def visit(node : EqualsIgnoreCase) : String
+      @dialect.format_equal_ignore_case(node.column.accept(self), bind(node.value))
+    end
+
     def visit(node : NotLike) : String
       column = node.column.accept(self)
       node.insensitive? ? @dialect.format_not_ilike(column, bind(node.value)) : @dialect.format_not_like(column, bind(node.value))

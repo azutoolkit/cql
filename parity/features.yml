@@ -3450,8 +3450,10 @@
 - id: validations.validates-uniqueness-of-with-scope-case-sensitive-allow-nil-
   area: Validations & callbacks
   feature: validates_uniqueness_of (with scope, case_sensitive, allow_nil, allow_blank)
-  status: missing
-  gap: No uniqueness predicate (only database unique indexes).
+  status: done
+  evidence:
+  - spec/patterns/active_record/uniqueness_spec.cr
+  gap: 'A nil value is never checked (allow_nil is implied); allow_blank skips blank values; no conditions:.'
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.validates-numericality-of
   area: Validations & callbacks

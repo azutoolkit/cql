@@ -10,35 +10,16 @@ description: "Add validations, callbacks and transactions, seed sample data, pri
 {% step %}
 ### Add validations
 
-A rule that needs the database, such as uniqueness, is a custom validator. At the top of `src/models/user.cr`, above `class User`:
-
-```crystal
-# Uniqueness needs the database, so it is a custom validator
-class UniqueUserValidator < CQL::ActiveRecord::Validations::CustomValidator
-  def initialize(@record : User)
-  end
-
-  def valid? : Array(CQL::ActiveRecord::Validations::Error)
-    errors = [] of CQL::ActiveRecord::Validations::Error
-    if (other = User.find_by(username: @record.username)) && other.id != @record.id
-      errors << CQL::ActiveRecord::Validations::Error.new(:username, "username has already been taken")
-    end
-    if (other = User.find_by(email: @record.email)) && other.id != @record.id
-      errors << CQL::ActiveRecord::Validations::Error.new(:email, "email has already been taken")
-    end
-    errors
-  end
-end
-```
-
 Inside `class User`, below the associations:
 
 ```crystal
   # Predicates: presence, required, size, match, eq, gt, gte, lt, lte, in, exclude,
-  # confirmation, accept; message: "..." replaces the default text
+  # confirmation, accept, uniqueness; message: "..." replaces the default text
   validate :username, presence: true, size: 3..50
   validate :email, presence: true, match: /\A[^@\s]+@[^@\s]+\z/
-  use UniqueUserValidator
+  # uniqueness queries the table for another row with the value
+  validate :username, uniqueness: true
+  validate :email, uniqueness: true
 ```
 
 Inside `class Post` in `src/models/post.cr`, below the associations:
@@ -89,7 +70,7 @@ save! raised: username must have a size of 3..50,email must match the pattern /\
 {% step %}
 ### Add callbacks
 
-Inside `class User`, below `use UniqueUserValidator`:
+Inside `class User`, below the validations:
 
 ```crystal
   # save runs: before_validation, the validate rules, after_validation, before_save,

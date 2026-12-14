@@ -68,6 +68,19 @@ module Expression
     end
   end
 
+  # Equality that ignores letter case (`LOWER(column) = LOWER(value)` unless the dialect says otherwise).
+  class EqualsIgnoreCase < Condition
+    getter column : BaseColumn
+    getter value : String
+
+    def initialize(@column : BaseColumn, @value : String)
+    end
+
+    def accept(visitor : Visitor)
+      visitor.visit(self)
+    end
+  end
+
   # LIKE on user text that matches literally: its `%`, `_` and ESCAPE characters are escaped.
   class EscapedLike < Condition
     # Not a backslash: its SQL spelling changes under MySQL's NO_BACKSLASH_ESCAPES, and SQLite has no default.

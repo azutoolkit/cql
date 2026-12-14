@@ -323,6 +323,11 @@ module Expression
       " ON CONFLICT (#{target.join(", ")}) DO UPDATE SET #{assignments.join(", ")}"
     end
 
+    # Equality that ignores letter case, for `eq_ignore_case` and `uniqueness: {case_sensitive: false}`.
+    def format_equal_ignore_case(column : String, placeholder : String) : String
+      "LOWER(#{column}) = LOWER(#{placeholder})"
+    end
+
     # Case-insensitive LIKE; databases without ILIKE compare lower-cased values.
     def format_ilike(column : String, placeholder : String) : String
       "LOWER(#{column}) LIKE LOWER(#{placeholder})"

@@ -150,22 +150,27 @@ class PasswordValidator < CQL::ActiveRecord::Validations::CustomValidator
   end
 end
 
-# There is no uniqueness option: check it here and back it with a unique index
-class UniqueEmailValidator < CQL::ActiveRecord::Validations::CustomValidator
-  def initialize(@record : User)
-  end
-
-  def valid? : Array(Error)
-    existing = User.find_by(email: @record.email)
-    return [] of Error unless existing && existing.id != @record.id
-    [Error.new(:email, "has already been taken")]
-  end
-end
-
 class User
-  use PasswordValidator, UniqueEmailValidator
+  use PasswordValidator
 end
 ```
+
+## Require a Unique Value
+
+```crystal
+class User
+  validate :email, uniqueness: true
+  validate :username, uniqueness: {case_sensitive: false}
+  validate :slug, uniqueness: {scope: :account_id}   # unique per account
+end
+
+user.save          # => false when another row has the email
+user.errors[:email] # => ["email has already been taken"]
+```
+
+Each rule runs one query for another row with the value. Two writers can both pass it, so back the rule with a
+unique index (`index [:email], unique: true`): when the index refuses the second write, `save` reports the same
+error instead of raising `CQL::RecordNotUnique`.
 
 ## Validate a Subclass
 

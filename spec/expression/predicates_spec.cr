@@ -5,6 +5,15 @@ describe "Additional predicates" do
   mysql = -> { Expression::Generator.new(CQL::Adapter::MySql) }
   base = -> { Northwind.query.from(:customers).select(:name) }
 
+  describe "eq_ignore_case" do
+    it "compares lower-cased values on every dialect" do
+      base.call.where { customers.name.eq_ignore_case("Ada") }.to_sql(pg.call).should eq(
+        {"SELECT customers.name FROM customers WHERE LOWER(customers.name) = LOWER($1)", ["Ada"] of DB::Any})
+      base.call.where { customers.name.eq_ignore_case("Ada") }.to_sql(mysql.call)[0].should end_with("WHERE LOWER(customers.name) = LOWER(?)")
+      base.call.where { customers.name.eq_ignore_case("Ada") }.to_sql[0].should end_with("WHERE LOWER(customers.name) = LOWER(?)")
+    end
+  end
+
   describe "ILIKE" do
     it "uses ILIKE on PostgreSQL and CockroachDB" do
       base.call.where { customers.name.ilike("ad%") }.to_sql(pg.call).should eq(

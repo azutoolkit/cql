@@ -131,6 +131,11 @@ module CQL
         @expression.ilike(pattern)
       end
 
+      # Equal to *value*, ignoring letter case.
+      def eq_ignore_case(value : String) : Expression::ConditionBuilder
+        @expression.eq_ignore_case(value)
+      end
+
       def not_ilike(pattern : String) : Expression::ConditionBuilder
         @expression.not_ilike(pattern)
       end

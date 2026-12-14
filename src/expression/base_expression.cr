@@ -122,6 +122,11 @@ module Expression
       ConditionBuilder.new(GeoWithin.new(self, longitude, latitude, meters.to_f))
     end
 
+    # Equal to *value*, ignoring letter case: `LOWER(column) = LOWER(?)`.
+    def eq_ignore_case(value : String) : ConditionBuilder
+      ConditionBuilder.new(EqualsIgnoreCase.new(self, value))
+    end
+
     # Case-insensitive LIKE (ILIKE where the database has it).
     def ilike(pattern : String) : ConditionBuilder
       ConditionBuilder.new(Like.new(self, pattern, insensitive: true))

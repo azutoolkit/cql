@@ -48,6 +48,7 @@ User.where(active: true).where { age > 18 }.all
 User.where { name.like("%ada%") }.all          # ... WHERE users.name LIKE ?
 User.where { email.like("%@example.com") }.all
 User.where { name.not_like("test%") }.all      # ... WHERE users.name NOT LIKE ?
+User.where { name.eq_ignore_case("ada") }.all   # LOWER(name) = LOWER(?)
 User.where { name.ilike("%ADA%") }.all         # case-insensitive:
 # SQLite, MySQL: LOWER(users.name) LIKE LOWER(?)   PostgreSQL, CockroachDB: users.name ILIKE $1
 User.where { name.not_ilike("%ADA%") }.all     # NOT LIKE on SQLite and MySQL, NOT ILIKE on PostgreSQL

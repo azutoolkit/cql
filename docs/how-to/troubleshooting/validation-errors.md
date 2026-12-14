@@ -87,14 +87,15 @@ rescue ex : CQL::RecordNotUnique
 end
 ```
 
-There is no `uniqueness` predicate; to report a duplicate before the insert, write a custom validator as in
-[Add Validations](../models/add-validations.md#write-a-custom-validator). Foreign key, not-null and check violations
+To report a duplicate before the insert, declare `validate :email, uniqueness: true` (see
+[Add Validations](../models/add-validations.md#require-a-unique-value)); `save` then also turns the unique index's
+refusal into that error, so the rescue above is only needed for a constraint no rule covers. Foreign key, not-null and check violations
 have their own names: see [Constraint violations](../../reference/error-codes.md#constraint-violations).
 
 ## Fix validations that do not compile
 
 ```text
-Error: CQL validation error in Signup: unsupported predicate `format` for `:email`. Supported predicates: eq, exclude, gt, gte, in, lt, lte, match, size, presence, required, confirmation, accept; options: message, on, if, unless, allow_nil, allow_blank.
+Error: CQL validation error in Signup: unsupported predicate `format` for `:email`. Supported predicates: eq, exclude, gt, gte, in, lt, lte, match, size, presence, required, confirmation, accept, uniqueness; options: message, on, if, unless, allow_nil, allow_blank.
 Error: CQL validation error in Signup: unknown attribute `:emial`. Define a readable property or getter for `:emial` before calling `validate ::emial`.
 ```
 

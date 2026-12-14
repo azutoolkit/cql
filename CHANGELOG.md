@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `validate :email, uniqueness: true` (also `uniqueness: {scope: :account_id | [:a, :b], case_sensitive: false}`):
+  one query through the record's binding for another row with the value; `nil` is not checked; the error type is
+  `:taken` (`email has already been taken`). When a unique index refuses a save whose columns are a uniqueness rule's
+  attribute and scope (two writers passed the check), `save` returns `false` with that error and `save!` raises
+  `ValidationError`, instead of `CQL::RecordNotUnique`. `eq_ignore_case(value)` on a column compares
+  `LOWER(column) = LOWER(?)` (new `Expression::EqualsIgnoreCase` node, `Dialect#format_equal_ignore_case`).
 - `after_commit` and `after_rollback` callbacks, with `if:`, `unless:` and `on: :create | :update | :destroy`.
   `after_commit` runs once the outermost transaction around a `save` or `delete!` commits (a savepoint that commits
   hands it on), at once when there is none; `after_rollback` runs when the transaction or savepoint around the write

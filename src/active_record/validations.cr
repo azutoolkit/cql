@@ -228,7 +228,7 @@ module CQL
       RULE_OPTIONS = %w[message on if unless allow_nil allow_blank]
 
       macro validate(attribute, **options)
-        {% valid_predicates = %w[eq exclude gt gte in lt lte match size presence required confirmation accept] %}
+        {% valid_predicates = %w[eq exclude gt gte in lt lte match size presence required confirmation accept uniqueness] %}
         {% for predicate, expected_value in options %}
           {% unless ::CQL::ActiveRecord::Validations::RULE_OPTIONS.includes?(predicate.stringify) || valid_predicates.includes?(predicate.stringify) %}
             {{ raise "CQL validation error in #{@type}: unsupported predicate `#{predicate}` for `#{attribute}`. Supported predicates: #{valid_predicates.join(", ").id}; options: #{::CQL::ActiveRecord::Validations::RULE_OPTIONS.join(", ").id}." }}
@@ -245,6 +245,26 @@ module CQL
         {% for key in [:allow_nil, :allow_blank] %}
           {% if options.keys.any? { |given| given.stringify == key.id.stringify } && !options[key].is_a?(BoolLiteral) %}
             {{ raise "CQL validation error in #{@type}: `#{key.id}:` for `#{attribute}` must be true or false, got #{options[key]}." }}
+          {% end %}
+        {% end %}
+        {% unique = options[:uniqueness] %}
+        {% if options.keys.any? { |given| given.stringify == "uniqueness" } %}
+          {% if unique.is_a?(NamedTupleLiteral) || unique.is_a?(HashLiteral) %}
+            {% for key, value in unique %}
+              {% if key.id.stringify == "scope" %}
+                {% unless value.is_a?(SymbolLiteral) || (value.is_a?(ArrayLiteral) && value.all?(&.is_a?(SymbolLiteral))) %}
+                  {{ raise "CQL validation error in #{@type}: `uniqueness:` `scope:` for `#{attribute}` must be a symbol or an array of symbols, got #{value}." }}
+                {% end %}
+              {% elsif key.id.stringify == "case_sensitive" %}
+                {% unless value.is_a?(BoolLiteral) %}
+                  {{ raise "CQL validation error in #{@type}: `uniqueness:` `case_sensitive:` for `#{attribute}` must be true or false, got #{value}." }}
+                {% end %}
+              {% else %}
+                {{ raise "CQL validation error in #{@type}: `uniqueness:` for `#{attribute}` takes scope: and case_sensitive:, not `#{key.id}:`." }}
+              {% end %}
+            {% end %}
+          {% elsif unique != true %}
+            {{ raise "CQL validation error in #{@type}: `uniqueness:` for `#{attribute}` must be true or {scope: ..., case_sensitive: ...}, got #{unique}." }}
           {% end %}
         {% end %}
         {% @type.constant(:SCHEMA_VALIDATIONS) << {attribute, options} %}
@@ -274,6 +294,33 @@ module CQL
           {% end %}
         {% end %}
         {% @type.constant(:METHOD_VALIDATIONS) << {method, options} %}
+      end
+
+      # :nodoc:
+      # The columns a unique violation of the model's table *table_name* names, sorted: those the error carries
+      # (SQLite), else those of the unique index or constraint of *table* it names (declared names, or PostgreSQL's
+      # `<table>_<columns>_key`). Nil when unknown, when the error names another table (a callback's write), or for
+      # an index on an expression.
+      def self.violated_columns(error : CQL::RecordNotUnique, table : CQL::Table?, table_name : String) : Array(String)?
+        if (named = error.table) && named.split('.').last != table_name
+          return
+        end
+        if error.is_a?(CQL::ConstraintError) && !error.columns.empty?
+          return error.columns.sort
+        end
+        name = error.constraint || return
+        table || return
+        if index = table.indexes.find { |declared| declared.unique? && declared.index_name == name }
+          return if index.expression?
+          return index.columns.map(&.to_s).sort!
+        end
+        if constraint = table.unique_constraints.find { |declared| declared.name == name || "#{table.table_name}_#{declared.columns.join("_")}_key" == name }
+          return constraint.columns.map(&.to_s).sort!
+        end
+        table.columns.each do |column_name, column|
+          return [column_name.to_s] if column.unique? && name == "#{table.table_name}_#{column_name}_key"
+        end
+        nil
       end
 
       # :nodoc:
@@ -352,8 +399,67 @@ module CQL
 
         # Runs this class's `Validator`; defined here so the name resolves in the class itself, not
         # in the scope of the parent that defines `errors`.
-        private def cql_validation_errors(context : Symbol?)
-          Validator.validate(self, context, cql_rule_conditions(context))
+        private def cql_validation_errors(context : Symbol?, conditions : Array(Bool))
+          Validator.validate(self, context, conditions)
+        end
+
+        # Adds the error of the `uniqueness:` rule whose attribute and `scope:` are the columns *error* names, and
+        # answers whether there was one: the database refused what the rule's query let through (two writers).
+        private def cql_unique_violation_error?(error : ::CQL::RecordNotUnique) : Bool
+          {% unique_rules = all_validations.select { |validation| validation[1][:uniqueness] } %}
+          {% if unique_rules.empty? %}
+            false
+          {% else %}
+            columns = ::CQL::ActiveRecord::Validations.violated_columns(error, persistence_schema.tables[self.class.table]?, self.class.table.to_s)
+            return false unless columns
+            {% for validation in unique_rules %}
+              {% unique = validation[1][:uniqueness] %}
+              {% scope = (unique.is_a?(NamedTupleLiteral) || unique.is_a?(HashLiteral)) ? unique[:scope] : nil %}
+              {% scope = scope.is_a?(ArrayLiteral) ? scope : (scope ? [scope] : [] of Nil) %}
+              if columns == {{ ([validation[0]] + scope).map(&.id.stringify).uniq.sort }}
+                errors.add(:{{validation[0].id}}, {{validation[1][:message] || "#{validation[0].id} has already been taken"}}, :taken)
+                return true
+              end
+            {% end %}
+            false
+          {% end %}
+        end
+
+        # Runs the `uniqueness:` rules that apply (*conditions*, in rule order): one query each, through the
+        # record's own binding, for another row with the same value (and the same `scope:` values). A nil value
+        # is not checked, nor a blank one under `allow_blank:`.
+        private def cql_uniqueness_validations(conditions : Array(Bool)) : Nil
+          {% for validation, rule_index in all_validations %}
+            {% name = validation[0] %}
+            {% options = validation[1] %}
+            {% unique = options[:uniqueness] %}
+            {% if unique %}
+              {% settings = (unique.is_a?(NamedTupleLiteral) || unique.is_a?(HashLiteral)) ? unique : {scope: nil} %}
+              {% scope = settings[:scope] %}
+              {% scope = (scope.is_a?(ArrayLiteral) ? scope : (scope ? [scope] : [] of Nil)).reject { |column| column.id == name.id } %}
+              {% for column in scope %}
+                {% unless chain.any? { |type| type.methods.any? { |method| method.name == column.id.stringify } } %}
+                  {{ raise "CQL validation error in #{type_validator}: `uniqueness:` `scope: :#{column.id}` for `#{name}` names no attribute. Define a readable property or getter for `#{column.id}`." }}
+                {% end %}
+              {% end %}
+              {% value = "unique_#{rule_index}".id %}
+              if conditions[{{rule_index}}] && !({{value}} = {{name.id}}).nil? {% if options[:allow_blank] == true %}&& !::CQL::ActiveRecord::Validations.blank?({{value}}){% end %}
+                taken = persistence_model.query
+                {% if settings[:case_sensitive] == false %}
+                  taken = taken.where { {{name.id}}.eq_ignore_case({{value}}.to_s) }
+                {% else %}
+                  taken = taken.where({{name.id}}: {{value}})
+                {% end %}
+                {% unless scope.empty? %}
+                  taken = taken.where({{ scope.map { |column| "#{column.id}: #{column.id}" }.join(", ").id }})
+                {% end %}
+                found = taken.limit(2).ids(as: typeof(id.not_nil!))
+                if found.any? { |other| other != id }
+                  errors.add(:{{name.id}}, {{options[:message] || "#{name.id} has already been taken"}}, :taken)
+                end
+              end
+            {% end %}
+          {% end %}
         end
 
         # Whether each `validate` rule runs in *context*, in rule order: its `on:`, then its `if:` / `unless:`,
@@ -402,7 +508,7 @@ module CQL
                   {{value}} = instance.{{name.id}}
                   if {% if options[:allow_blank] == true %}!{{value}}.nil? && !::CQL::ActiveRecord::Validations.blank?({{value}}){% elsif options[:allow_nil] == true %}!{{value}}.nil?{% else %}true{% end %}
                   {% for predicate, expected_value in options %}
-                    {% if !::CQL::ActiveRecord::Validations::RULE_OPTIONS.includes?(predicate.stringify) %}
+                    {% if !::CQL::ActiveRecord::Validations::RULE_OPTIONS.includes?(predicate.stringify) && predicate.stringify != "uniqueness" %}
                       {% if predicate.stringify == "confirmation" %}
                       unless rule.confirmation?({{value}}, instance.{{expected_value.id}})
                         errors << Error.new(:{{name.id}}, {{options[:message] || "#{name.id} confirmation doesn't match"}}, :confirmation)
@@ -504,7 +610,9 @@ module CQL
         private def run_validations(context : Symbol?, fresh : Bool) : ::CQL::Errors
           errors = (fresh ? nil : @cql_errors) || reset_errors
           context ||= default_validation_context
-          errors.concat(cql_validation_errors(context))
+          conditions = cql_rule_conditions(context)
+          errors.concat(cql_validation_errors(context, conditions))
+          cql_uniqueness_validations(conditions)
           cql_method_validations(context)
           errors
         end

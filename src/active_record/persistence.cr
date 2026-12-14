@@ -230,6 +230,11 @@ module CQL
             persistence_schema.atomically do
               saved = write_with_after_callbacks(creating)
             end
+          rescue ex : CQL::RecordNotUnique
+            # Two writers passed a `uniqueness:` rule: the unique index refused the second, which is that rule's error.
+            raise ex unless cql_unique_violation_error?(ex)
+            raise CQL::ActiveRecord::Validations::ValidationError.new(errors) if strict
+            return false
           ensure
             # The insert's rollback hook holds a copy of a struct record: forget the id here too. (A struct
             # keeps its id when COMMIT itself is refused, which only that hook sees.)
