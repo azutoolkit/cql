@@ -357,6 +357,7 @@ describe "bound query composition" do
       users.joins(:posts) { posts.title == "Hello" }.pluck(:name, as: String).should eq(["Ada"])
       users.left_joins(:posts).count.should eq(2)
       users.where.not(name: "Ada").pluck(:name, as: String).should eq(["Bob"])
+      users.unscoped.count.should eq(2)
       users.where(name: "Ada").or(users.where(name: "Bob")).count.should eq(2)
       users.order_by(name: :desc).first.try(&.name).should eq("Bob")
       users.where_primary_key([ada.id!]).count.should eq(1)

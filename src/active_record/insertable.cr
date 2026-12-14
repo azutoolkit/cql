@@ -123,7 +123,7 @@ module CQL
 
           {% if Pk == UUID || Pk == String %}
             insert.commit
-            model.find!(generated_id)
+            CQL::ActiveRecord::DefaultScope.skip { model.find!(generated_id) }
           {% else %}
             # Int32/Int64 - use database auto-increment
             pk_id = insert.last_insert_id(as: Pk)
@@ -132,9 +132,9 @@ module CQL
               if pk_id > Int32::MAX || pk_id < Int32::MIN
                 raise CQL::Error.new("Primary key overflow: #{pk_id} exceeds Int32 range")
               end
-              model.find!(pk_id.to_i32)
+              CQL::ActiveRecord::DefaultScope.skip { model.find!(pk_id.to_i32) }
             {% else %}
-              model.find!(pk_id.as(Pk))
+              CQL::ActiveRecord::DefaultScope.skip { model.find!(pk_id.as(Pk)) }
             {% end %}
           {% end %}
         end

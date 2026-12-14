@@ -2760,18 +2760,22 @@
 - id: query.default-scope
   area: Query interface
   feature: default_scope
-  status: missing
-  gap: No default_scope macro; only SoftDeletable's built-in deleted_at filter behaves like one.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/default_scope_spec.cr
+  source:
+  - src/active_record/queryable.cr
+  gap: Not applied by a lazily read has_many collection; does not set attributes on new records; not on model subclasses.
   phase: Phase 4 (query parity)
 - id: query.unscoped
   area: Query interface
   feature: unscoped
   status: partial
   evidence:
-  - spec/patterns/active_record/soft_deletable_spec.cr
+  - spec/patterns/active_record/default_scope_spec.cr
   source:
-  - src/active_record/soft_deletable.cr
-  gap: No unscoped; with_deleted lifts the soft-delete filter only (there are no default scopes to lift).
+  - src/active_record/queryable.cr
+  gap: Model.unscoped only; no block form that lifts the scope for the queries run inside it.
   phase: Phase 4 (query parity)
 - id: query.unscope-remove-specific-query-clauses
   area: Query interface

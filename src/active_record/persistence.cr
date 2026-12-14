@@ -14,7 +14,7 @@ module CQL
         # user.reload!
         # ```
         def reload!
-          record = persistence_model.find!(id!)
+          record = CQL::ActiveRecord::DefaultScope.skip { persistence_model.find!(id!) }
           self.attributes(record.attributes)
           clear_association_caches
           self

@@ -444,7 +444,7 @@ module CQL
               {% end %}
               {% value = "unique_#{rule_index}".id %}
               if conditions[{{rule_index}}] && !({{value}} = {{name.id}}).nil? {% if options[:allow_blank] == true %}&& !::CQL::ActiveRecord::Validations.blank?({{value}}){% end %}
-                taken = persistence_model.query
+                taken = CQL::ActiveRecord::DefaultScope.skip { persistence_model.query }
                 {% if settings[:case_sensitive] == false %}
                   taken = taken.where { {{name.id}}.eq_ignore_case({{value}}.to_s) }
                 {% else %}

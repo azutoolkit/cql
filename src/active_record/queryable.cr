@@ -4,6 +4,7 @@ require "digest/md5"
 require "./query_builder_sql_methods"
 require "./query_builder"
 require "./where_chain"
+require "./default_scope"
 
 module CQL
   module ActiveRecord
@@ -59,7 +60,52 @@ module CQL
         # ```
         @[CQL::ActiveRecord::StaticQuery]
         def self.query
+          default_scoped(QueryBuilder({{@type.id}}).from_model({{@type.id}}))
+        end
+
+        # Every row, without the model's `default_scope` or the soft-delete filter: `User.unscoped.where(...)`.
+        def self.unscoped
           QueryBuilder({{@type.id}}).from_model({{@type.id}})
+        end
+
+        # *relation* with the model's default scopes applied; each `default_scope` wraps this method.
+        def self.default_scoped(relation)
+          relation
+        end
+
+        # Conditions, an order or anything else every query of the model starts with, `find` included:
+        #
+        # ```
+        # class Post
+        #   include CQL::ActiveRecord::Model(Int64)
+        #   default_scope { where(published: true).order_by(created_at: :desc) }
+        # end
+        #
+        # Post.where(author_id: 1) # ... WHERE posts.published = ? AND posts.author_id = ? ORDER BY ...
+        # Post.unscoped.count      # every row
+        # ```
+        #
+        # The block runs on the relation, as a scope's does, each time a query starts, so it may read the time
+        # or the request. Several `default_scope`s apply in the order they are declared, on the
+        # model class (a subclass cannot declare one). Reading a record back by its key (`create!`, `reload!`), uniqueness checks and dependent
+        # deletes do not apply it (see `DefaultScope`).
+        macro default_scope(&block)
+          \{% raise "default_scope needs a block: `default_scope { where(active: true) }`" unless block %}
+          \{% unless @type.class.methods.any? { |method| method.name == "default_scoped" } %}
+            \{% raise "default_scope: declare it on #{@type.superclass}, the model class; #{@type} is a subclass of it" %}
+          \{% end %}
+          def self.default_scoped(relation)
+            scoped = previous_def
+            return scoped if CQL::ActiveRecord::DefaultScope.skipped?
+            CQL::ActiveRecord::Scopes.evaluate("default_scope", scoped) do
+              \{{block.body}}
+            end
+          end
+
+          # Marks the model's queries as built per call (see `static_query?`).
+          def self.cql_default_scope? : Bool
+            true
+          end
         end
 
         # Create a QueryBuilder and execute select on it
@@ -409,7 +455,8 @@ module CQL
         private def self.static_query? : Bool
           \{% begin %}
             \{% scope = @type.class.methods.find { |method| method.name == "query" && method.args.empty? } %}
-            \{% if scope && scope.annotation(CQL::ActiveRecord::StaticQuery) %} true \{% else %} false \{% end %}
+            \{% default_scoped = @type.class.methods.any? { |method| method.name == "cql_default_scope?" } %}
+            \{% if scope && scope.annotation(CQL::ActiveRecord::StaticQuery) && !default_scoped %} true \{% else %} false \{% end %}
           \{% end %}
         end
 

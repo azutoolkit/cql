@@ -81,9 +81,9 @@ module CQL
           query_without_soft_delete_filter.where { {{@type.id}}.table_column(:deleted_at).not_null }
         end
 
-        # Helper method to get query without soft delete filter
+        # The model's query without the soft-delete filter, its `default_scope` kept.
         def self.query_without_soft_delete_filter
-          QueryBuilder({{@type.id}}).from_model({{@type.id}})
+          default_scoped(QueryBuilder({{@type.id}}).from_model({{@type.id}}))
         end
 
         # Check if this record is soft deleted
@@ -181,14 +181,14 @@ module CQL
 
         # Class method to restore a record by ID
         def self.restore!(id : Pk) : Bool
-          record = with_deleted.find(id)
+          record = unscoped.find(id)
           return false unless record && record.deleted?
           record.restore!
         end
 
         # Delete a record by ID (soft delete)
         def self.delete!(id : Pk)
-          record = with_deleted.find(id)
+          record = unscoped.find(id)
           return false unless record
 
           success = record.delete!
@@ -205,7 +205,7 @@ module CQL
           rows_affected = 0_i64
 
           schema.transaction do
-            with_deleted.where(**fields).all.each do |record|
+            unscoped.where(**fields).all.each do |record|
               rows_affected += 1 if record.delete!
             end
           end

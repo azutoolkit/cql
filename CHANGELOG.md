@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `default_scope { where(published: true) }` on a model: every query starts with it, `find`, `has_one`/`belongs_to`
+  readers and `preload` included (such a model builds its find query on each call instead of reusing a rendered one).
+  Several apply in the order declared. Reading back a created row, `reload!`, `uniqueness:` checks and `dependent:`
+  deletes see every row; a lazily read `has_many` collection does not apply it. `Model.unscoped` starts a query
+  without default scopes or the soft-delete filter; `with_deleted` keeps the default scope.
+
 - `where` with no arguments: `User.where.not(role: "guest")` (the pairs ANDed, then negated), `where.not { ... }`,
   `where.missing(:posts)` (a LEFT JOIN and an IS NULL) and `where.associated(:posts)` (an INNER JOIN). `CQL::Query`
   gains `where_not`.

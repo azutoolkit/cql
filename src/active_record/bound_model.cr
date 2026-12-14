@@ -38,6 +38,10 @@ module CQL::ActiveRecord
       T.with_deleted.rebind(schema)
     end
 
+    def unscoped
+      T.unscoped.rebind(schema)
+    end
+
     def only_deleted
       T.only_deleted.rebind(schema)
     end
@@ -153,7 +157,7 @@ module CQL::ActiveRecord
 
     def delete!(id)
       {% if T.has_method?(:deleted?) %}
-        record = with_deleted.find(id)
+        record = unscoped.find(id)
         record ? record.delete! : false
       {% else %}
         delete_of(id).commit
@@ -168,7 +172,7 @@ module CQL::ActiveRecord
       {% if T.has_method?(:deleted?) %}
         affected = 0_i64
         schema.transaction do
-          with_deleted.where(**fields).all.each { |record| affected += 1 if record.delete! }
+          unscoped.where(**fields).all.each { |record| affected += 1 if record.delete! }
         end
         DB::ExecResult.new(rows_affected: affected, last_insert_id: 0_i64)
       {% else %}
@@ -185,7 +189,7 @@ module CQL::ActiveRecord
     end
 
     def restore!(id) : Bool
-      record = with_deleted.find(id)
+      record = unscoped.find(id)
       record && record.deleted? ? record.restore! : false
     end
 

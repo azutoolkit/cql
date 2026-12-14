@@ -288,7 +288,7 @@ module CQL
       private def delete_targets(target_ids : Array) : Nil
         if Target.responds_to?(:acts_as_paranoid?)
           CQL::ActiveRecord::IdChunks.each(target_ids, Target.adapter.dialect.max_bind_params - 1) do |chunk|
-            safe_db_operation { Target.on(binding).query.where_primary_key(chunk).delete_all }
+            safe_db_operation { CQL::ActiveRecord::DefaultScope.skip { Target.on(binding).query }.where_primary_key(chunk).delete_all }
           end
         else
           safe_db_operation { Target.on(binding).delete_ids(target_ids) }
