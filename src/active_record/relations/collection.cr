@@ -469,6 +469,11 @@ module CQL::ActiveRecord::Relations
       query.order(**order_by)
     end
 
+    # Sets *attrs* on the association's rows, with no validations or callbacks; returns how many changed.
+    def update_all(**attrs) : Int64
+      query.update_all(**attrs)
+    end
+
     # Order by typed columns; an unknown column does not compile: `user.posts.order_by(created_at: :desc)`.
     def order_by(**fields)
       query.order_by(**fields)

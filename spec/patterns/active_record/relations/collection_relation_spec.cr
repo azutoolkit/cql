@@ -137,6 +137,15 @@ describe "an association relation on soft-deletable targets" do
     shelf.books.where(deleted_at: nil).pluck(:title, as: String).should eq(["Kept"])
   end
 
+  it "updates soft-deleted rows through the association, but not through the model class" do
+    shelf = RelationShelf.create!(name: "A")
+    shelf.books.create(title: "Kept")
+    shelf.books.create(title: "Gone").delete!
+
+    RelationBook.update_all(title: "Class").should eq(1)
+    shelf.books.update_all(title: "Association").should eq(2)
+  end
+
   it "chains a scope after the association's where, keeping the parent filter" do
     shelf = RelationShelf.create!(name: "A")
     shelf.books.create(title: "Hello")

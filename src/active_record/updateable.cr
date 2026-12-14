@@ -142,10 +142,14 @@ module CQL
             .commit
         end
 
-        # Update all records with given attributes
-        # - **@param** attrs [Hash(Symbol, DB::Any)] The attributes to update
-        #
-        # **Example** Updating all records
+        # Sets *attrs* on every row the model's query selects (a soft-deletable model skips deleted rows), with no
+        # validations or callbacks, and returns how many changed: `User.update_all(active: true)`. Chain it on a
+        # relation to narrow the rows: `User.where { age > 65 }.update_all(retired: true)`.
+        def self.update_all(**attrs) : Int64
+          query.update_all(**attrs)
+        end
+
+        # The earlier form: one UPDATE over the whole table, deleted rows included; returns the driver's result.
         #
         # ```
         # User.update_all({:active => true} of Symbol => DB::Any)

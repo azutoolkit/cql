@@ -70,10 +70,30 @@ User.update_by({:role => "guest"} of Symbol => DB::Any, {:active => false} of Sy
 # UPDATE users SET active = ? WHERE users.role = ?
 
 User.update_all({:active => true} of Symbol => DB::Any)
-# UPDATE users SET active = ?   (every row)
+# UPDATE users SET active = ?   (every row, soft-deleted ones too)
 ```
 
 One statement, no validations, no callbacks, no `updated_at`. Each returns a `DB::ExecResult`.
+
+On a relation, `update_all` takes keyword values and changes only the rows the relation selects, again with no
+validations, callbacks or `updated_at`; it returns how many rows changed (`Int64`):
+
+```crystal
+User.where { age > 65 }.update_all(retired: true)            # => 12
+User.order_by(created_at: :asc).limit(100).update_all(tier: "early")
+User.joins(:posts) { posts.flagged == true }.update_all(active: false)
+user.posts.update_all(published: false)                       # the user's posts only
+User.update_all(active: true)                                 # every row the model's query selects
+```
+
+It reads the selected keys through the relation (conditions, joins, order, limit), then updates by key, one
+`UPDATE` per chunk of keys that fits the bind limit; each chunk is its own statement, so wrap the call in
+`User.transaction { ... }` for all or nothing. Values are `DB::Any` (pass a UUID as `.to_s`). A column the table does
+not declare raises `CQL::UnknownColumnError` even when no row is selected, and setting the primary key raises
+`ArgumentError`. A soft-deletable model's query skips deleted rows, so `Post.update_all(...)` leaves them
+alone; an association does not filter them (add `where(deleted_at: nil)`). The update goes by the keys read: a row
+inserted in between is not changed, and a row changed in between is updated even if it no longer matches. Run it in
+a transaction at a stricter isolation level when that matters.
 
 ## Update Only Changed Columns
 

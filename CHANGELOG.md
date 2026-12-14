@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `update_all(**attrs)` on relations, association collections and model classes changes only the rows the relation
+  selects (conditions, joins, order, limit) and returns the rows changed (`Int64`; MySQL counts changed rows): `User.where { age > 65 }.update_all(retired:
+  true)`, `user.posts.update_all(published: false)`. No validations, callbacks or `updated_at`. The class's
+  `update_all(hash)` keeps its earlier meaning (one UPDATE over the whole table, returning `DB::ExecResult`).
+
 - `collection.query` (`user.posts.query`) is the association as a relation, a `QueryBuilder(Target)` scoped to the
   parent; collections also take `where { ... }` typed blocks and `order_by`. `QueryBuilder#to_sql(generator)` returns
   the SQL and parameters in another dialect, as `CQL::Query#to_sql(generator)` does.

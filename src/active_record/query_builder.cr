@@ -824,10 +824,10 @@ module CQL
           query.all(as: as_kind)
         end
 
-        # The ids `delete_all` removes, once each, in the query's order when *ordered*. The order decides
+        # The ids `delete_all` and `update_all` act on, once each, in the query's order when *ordered*. The order decides
         # the rows only under a limit or offset. There, a DISTINCT query's ids are read from the rows it
         # selects: PostgreSQL refuses DISTINCT beside an ORDER BY column an id-only select list lacks.
-        private def ids_to_delete(ordered : Bool) : Array
+        private def selected_ids(ordered : Bool) : Array
           if @query.limit || @query.offset
             return ids_of_selected_rows if @query.distinct? || @query.distinct_on?
             ids(as: T.stored_id_type).uniq
@@ -908,17 +908,30 @@ module CQL
         # order. Other models delete by id in bulk (soft-deletable models set `deleted_at`) and ignore
         # *batch_size*.
         def delete_all(batch_size : Int32 = DESTROY_BATCH_SIZE) : Int64
-          return persistence_model.delete_ids(ids_to_delete(ordered: false)) unless T.destroy_callbacks? || T.delete_applies_dependents?
+          return persistence_model.delete_ids(selected_ids(ordered: false)) unless T.destroy_callbacks? || T.delete_applies_dependents?
           raise ArgumentError.new("batch_size must be positive, got #{batch_size}") unless batch_size > 0
 
           slice_size = {batch_size, @query.schema.adapter.dialect.max_bind_params}.min
           deleted = 0_i64
           @query.schema.transaction do
-            ids_to_delete(ordered: true).each_slice(slice_size) do |keys|
+            selected_ids(ordered: true).each_slice(slice_size) do |keys|
               deleted += records_with_keys(keys).count(&.delete!)
             end
           end
           deleted
+        end
+
+        # Sets *attrs* on the rows this relation selects, with no validations, callbacks or timestamps, and
+        # returns how many rows changed. The keys are read through the relation (its conditions, joins,
+        # order and limit), then updated by key: `User.where { age > 65 }.update_all(retired: true)`.
+        # Values are `DB::Any` (pass a UUID as `.to_s`); the primary key cannot be set.
+        def update_all(**attrs) : Int64
+          update_all(attrs.to_h.transform_values(&.as(DB::Any)))
+        end
+
+        # :ditto:
+        def update_all(attrs : Hash(Symbol, DB::Any)) : Int64
+          persistence_model.update_ids(selected_ids(ordered: false), attrs)
         end
 
         # How many records `delete_all` loads at a time when it has to run their destroy callbacks.

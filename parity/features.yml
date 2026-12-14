@@ -1138,9 +1138,11 @@
   evidence:
   - spec/operations/active_record/updateable_spec.cr
   - spec/patterns/active_record/custom_primary_key_spec.cr
+  - spec/patterns/active_record/scoped_update_all_spec.cr
   source:
   - src/active_record/updateable.cr
-  gap: Only class-level update_all(attrs) (whole table) and update_by(where_hash, attrs); QueryBuilder has no update_all, so where(...).update_all is not possible.
+  - src/active_record/query_builder.cr
+  gap: Relation update_all reads the keys, then updates by key (two statements, not one UPDATE with a subquery); no SQL expressions as values (update_all("count = count + 1")).
   phase: Phase 6 (persistence and associations)
 - id: core.delete-all-bulk-delete-skips-callbacks
   area: Core persistence & attributes
@@ -3190,7 +3192,7 @@
   area: Query interface
   feature: Relation update / update! (per-record with callbacks)
   status: missing
-  gap: QueryBuilder has no update/update! (nor update_all); only model-level update!(id, ...) and update_all.
+  gap: QueryBuilder has no update/update! running validations and callbacks per record; update_all (no callbacks) exists on relations.
   phase: Phase 4 (query parity)
 - id: query.many-one-none-empty-efficient-existence-count-predicates
   area: Query interface

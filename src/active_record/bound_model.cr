@@ -215,6 +215,29 @@ module CQL::ActiveRecord
       query.delete_all
     end
 
+    # Sets *attrs* on the rows with *ids*, one UPDATE per chunk of keys that fits the bind limit (each its own
+    # statement: wrap the call in `transaction` for all or nothing); returns the rows changed. The columns are
+    # checked first, so a wrong name raises even when no row is selected.
+    def update_ids(ids : Array, attrs : Hash(Symbol, DB::Any)) : Int64
+      check_update_columns(attrs)
+      return 0_i64 if ids.empty?
+      total = 0_i64
+      key = declared_table.fetch_column(primary_key_column).expression
+      IdChunks.each(ids, adapter.dialect.max_bind_params - attrs.size) do |chunk|
+        total += update.set(attrs).where { key.in(chunk) }.commit.rows_affected
+      end
+      total
+    end
+
+    private def check_update_columns(attrs : Hash(Symbol, DB::Any)) : Nil
+      raise ArgumentError.new("update_all needs at least one column") if attrs.empty?
+      if attrs.has_key?(primary_key_column)
+        raise ArgumentError.new("update_all cannot change the primary key #{primary_key_column} of #{T.name}: the rows are updated by key")
+      end
+      declared = declared_table
+      attrs.each_key { |name| declared.fetch_column(name).writable! }
+    end
+
     def insert_all(rows : Array, batch_size : Int32? = nil)
       bulk(rows).call(batch_size)
     end
