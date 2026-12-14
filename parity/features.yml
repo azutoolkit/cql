@@ -3239,9 +3239,12 @@
 - id: query.in-order-of-order-by-explicit-value-list
   area: Query interface
   feature: in_order_of (order by explicit value list)
-  status: missing
-  gap: No in_order_of (CASE-based ordering).
-  phase: Phase 4 (query parity)
+  status: done
+  source:
+  - src/query.cr
+  - src/active_record/query_builder.cr
+  evidence:
+  - spec/patterns/active_record/ordering_spec.cr
 - id: query.extract-associated
   area: Query interface
   feature: extract_associated
@@ -3323,8 +3326,10 @@
 - id: query.order-with-raw-sql-expressions-nulls-first-last
   area: Query interface
   feature: order with raw SQL / expressions / NULLS FIRST-LAST
-  status: missing
-  gap: 'order takes column names only: no raw SQL/expression ordering, no NULLS FIRST/LAST.'
+  status: partial
+  evidence:
+  - spec/patterns/active_record/ordering_spec.cr
+  gap: 'NULLS FIRST/LAST done (:desc_nulls_last, ...); order still takes column names only: no raw SQL or expression ordering.'
   phase: Phase 4 (query parity)
 - id: query.grouped-aggregations-returning-hash-group-sum-average-minimu
   area: Query interface

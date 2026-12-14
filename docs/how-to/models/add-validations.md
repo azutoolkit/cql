@@ -86,7 +86,7 @@ end
 `errors` returns a `CQL::Errors` holding what the last `valid?`, `validate!` or `save` found: each error has a
 `field` (`Symbol`), a `message` and, for a built-in predicate, its `type` (`:presence`, `:match`, ...). It is not
 recomputed when an attribute changes, so call `valid?` again after one; a record never validated is validated when
-`errors` is first read. It reads like an array (`each`, `map`, `first`, `size`, `empty?`) and adds `[](field)`,
+`errors` is first read. It reads like an array (`each`, `map`, `first`, `size`, `empty?`) and adds `errors[field]`,
 `add`, `added?`, `delete`, `details`, `to_h` and `to_json`.
 
 ## Add an Error From a Callback

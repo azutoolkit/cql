@@ -86,7 +86,7 @@ module CQL
     property where : Expression::Where? = nil
     lazy_collection group_by, Array(CQL::BaseColumn)
     property having : Expression::Having? = nil
-    lazy_collection order_by, Hash(CQL::BaseColumn, Expression::OrderDirection)
+    lazy_collection order_by, Hash(CQL::BaseColumn, Expression::Ordering)
     lazy_collection joins, Array(Expression::Join)
     property limit : Int32? = nil
     property offset : Int32? = nil
@@ -735,21 +735,35 @@ module CQL
     def order(*fields : Symbol | String)
       fields.each do |k|
         column = find_column(k) # Handles String like "alias.column" or Symbol
-        order_by[column] = Expression::OrderDirection::ASC
+        order_by[column] = Expression::Ordering.asc
       end
       self
     end
 
     # Specifies the columns to order by with direction.
     # Handles qualified columns or aliases in keys.
-    # - **@param** fields [Hash(Symbol | String, Symbol)] Column => :asc/:desc
+    # - **@param** fields [Hash(Symbol | String, Symbol)] Column => :asc/:desc, or either with `_nulls_first` /
+    #   `_nulls_last` (`score: :desc_nulls_last`)
     # - **@return** [Query] The query object
     def order(**fields)
       fields.each do |k, v|
         column = find_column(k) # Handles String like "alias.column" or Symbol
-        direction = v.is_a?(Symbol) ? Expression::OrderDirection.parse(v.to_s) : Expression::OrderDirection::ASC
-        order_by[column] = direction
+        order_by[column] = v.is_a?(Symbol) ? Expression::Ordering.parse(v) : Expression::Ordering.asc
       end
+      self
+    end
+
+    # Orders by the position of the column's value in *values*: rows with the first value come first, rows
+    # with none of them last (`CASE column WHEN ? THEN 0 ... ELSE n END`). The values are bound.
+    #
+    # ```
+    # AcmeDB.query.from(:posts).in_order_of(:status, ["draft", "review", "live"])
+    # # ... ORDER BY CASE posts.status WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END ASC
+    # ```
+    def in_order_of(field : Symbol | String, values : Array) : self
+      raise ArgumentError.new("in_order_of needs at least one value") if values.empty?
+      bound = values.map(&.as(DB::Any))
+      order_by[find_column(field)] = Expression::Ordering.new(values: bound)
       self
     end
 
@@ -874,9 +888,7 @@ module CQL
     # ```
     def reverse_order
       @order_by.try do |order|
-        order.each do |column, direction|
-          order[column] = direction == Expression::OrderDirection::ASC ? Expression::OrderDirection::DESC : Expression::OrderDirection::ASC
-        end
+        order.each { |column, ordering| order[column] = ordering.reversed }
       end
       self
     end
@@ -1187,8 +1199,8 @@ module CQL
     private def build_order_by
       order = @order_by
       return if order.nil? || order.empty?
-      orders = Hash(Expression::BaseColumn, Expression::OrderDirection).new(initial_capacity: order.size)
-      order.each { |column, direction| orders[aliased(column)] = direction }
+      orders = Hash(Expression::BaseColumn, Expression::Ordering).new(initial_capacity: order.size)
+      order.each { |column, ordering| orders[aliased(column)] = ordering }
       Expression::OrderBy.new(orders)
     end
 

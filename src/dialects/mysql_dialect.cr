@@ -38,6 +38,13 @@ module Expression
       end
     end
 
+    # MySQL has no NULLS FIRST / LAST: a leading `expression IS NULL` term puts the NULLs where asked.
+    def format_order_term(expression : String, direction : Expression::OrderDirection, nulls : Expression::NullsOrder?) : String
+      term = "#{expression} #{direction}"
+      return term unless nulls
+      "#{expression} IS NULL #{nulls.first? ? "DESC" : "ASC"}, #{term}"
+    end
+
     def format_json_text(column : String, path_placeholder : String) : String
       "JSON_UNQUOTE(JSON_EXTRACT(#{column}, #{path_placeholder}))"
     end

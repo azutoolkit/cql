@@ -369,6 +369,12 @@ module Expression
       " #{type.to_s.upcase} JOIN "
     end
 
+    # One ORDER BY term: `expression ASC`, with `NULLS FIRST` / `NULLS LAST` when *nulls* is given.
+    def format_order_term(expression : String, direction : Expression::OrderDirection, nulls : Expression::NullsOrder?) : String
+      term = "#{expression} #{direction}"
+      nulls ? "#{term} NULLS #{nulls.to_s.upcase}" : term
+    end
+
     def format_distinct_on(columns : Array(String)) : String
       raise CQL::DialectError.new(display_name, "DISTINCT ON", "Use a window function (ROW_NUMBER() OVER (PARTITION BY ...)) and keep row number 1.")
     end

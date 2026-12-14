@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- NULLS placement in ordering: `order_by(score: :desc_nulls_last)` (also `asc_nulls_first`, ...), as `NULLS FIRST` /
+  `NULLS LAST` on PostgreSQL, CockroachDB and SQLite (3.30 or later) and as an `IS NULL` sort term on MySQL; `reverse_order` flips it.
+  An unknown direction raises `ArgumentError`.
+- `in_order_of(column, values, filter: true)` on relations, model classes and `CQL::Query`: orders by the values'
+  positions with a `CASE` whose values are bound, and keeps only those rows unless `filter: false`. An order on the same column replaces it (orders are kept one per column).
 - `take`, `take(n)` and `take!`, `sole` and `find_sole_by` (raising `CQL::SoleRecordExceeded` when more than one row
   matches), `create_with`, `build`, `find_or_initialize_by`, `find_or_create_by` and `create_or_find_by` on relations
   and model classes. A record built or created through a relation takes its equality conditions
@@ -88,7 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   option a macro does not take fails at compile time. A rule's getter is now read only when the rule runs in the
   current context. `run_callbacks` takes an optional context (`:create` or `:update`); without one, `on:` callbacks
   run. `Validator.validate` (generated per model) now takes the context and the rules' conditions.
-- `record.errors` is a `CQL::Errors` kept on the record: `add(field, message, type = nil)`, `[](field)`,
+- `record.errors` is a `CQL::Errors` kept on the record: `add(field, message, type = nil)`, `errors[field]`,
   `include?`, `added?`, `delete`, `merge!`, `details` (`{:email => [{error: :presence}]}`), `to_h`, `to_json`,
   `messages`, `full_messages`, `attribute_names`, `group_by_attribute`, and the commonly used array methods (`each`,
   `map` and the other `Enumerable` methods, `first`, `last`, `size`, `empty?`, `[0]`, `+`). An error added in `before_validation`, `after_validation` or a validator stops
@@ -153,6 +158,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Query#order_by` holds `Hash(BaseColumn, Expression::Ordering)` instead of `Hash(BaseColumn, OrderDirection)`, and
+  `Expression::OrderBy` takes that hash only (the `Hash(Column, OrderDirection)` overload is gone). Code that
+  writes the hash directly uses `Expression::Ordering.asc` / `.desc` / `.parse(:desc_nulls_last)`.
 - `Model.find_or_create_by` goes through the model's query: the record it inserts takes a `default_scope`'s equality
   conditions, and the lookup applies the scope (as `find_by` already did). It still inserts as `create!` does, without
   validations or callbacks.

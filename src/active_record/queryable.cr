@@ -211,6 +211,11 @@ module CQL
           query.create_or_find_by(**fields)
         end
 
+        # The model's query ordered by the position of *column*'s value in *values* (see `QueryBuilder#in_order_of`).
+        def self.in_order_of(column : Symbol | String, values : Array, filter : Bool = true)
+          query.in_order_of(column, values, filter)
+        end
+
         # The model's query, its records read-only: `Post.readonly.where(...)`.
         def self.readonly(value : Bool = true)
           query.readonly(value)

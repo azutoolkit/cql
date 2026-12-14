@@ -95,6 +95,31 @@ User.order_by(created_at: :desc, name: :asc)
 
 The untyped `order(name: :asc)` works too, without the compile-time check.
 
+Add `_nulls_first` or `_nulls_last` to place NULLs (SQLite 3.30 or later) (MySQL has no `NULLS` clause, so CQL sorts on `IS NULL` first there):
+
+```crystal
+Task.order_by(score: :desc_nulls_last)
+# ... ORDER BY tasks.score DESC NULLS LAST
+# MySQL: ORDER BY tasks.score IS NULL ASC, tasks.score DESC
+```
+
+`reverse_order` flips the NULLs too (`DESC NULLS LAST` becomes `ASC NULLS FIRST`).
+
+## Order by a List of Values
+
+`in_order_of(column, values)` sorts rows in the order of `values` and keeps only those rows; `filter: false` keeps
+the others, after the listed ones. The values are bound as parameters:
+
+```crystal
+Task.in_order_of(:status, ["review", "live"])
+# ... WHERE tasks.status IN (?, ?) ORDER BY CASE tasks.status WHEN ? THEN 0 WHEN ? THEN 1 ELSE 2 END ASC
+Task.in_order_of(:status, ["live"], filter: false)
+```
+
+With no values it matches nothing (`filter: false`: it changes nothing). Orders are kept one per column, so a later
+`order_by` on the same column replaces the `CASE`. A `nil` in the list never matches. PostgreSQL refuses it with
+`distinct` unless the column is selected.
+
 ## Join Associations
 
 `joins(:assoc)` and `left_joins(:assoc)` take a `has_one`, `has_many` or `belongs_to` association. The optional block adds typed conditions to the `ON` clause and reaches the association's columns by name:

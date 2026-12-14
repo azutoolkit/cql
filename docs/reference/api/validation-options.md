@@ -106,7 +106,7 @@ end
 | Method | Returns | Behavior |
 | :--- | :--- | :--- |
 | `add(field, message, type = nil)` | `Error` | Adds an error; `type` is what `details` and `added?` report (`:invalid` when nil). |
-| `[](field)`, `messages_for(field)` | `Array(String)` | The field's messages. `[](index)` still returns the `Error` at that position. |
+| `errors[field]`, `messages_for(field)` | `Array(String)` | The field's messages. `errors[index]` still returns the `Error` at that position. |
 | `include?(field)` | `Bool` | Whether the field has an error. |
 | `added?(field, type)`, `added?(field, message)` | `Bool` | Whether the field has an error of that type, or with that message. |
 | `delete(field)` | `Array(Error)` | Removes and returns the field's errors. |

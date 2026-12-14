@@ -435,10 +435,24 @@ module Expression
     private def write(node : OrderBy, io : IO) : Nil
       return if node.orders.empty?
       io << " ORDER BY "
-      node.orders.each_with_index do |(column, direction), index|
+      node.orders.each_with_index do |(column, ordering), index|
         io << ", " if index > 0
+        io << @dialect.format_order_term(order_expression(column, ordering), ordering.direction, ordering.nulls)
+      end
+    end
+
+    # The column, or for `in_order_of` its rank among the values: `CASE column WHEN ? THEN 0 ... ELSE n END`.
+    private def order_expression(column : BaseColumn, ordering : Ordering) : String
+      String.build do |io|
+        values = ordering.values
+        unless values
+          write(column, io)
+          next
+        end
+        io << "CASE "
         write(column, io)
-        io << (direction.asc? ? " ASC" : " DESC")
+        values.each_with_index { |value, rank| io << " WHEN " << bind(value) << " THEN " << rank }
+        io << " ELSE " << values.size << " END"
       end
     end
 

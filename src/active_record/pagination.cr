@@ -67,7 +67,7 @@ module CQL
         # ```
         def self.before_cursor(cursor_id : Pk, limit : Int32 = 10)
           query.tap(&.query.where_lt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
-               .tap(&.query.order_by.[]=(table_columns[primary_key_column], ::Expression::OrderDirection::DESC))
+               .tap(&.query.order_by.[]=(table_columns[primary_key_column], ::Expression::Ordering.desc))
                .limit(CQL::Paging.limit(limit))
                .all({{@type.id}})
                .reverse

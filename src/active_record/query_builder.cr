@@ -117,8 +117,24 @@ module CQL
             {% end %}
           {% end %}
           clone_builder.tap do |builder|
-            fields.each { |name, direction| builder.query.order_by[T.cql_column(name)] = Expression::OrderDirection.parse(direction.to_s) }
+            fields.each { |name, direction| builder.query.order_by[T.cql_column(name)] = Expression::Ordering.parse(direction.to_s) }
           end
+        end
+
+        # Orders by the position of *column*'s value in *values* (`CASE column WHEN ? THEN 0 ... END`), after any
+        # order already given on other columns (an order on *column* itself is replaced, as `order_by` replaces
+        # one), and keeps only rows holding one of them unless *filter* is false (rows holding none come last
+        # then). No values adds a condition that matches nothing (or changes nothing without the filter). A `nil`
+        # value never matches; with joins, name the column as `"table.column"` if it is ambiguous.
+        #
+        # ```
+        # Post.in_order_of(:status, ["live", "review", "draft"])
+        # ```
+        def in_order_of(column : Symbol | String, values : Array, filter : Bool = true) : self
+          return clone_builder.tap { |builder| builder.query.where("1 = 0") if filter } if values.empty?
+          ordered = clone_builder.tap(&.query.in_order_of(column, values))
+          return ordered unless filter
+          ordered.where({column => values.map(&.as(DB::Any))} of String | Symbol => DB::Any | Array(DB::Any))
         end
 
         # Joins an association declared on the model (`has_one`, `has_many`, `belongs_to`).
@@ -602,7 +618,7 @@ module CQL
           primary_key = @query.schema.fetch_table(T.table, model: T.name).primary_key
           return if primary_key.nil? && !query.order_by?
           reversed = query.clone.reverse_order
-          reversed.order_by.put_if_absent(primary_key, Expression::OrderDirection::DESC) if primary_key
+          reversed.order_by.put_if_absent(primary_key, Expression::Ordering.desc) if primary_key
           reversed
         end
 
@@ -751,7 +767,7 @@ module CQL
           selected = !query.columns.empty? || query.select_expressions?
           return if query.group_by? || query.having || query.distinct_on? || (query.distinct? && selected)
           primary_key = @query.schema.fetch_table(T.table, model: T.name).primary_key
-          query.order_by.put_if_absent(primary_key, Expression::OrderDirection::ASC) if primary_key
+          query.order_by.put_if_absent(primary_key, Expression::Ordering.asc) if primary_key
         end
 
         # Binds keys outside `DB::Any` (UUID) by their string form.

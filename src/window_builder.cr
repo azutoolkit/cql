@@ -44,12 +44,12 @@ module CQL
     end
 
     private def ordering(spec) : Expression::OrderBy?
-      orders = {} of Expression::BaseColumn => Expression::OrderDirection
+      orders = {} of Expression::BaseColumn => Expression::Ordering
       case spec
       when Nil, Symbol, Array
-        names(spec).each { |name| orders[expression(name)] = Expression::OrderDirection::ASC }
+        names(spec).each { |name| orders[expression(name)] = Expression::Ordering.asc }
       else
-        spec.each { |name, direction| orders[expression(name)] = Expression::OrderDirection.parse(direction.to_s) }
+        spec.each { |name, direction| orders[expression(name)] = Expression::Ordering.parse(direction.to_s) }
       end
       Expression::OrderBy.new(orders) unless orders.empty?
     end

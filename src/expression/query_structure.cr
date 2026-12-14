@@ -132,13 +132,9 @@ module Expression
 
   class OrderBy < Node
     # Use Hash for efficient lookups - optimized for memory
-    getter orders : Hash(BaseColumn, OrderDirection)
+    getter orders : Hash(BaseColumn, Ordering)
 
-    def initialize(@orders : Hash(BaseColumn, OrderDirection))
-    end
-
-    def initialize(orders : Hash(Column, OrderDirection))
-      @orders = orders.transform_keys(&.as(BaseColumn))
+    def initialize(@orders : Hash(BaseColumn, Ordering))
     end
 
     def accept(visitor : Visitor)
