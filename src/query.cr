@@ -106,6 +106,10 @@ module CQL
     # Attributes a model relation gives the records it builds or creates (`QueryBuilder#create_with`). It
     # renders nothing.
     property create_with : Hash(Symbol, DB::Any)? = nil
+    # SQL comments `annotate` appends after the statement, and the optimizer hints `optimizer_hints` puts after
+    # `SELECT`, each in the order given.
+    lazy_collection annotation_texts, Array(String)
+    lazy_collection optimizer_hint_texts, Array(String)
 
     # Initializes the `Query` object with the provided schema.
     # - **@param** schema [Schema] The schema object to use for the query
@@ -149,6 +153,8 @@ module CQL
       new_query.distinct = @distinct
       new_query.recursive = recursive?
       new_query.row_lock = @row_lock
+      new_query.annotation_texts.concat(annotation_texts) if annotation_texts?
+      new_query.optimizer_hint_texts.concat(optimizer_hint_texts) if optimizer_hint_texts?
       new_query.readonly = @readonly
       new_query.create_with = @create_with.dup
       new_query.executor = @executor
@@ -854,6 +860,31 @@ module CQL
       self
     end
 
+    # Appends `/* comment */` after the statement, one per comment, to tag it in the database's logs and
+    # `pg_stat_statements`. A comment may not contain `/*`, `*/`, line breaks or control characters. Keep it static:
+    # it is part of the SQL text that statement caches and query fingerprints key on.
+    #
+    # ```
+    # AcmeDB.query.from(:users).annotate("users#index").to_sql
+    # # => {"SELECT * FROM users /* users#index */", []}
+    # ```
+    def annotate(*comments : String) : self
+      comments.each { |comment| annotation_texts << Expression::SqlComment.text(comment, "annotation") }
+      self
+    end
+
+    # Puts `/*+ hint ... */` right after `SELECT`: MySQL optimizer hints (some, such as `SET_VAR`, change session
+    # settings for the statement). A database that does not read them sees a comment. Same text rules as `annotate`.
+    #
+    # ```
+    # AcmeDB.query.from(:users).optimizer_hints("MAX_EXECUTION_TIME(1000)").to_sql
+    # # => {"SELECT /*+ MAX_EXECUTION_TIME(1000) */ * FROM users", []}
+    # ```
+    def optimizer_hints(*hints : String) : self
+      hints.each { |hint| optimizer_hint_texts << Expression::SqlComment.text(hint, "optimizer hint") }
+      self
+    end
+
     # Replaces the existing order clause with new ordering.
     # - **@param** fields [Symbol*] The fields to order by
     # - **@return** [Query] The query object
@@ -924,23 +955,25 @@ module CQL
     def unscope(*scopes : Symbol)
       scopes.each do |scope|
         case scope
-        when :where    then @where = nil
-        when :order    then @order_by = nil
-        when :limit    then @limit = nil
-        when :offset   then @offset = nil
-        when :select   then clear_selection
-        when :group    then @group_by = nil
-        when :having   then @having = nil
-        when :joins    then clear_joins
-        when :distinct then clear_distinct
-        when :lock     then @row_lock = nil
-        else                raise ArgumentError.new("Unknown scope #{scope.inspect}: use #{UNSCOPABLE.join(", ")}")
+        when :where           then @where = nil
+        when :order           then @order_by = nil
+        when :limit           then @limit = nil
+        when :offset          then @offset = nil
+        when :select          then clear_selection
+        when :group           then @group_by = nil
+        when :having          then @having = nil
+        when :joins           then clear_joins
+        when :distinct        then clear_distinct
+        when :lock            then @row_lock = nil
+        when :annotate        then @annotation_texts = nil
+        when :optimizer_hints then @optimizer_hint_texts = nil
+        else                       raise ArgumentError.new("Unknown scope #{scope.inspect}: use #{UNSCOPABLE.join(", ")}")
         end
       end
       self
     end
 
-    UNSCOPABLE = %i[where order limit offset select group having joins distinct lock]
+    UNSCOPABLE = %i[where order limit offset select group having joins distinct lock annotate optimizer_hints]
 
     private def clear_selection : Nil
       @columns.clear
@@ -1015,7 +1048,11 @@ module CQL
         recursive?,
         distinct_on_snapshot,
         @row_lock
-      ).tap(&.binding=(@schema.binding))
+      ).tap do |query|
+        query.binding = @schema.binding
+        query.annotations = annotation_texts.dup if annotation_texts?
+        query.optimizer_hints = optimizer_hint_texts.dup if optimizer_hint_texts?
+      end
     end
 
     # Adds a COUNT aggregate function to the query.

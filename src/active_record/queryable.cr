@@ -182,6 +182,16 @@ module CQL
           query.with(name, source)
         end
 
+        # The model's query tagged with SQL comments (see `QueryBuilder#annotate`).
+        def self.annotate(*comments : String) : QueryBuilder(self)
+          query.annotate(*comments)
+        end
+
+        # The model's query with optimizer hints (see `QueryBuilder#optimizer_hints`).
+        def self.optimizer_hints(*hints : String) : QueryBuilder(self)
+          query.optimizer_hints(*hints)
+        end
+
         # The plan of the model's query (see `QueryBuilder#explain`).
         def self.explain(analyze : Bool = false) : String
           query.explain(analyze)

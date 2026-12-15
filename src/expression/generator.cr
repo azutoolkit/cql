@@ -90,6 +90,7 @@ module Expression
       end
       write_with_clause(node, io)
       io << "SELECT "
+      node.optimizer_hints.try { |hints| io << @dialect.format_optimizer_hints(hints) }
       io << "DISTINCT " if node.distinct? && node.distinct_on.empty?
       io << @dialect.format_distinct_on(node.distinct_on.map(&.accept(self))) unless node.distinct_on.empty?
       write_select_list(node, io)
@@ -101,6 +102,7 @@ module Expression
       node.order_by.try { |order_by| write(order_by, io) }
       node.limit.try { |limit| write(limit, io) }
       node.lock.try { |lock| io << @dialect.format_lock(lock) }
+      node.annotations.try &.each { |comment| io << @dialect.format_annotation(comment) }
     end
 
     # Columns, then select expressions (aggregates, window functions) with their optional

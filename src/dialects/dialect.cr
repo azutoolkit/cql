@@ -384,6 +384,16 @@ module Expression
       " USING #{using}"
     end
 
+    # `/*+ hint hint */ ` after `SELECT` (MySQL optimizer hints; a comment to a database that does not read them).
+    def format_optimizer_hints(hints : Array(String)) : String
+      "/*+ #{hints.join(" ")} */ "
+    end
+
+    # ` /* comment */` after the statement.
+    def format_annotation(comment : String) : String
+      " /* #{comment} */"
+    end
+
     # Trailing row-lock clause (FOR UPDATE / FOR SHARE ...).
     def format_lock(lock : Expression::RowLock) : String
       wait = case lock.wait

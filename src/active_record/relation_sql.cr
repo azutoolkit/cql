@@ -1,7 +1,8 @@
 module CQL
   module ActiveRecord
     module Queryable
-      # Relation forms of `CQL::Query`'s row locks, subquery sources, common table expressions and `explain`.
+      # Relation forms of `CQL::Query`'s row locks, subquery sources, common table expressions, SQL comments,
+      # optimizer hints and `explain`.
       class QueryBuilder(T)
         # Locks the rows the relation reads until the transaction ends: `FOR UPDATE` (or `:share` for `FOR SHARE`),
         # optionally `SKIP LOCKED` or `NOWAIT`. PostgreSQL, CockroachDB and MySQL; SQLite raises when SQL is built.
@@ -49,6 +50,18 @@ module CQL
         # :ditto:
         def with(name : Symbol, source : CQL::Executable) : self
           clone_builder.tap(&.query.with(name, source))
+        end
+
+        # Appends `/* comment */` to the relation's statements (its reads, counts and aggregates), to find them in
+        # the database's logs: `Post.where(published: true).annotate("feed")`.
+        def annotate(*comments : String) : self
+          clone_builder.tap(&.query.annotate(*comments))
+        end
+
+        # Optimizer hints after `SELECT` (MySQL; other databases see a comment):
+        # `Post.optimizer_hints("MAX_EXECUTION_TIME(1000)")`.
+        def optimizer_hints(*hints : String) : self
+          clone_builder.tap(&.query.optimizer_hints(*hints))
         end
 
         # :nodoc:

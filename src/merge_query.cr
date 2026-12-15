@@ -73,6 +73,8 @@ module CQL
       @current_query.column_aliases.merge!(@other_query.column_aliases) if @other_query.column_aliases?
       @current_query.select_expressions.concat(@other_query.select_expressions).uniq!(&.object_id) if @other_query.select_expressions?
       @current_query.joins.concat(@other_query.joins).uniq!(&.object_id) if @other_query.joins?
+      @current_query.annotation_texts.concat(@other_query.annotation_texts).uniq! if @other_query.annotation_texts?
+      @current_query.optimizer_hint_texts.concat(@other_query.optimizer_hint_texts).uniq! if @other_query.optimizer_hint_texts?
     end
 
     private def merge_query_tables

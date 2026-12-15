@@ -20,6 +20,9 @@ module Expression
     getter? recursive : Bool
     getter distinct_on : Array(BaseColumn)
     getter lock : RowLock?
+    # Set by `CQL::Query#build` only when the query has them, so a plain build allocates nothing for them.
+    property annotations : Array(String)? = nil
+    property optimizer_hints : Array(String)? = nil
 
     def initialize(
       @columns : Array(BaseColumn),

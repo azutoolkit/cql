@@ -372,10 +372,19 @@ module CQL
           query.unscope(:order) if column == :* || !windowed
           return query.count(column) unless windowed
 
-          CQL::Query.new(query.schema)
-            .from(select_for_count(query, column), as: :counted_rows)
+          counted = CQL::Query.new(query.schema)
+          comments_to_outer(query, counted)
+          counted.from(select_for_count(query, column), as: :counted_rows)
             .count(column)
             .using(query.executor)
+        end
+
+        # A windowed count's comments and hints go on the outer statement, where MySQL reads hints and a log
+        # shows the tag at the end.
+        private def comments_to_outer(inner : CQL::Query, outer : CQL::Query) : Nil
+          outer.annotation_texts.concat(inner.annotation_texts) if inner.annotation_texts?
+          outer.optimizer_hint_texts.concat(inner.optimizer_hint_texts) if inner.optimizer_hint_texts?
+          inner.unscope(:annotate, :optimizer_hints)
         end
 
         # Narrows an implicit `SELECT *` to the columns the outer count needs.

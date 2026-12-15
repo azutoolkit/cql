@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `annotate("comment", ...)` and `optimizer_hints("HINT", ...)` on `CQL::Query`, relations and model classes:
+  `/* comment */` after the statement and `/*+ HINT */` after `SELECT` (new dialect hooks `format_annotation` and
+  `format_optimizer_hints`). Text containing `/*`, `*/`, line breaks or control characters raises `ArgumentError`.
+  `merge` keeps both; `unscope(:annotate)` and `unscope(:optimizer_hints)` drop them, and so does `only` unless named.
 - `lock` (`lock(:share, nowait: true)`, `lock(skip_locked: true)`, `lock(false)`), `from(subquery)`, `with(name,
   source)` and `explain` on relations and model classes. `from` aliases the subquery as the model's table, so the
   relation's columns, conditions and order resolve against it; it replaces the relation's select list and raises

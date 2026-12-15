@@ -3041,14 +3041,16 @@
 - id: query.annotate-sql-comment-injection
   area: Query interface
   feature: annotate (SQL comment injection)
-  status: missing
-  gap: No annotate / SQL comment tagging on queries.
-  phase: Phase 4 (query parity)
+  status: done
+  evidence:
+  - spec/patterns/active_record/annotate_spec.cr
 - id: query.optimizer-hints-e-g-force-index-for-mysql
   area: Query interface
   feature: optimizer hints (e.g. FORCE INDEX for MySQL)
-  status: missing
-  gap: No optimizer_hints or index hints.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/annotate_spec.cr
+  gap: optimizer_hints renders /*+ ... */ after SELECT; no table index hints (FORCE INDEX, USE INDEX).
   phase: Phase 4 (query parity)
 - id: query.async-queries-fiber-channel-based
   area: Query interface
