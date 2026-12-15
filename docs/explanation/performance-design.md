@@ -47,6 +47,7 @@ Some results do not change between calls, so CQL computes them once and reuses t
 - **Raw fragments.** `where("lower(name) = ?", value)` parses its SQL text once. The parsed template is reused with new values, and at most 512 templates are kept.
 - **Dialects.** Each adapter has one dialect instance. PostgreSQL placeholders (`$1`, `$2`, and so on) come from a precomputed table.
 - **Quoted identifiers.** With `quote_identifiers: true`, each table and column keeps its quoted name per dialect (`CQL::QuotedNameCache`), so the name is not quoted again on every render.
+- **Column names on SQLite.** crystal-sqlite3 builds a new String for every column name of every row it maps. CQL keeps the names a prepared statement has read and reuses them while SQLite reports the same ones, so a statement whose columns change after `ALTER TABLE` reads its new names. This needs `require "sqlite3"` before `require "cql"`.
 - **Prepared statements on PostgreSQL.** The native driver prepares each distinct SQL text once per connection and keeps it in a statement cache (`statement_cache_size`, 256 by default). A repeated query sends only Bind and Execute.
 
 ## Queries That Read Fewer Rows

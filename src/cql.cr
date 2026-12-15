@@ -36,6 +36,7 @@ require "./active_record/soft_deletable"
 require "./active_record/dirty_tracking"
 require "./performance"
 require "./configure"
+require "./sqlite/column_names"
 
 module CQL
   # :nodoc:

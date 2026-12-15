@@ -476,7 +476,8 @@ module CQL
         # When preloads are configured, automatically applies them to the results.
         # - **@return** [Array(T)] Array of model instances
         def all
-          records = row_query(T).all(T).map { |record| bind_record(record) }
+          # `Executable#all` has bound each record to this query's binding.
+          records = row_query(T).all(T)
           apply_preloads(records) if @preload_specs.any?
           records
         end
