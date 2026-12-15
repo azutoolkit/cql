@@ -747,4 +747,60 @@ describe "CQL compile-time safety" do
       end
     end
   end
+
+  describe "inverse_of" do
+    preamble = <<-CRYSTAL
+      require "./src/cql"
+
+      InverseCheckDB = CQL::Schema.define(:inverse_check, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./inverse_check.db") do
+        table :users do
+          primary :id, Int64, auto_increment: true
+        end
+        table :posts do
+          primary :id, Int64, auto_increment: true
+          bigint :user_id, null: true
+        end
+      end
+
+      class OtherUser
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: InverseCheckDB, table: :users
+      end
+      CRYSTAL
+
+    {
+      {"belongs_to :user, InvUser", "has_many :posts, InvPost, foreign_key: :user_id, inverse_of: :writer", "class"}                                                                                          => "`inverse_of: writer` for `posts` names no belongs_to of InvPost",
+      {"belongs_to :other, OtherUser, :user_id", "has_many :posts, InvPost, foreign_key: :user_id, inverse_of: :other", "class"}                                                                              => "names InvPost's `other`, which does not lead back to InvUser",
+      {"belongs_to :user, InvUser, cache: false", "has_many :posts, InvPost, foreign_key: :user_id, inverse_of: :user", "class"}                                                                              => "which keeps no record (`cache: false`)",
+      {"belongs_to :user, InvUser", "has_many :posts, InvPost, foreign_key: :user_id, inverse_of: \"user\"", "class"}                                                                                         => "`inverse_of:` for `posts` names the target's belongs_to, such as :user, or is false",
+      {"property other_id : Int64?; belongs_to :other, InvUser, :other_id", "has_many :posts, InvPost, foreign_key: :user_id, inverse_of: :other", "class"}                                                   => "names InvPost's `other`, whose key is not `posts`'s `user_id`",
+      {"property owner_id : Int64?; property owner_type : String?; belongs_to :owner, polymorphic: [InvUser]; belongs_to :user, InvUser", "has_many :posts, InvPost, as: :owner, inverse_of: :user", "class"} => "but `posts` is `as: owner`, so its inverse is the polymorphic belongs_to `owner`",
+      {"belongs_to :user, InvUser", "has_many :posts, InvPost, foreign_key: :user_id, inverse_of: :user", "struct"}                                                                                           => "InvUser is a struct, and a record would keep a copy of it that goes stale",
+      {"belongs_to :user, InvUser", "has_one :post, InvPost, foreign_key: :user_id, inverse_of: :user", "class"}                                                                                              => "",
+    }.each do |(post_body, user_body, owner_kind), message|
+      it(message.empty? ? "accepts #{user_body}" : "rejects #{user_body} on a #{owner_kind} when InvPost has #{post_body}") do
+        success, _, error = Snippets.compile(preamble + <<-CRYSTAL)
+
+          class InvPost
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: InverseCheckDB, table: :posts
+            property user_id : Int64?
+            #{post_body}
+          end
+
+          #{owner_kind} InvUser
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: InverseCheckDB, table: :users
+            #{user_body}
+          end
+          CRYSTAL
+        if message.empty?
+          success.should be_true
+        else
+          success.should be_false
+          error.should contain(message)
+        end
+      end
+    end
+  end
 end

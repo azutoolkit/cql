@@ -18,6 +18,8 @@ module CQL::ActiveRecord::Relations
     # - **param** : cache (Bool) - Whether to cache the associated record
     # - **param** : as (Symbol) - The target's polymorphic `belongs_to` this association is the other side of (see
     #   `has_many`'s `as:`); `foreign_type:` names a type column other than `<as>_type`
+    # - **param** : inverse_of (Symbol | Bool) - The target's belongs_to back to this model, set on the record the
+    #   association reads or builds; found by itself when only one fits, and `false` turns it off
     #
     # **Example**
     # ```
@@ -35,9 +37,9 @@ module CQL::ActiveRecord::Relations
     #   has_one :profile, Profile, foreign_key: :account_id, dependent: :destroy
     # end
     # ```
-    macro has_one(name, kind, foreign_key = nil, dependent = nil, cache = true, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil)
+    macro has_one(name, kind, foreign_key = nil, dependent = nil, cache = true, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil, inverse_of = nil)
       {% if through %}
-        {% if foreign_key || dependent || cache != true || polymorphic_as || foreign_type %}
+        {% if foreign_key || dependent || cache != true || polymorphic_as || foreign_type || inverse_of != nil %}
           {{ raise "CQL has_one error in #{@type}: `#{name.id}` goes through `#{through.id}`, so it takes only `source:` besides the name and type." }}
         {% end %}
         cql_has_through {{name}}, {{kind}}, {{through}}, {{source}}, true
@@ -70,7 +72,10 @@ module CQL::ActiveRecord::Relations
         FOREIGN_KEY = :{{fk}}
         AS = {{polymorphic_as}}
         FOREIGN_TYPE = {% if ft %}:{{ft}}{% else %}nil{% end %}
+        INVERSE_OF = {{inverse_of}}
       end
+
+      cql_inverse_method {{name}}, {{kind}}, {{fk}}, {{polymorphic_as}}, {{inverse_of}}
 
       # :nodoc:
       # *record* pointed at this record (its key, and its type column when polymorphic); returned, since a struct
@@ -111,7 +116,7 @@ module CQL::ActiveRecord::Relations
 
         result = safe_db_operation do
           {{kind.id}}.on(binding).find_by({{fk}}: CQL::ActiveRecord::IdChunks.bound(parent_id){% if ft %}, {{ft}}: {{@type}}.polymorphic_name{% end %})
-        end
+        end.try { |found| _inverse_{{name.id}}(found) }
 
         {% if cache %}
           # Cache the result
@@ -145,7 +150,7 @@ module CQL::ActiveRecord::Relations
           end
 
           # Set the new association
-          record = _attach_{{name.id}}(record, parent_id)
+          record = _inverse_{{name.id}}(_attach_{{name.id}}(record, parent_id))
           safe_db_operation { record.save! }
         end
 
@@ -183,7 +188,7 @@ module CQL::ActiveRecord::Relations
         end
 
         def _set_preloaded_{{name.id}}(record : {{kind.id}}?) : Nil
-          @_cached_{{name.id}} = record
+          @_cached_{{name.id}} = record.try { |found| _inverse_{{name.id}}(found) }
           @_{{name.id}}_loaded = true
         end
       {% end %}
@@ -194,8 +199,7 @@ module CQL::ActiveRecord::Relations
 
         safe_db_operation do
           record = {{kind.id}}.new(**attributes).with_binding(binding)
-          record = _attach_{{name.id}}(record, parent_id)
-          record
+          _inverse_{{name.id}}(_attach_{{name.id}}(record, parent_id))
         end
       end
 

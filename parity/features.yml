@@ -613,10 +613,12 @@
 - id: associations.inverse-of
   area: Associations
   feature: inverse_of
-  status: missing
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/inverse_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
   source:
-  - src/active_record/relations/has_many.cr
-  gap: 'has_many accepts inverse_of: but never uses it; loaded children do not get the owner set.'
+  - src/active_record/relations/inverse.cr
   phase: Phase 6 (persistence and associations)
 - id: associations.dependent-destroy
   area: Associations
@@ -974,8 +976,11 @@
 - id: associations.automatic-inverse-detection-without-inverse-of
   area: Associations
   feature: automatic inverse detection (without inverse_of)
-  status: missing
-  gap: No inverse detection; children loaded through an association do not share the owner instance.
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/inverse_spec.cr
+  source:
+  - src/active_record/relations/inverse.cr
   phase: Phase 6 (persistence and associations)
 - id: associations.composite-foreign-keys-on-associations-query-constraints
   area: Associations

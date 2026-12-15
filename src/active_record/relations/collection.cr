@@ -40,6 +40,8 @@ module CQL::ActiveRecord::Relations
     # - **param** : dependent (Symbol) - Dependency handling strategy
     # - **param** : polymorphic ({Symbol, String}) - For `has_many ..., as:`, the target's type column and the value
     #   naming the parent's model in it: the collection reads, writes and clears both columns
+    # - **param** : inverse (Proc(Target, Target)) - Sets the owner on each record the collection loads or builds (the
+    #   inverse association), returning the record
     # - **return** : Collection(Target, Pk)
     #
     # **Example**
@@ -61,6 +63,7 @@ module CQL::ActiveRecord::Relations
       @dependent : Symbol = :nullify,        # dependency strategy
       @binding : CQL::Binding? = nil,
       @polymorphic : {Symbol, String}? = nil, # the type column and this owner's name in it (`has_many ..., as:`)
+      @inverse : Proc(Target, Target)? = nil, # gives a loaded or built record its association back to the owner
     )
       @binding ||= @base_query.try(&.schema.binding)
       @target_table = Target.table
@@ -123,7 +126,7 @@ module CQL::ActiveRecord::Relations
     # ```
     def reload
       @records = safe_db_operation do
-        query_copy.all(Target)
+        query_copy.all(Target).map { |record| with_inverse(record) }
       end
       @loaded = true
       @records
@@ -147,7 +150,7 @@ module CQL::ActiveRecord::Relations
     # - **param** : records (Array(Target)) - The preloaded records
     # - **return** : Nil
     def _inject_preloaded(records : Array(Target)) : Nil
-      @records = records
+      @records = records.map { |record| with_inverse(record) }
       @loaded = true
     end
 
@@ -272,7 +275,7 @@ module CQL::ActiveRecord::Relations
     def find(**attributes)
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       safe_db_operation do
-        query_copy.where(**attributes).all(Target)
+        query_copy.where(**attributes).all(Target).map { |record| with_inverse(record) }
       end
     end
 
@@ -282,7 +285,7 @@ module CQL::ActiveRecord::Relations
     def find_by(**attributes)
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       safe_db_operation do
-        query_copy.where(**attributes).first(Target)
+        query_copy.where(**attributes).first(Target).try { |record| with_inverse(record) }
       rescue DB::NoResultsError
         nil
       end
@@ -301,8 +304,7 @@ module CQL::ActiveRecord::Relations
     def build(**attributes)
       safe_db_operation do
         record = Target.new(**attributes).with_binding(binding)
-        record = with_owner(record)
-        record
+        with_inverse(with_owner(record))
       end
     end
 
@@ -332,11 +334,10 @@ module CQL::ActiveRecord::Relations
     # - **return** : Target
     # - **raise** : RelationError, or CQL::RecordInvalid when a saved record fails its validations
     def create(record : Target)
-      record = record.with_binding(binding)
-      record = with_owner(record)
+      record = with_inverse(with_owner(record.with_binding(binding)))
       safe_db_operation do
         if record.new_record?
-          record = Target.on(binding).create!(record)
+          record = with_inverse(Target.on(binding).create!(record))
         else
           record.save!
         end
@@ -646,7 +647,7 @@ module CQL::ActiveRecord::Relations
       records.each do |record|
         record = record.with_binding(binding)
         next if includes?(record)
-        record = with_owner(record)
+        record = with_inverse(with_owner(record))
         safe_db_operation { record.save! }
         @records << record if record.persisted? # a reload hides a soft-deleted record
       end
@@ -702,6 +703,11 @@ module CQL::ActiveRecord::Relations
         record.attributes({polymorphic[0] => polymorphic[1].as(DB::Any)})
       end
       record
+    end
+
+    # *record* with its association back to the owner set, when the association has an inverse.
+    private def with_inverse(record : Target) : Target
+      (inverse = @inverse) ? inverse.call(record) : record
     end
 
     # The same columns, emptied: what `nullify_all` and `remove` write.

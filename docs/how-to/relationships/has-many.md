@@ -75,6 +75,30 @@ user.posts.query.ids         # query: the scoped relation, for any other query m
 User.preload(:posts).all    # one extra query per chunk of the bind limit
 ```
 
+## Reuse the Owner on Loaded Posts
+
+Every post `user.posts` loads (`all`, `each`, `find`, `find_by`), preloads, builds, creates or adds has its `user` set
+to `user`, so reading it back runs no query and returns the same object:
+
+```crystal
+user.posts.all.each { |post| post.user }   # no query per post
+user.posts.build(title: "Draft").user      # => user
+```
+
+CQL finds that `belongs_to` when the program compiles: the one on `Post` whose foreign key is the association's
+and that leads back to `User`. When none or several fit (a post with both `author_id` and `editor_id` pointing at
+users), nothing is set; name it, or turn it off:
+
+```crystal
+has_many :reviewed, Post, foreign_key: :editor_id, inverse_of: :editor  # sets post.editor
+has_many :drafts, Post, foreign_key: :user_id, inverse_of: false        # sets nothing
+```
+
+A name that is not a `belongs_to` of `Post`, one that leads to another model or uses another key, or one declared
+with `cache: false` fails to compile. Posts read through a relation (`user.posts.where(...)`, `order_by`, `limit`,
+`query`) do not get the owner, and neither do posts of a struct owner: a struct is copied, and the copy would go stale
+(naming `inverse_of:` on a struct fails to compile).
+
 ## Add Posts
 
 ```crystal

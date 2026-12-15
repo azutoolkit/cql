@@ -65,6 +65,8 @@ user.profile.try(&.bio)     # => "Hello" (Profile?, then cached; reload_profile 
 User.preload(:profile).all  # one extra query per chunk of the bind limit
 ```
 
+The profile it reads, preloads or builds has its `user` set to `user` (no query to read it back), when `Profile` has one `belongs_to` with the same foreign key that leads back to `User`; `inverse_of: :name` names it and `inverse_of: false` turns it off, as for [has_many](has-many.md#reuse-the-owner-on-loaded-posts). A struct owner sets none.
+
 `preload` raises `ArgumentError` when `Profile` has no foreign key attribute. A user with several profiles gets an arbitrary one, so keep the foreign key unique.
 
 ## Create, Update and Remove the Profile

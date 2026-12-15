@@ -17,7 +17,8 @@ module CQL::ActiveRecord::Relations
     # - **param** : foreign_key (Symbol) - The foreign key column in the target table (optional)
     # - **param** : dependent (Symbol) - What `delete!` does with the associated records (:destroy, :delete_all,
     #   :nullify, :restrict_with_error); without it, deleting the parent leaves them alone and `clear` nullifies
-    # - **param** : inverse_of (Symbol) - The inverse association name (optional)
+    # - **param** : inverse_of (Symbol | Bool) - The target's belongs_to back to this model, set on every record the
+    #   association loads or builds; found by itself when only one fits, and `false` turns it off
     # - **param** : scope - Not supported: passing it is a compile error
     # - **param** : as (Symbol) - The target's polymorphic `belongs_to` this association is the other side of:
     #   `has_many :comments, Comment, as: :commentable` reads the comments whose `commentable_id` and
@@ -41,7 +42,7 @@ module CQL::ActiveRecord::Relations
     # ```
     macro has_many(name, type, foreign_key = nil, dependent = nil, inverse_of = nil, scope = nil, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil)
       {% if through %}
-        {% if foreign_key || dependent || inverse_of || scope || polymorphic_as || foreign_type %}
+        {% if foreign_key || dependent || inverse_of != nil || scope || polymorphic_as || foreign_type %}
           {{ raise "CQL has_many error in #{@type}: `#{name.id}` goes through `#{through.id}`, so it takes only `source:` besides the name and type." }}
         {% end %}
         cql_has_through {{name}}, {{type}}, {{through}}, {{source}}, false
@@ -82,7 +83,10 @@ module CQL::ActiveRecord::Relations
         FOREIGN_KEY = :{{fk}}
         AS = {{polymorphic_as}}
         FOREIGN_TYPE = {% if ft %}:{{ft}}{% else %}nil{% end %}
+        INVERSE_OF = {{inverse_of}}
       end
+
+      cql_inverse_method {{name}}, {{type}}, {{fk}}, {{polymorphic_as}}, {{inverse_of}}
 
       {% if !polymorphic_as && (target_model = type.resolve?) %}
         {% parent_id_getter = @type.methods.find { |method| method.name == "id!" && method.args.empty? } %}
@@ -127,7 +131,8 @@ module CQL::ActiveRecord::Relations
           dependent: {{strategy}},
           auto_load: false,
           binding: binding,
-          polymorphic: {% if ft %}{ :{{ft}}, {{@type}}.polymorphic_name }{% else %}nil{% end %}
+          polymorphic: {% if ft %}{ :{{ft}}, {{@type}}.polymorphic_name }{% else %}nil{% end %},
+          inverse: ->(record : {{type.id}}) { _inverse_{{name.id}}(record) }
         )
       end
 
@@ -166,7 +171,8 @@ module CQL::ActiveRecord::Relations
           dependent: {{strategy}},
           auto_load: false,
           binding: binding,
-          polymorphic: {% if ft %}{ :{{ft}}, {{@type}}.polymorphic_name }{% else %}nil{% end %}
+          polymorphic: {% if ft %}{ :{{ft}}, {{@type}}.polymorphic_name }{% else %}nil{% end %},
+          inverse: ->(record : {{type.id}}) { _inverse_{{name.id}}(record) }
         )
         @{{name.id}}.not_nil!._inject_preloaded(records)
       end
@@ -247,7 +253,7 @@ module CQL::ActiveRecord::Relations
               record.attributes({ :{{fk}} => parent_id })
               {% if ft %}record.attributes({ :{{ft}} => {{@type}}.polymorphic_name.as(DB::Any) }){% end %}
               record.new_record? ? record.create! : record.save!
-              created_records << record
+              created_records << _inverse_{{name.id}}(record)
             end
           end
 

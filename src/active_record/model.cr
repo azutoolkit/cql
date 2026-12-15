@@ -180,6 +180,11 @@ module CQL
             {% end %}
           {% end %}
 
+          {% if (kind == :has_many || kind == :has_one) && metadata.has_constant?(:INVERSE_OF) && metadata.constant(:INVERSE_OF).is_a?(SymbolLiteral) %}
+            # Typed (never called) so that a wrong `inverse_of:` is a compile error even when nothing reads the association
+            ->(owner : {{ owner }}, record : {{ target }}) { owner._inverse_{{ association.id }}(record) }
+          {% end %}
+
           {% if kind == :has_many || kind == :has_one %}
             {% target_key = target.constant(:CQL_PRIMARY_KEY_COLUMN) || :id %}
             {% if foreign_key.id == target_key.id %}

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Inverse associations. A record that `has_many` or `has_one` loads (`all`, `find`, `find_by`, the `has_one` reader),
+  preloads, builds, creates or adds gets its `belongs_to` back to the owner set, so `user.posts.first.user` runs no
+  query and is `user` itself. Records read through a relation (`where`, `order_by`, `query`) and records of a struct
+  owner (a copy would go stale) get none. The `belongs_to` is found when the program compiles (the target's only one
+  with the association's foreign key that leads back to the owner; for `as:`, the polymorphic one of that name);
+  `inverse_of: :name` names it and `inverse_of: false` turns it off. `has_many` accepted `inverse_of:` before and
+  ignored it. A name that is no `belongs_to` of the target, leads to another model, uses another key or keeps no
+  record (`cache: false`), and `inverse_of:` on a struct owner, are compile errors.
 - Polymorphic associations. `belongs_to :commentable, polymorphic: [Post, Photo]` reads and writes
   `commentable_id` and `commentable_type` (`foreign_key:` and `foreign_type:` name others) and returns
   `Post | Photo | Nil`. The type column holds `Model.polymorphic_name` (the class name; a model may define its

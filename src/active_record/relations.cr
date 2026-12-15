@@ -10,6 +10,7 @@ module CQL
         include CQL::ActiveRecord::Relations::ManyToMany
         include CQL::ActiveRecord::Relations::Through
         include CQL::ActiveRecord::Relations::Polymorphic
+        include CQL::ActiveRecord::Relations::Inverse
       end
     end
   end
