@@ -74,6 +74,7 @@ module CQL
         # User.update!(1, active: true)
         # ```
         def self.update!(id : Pk, **attrs)
+          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, attrs, CQL::ActiveRecord::ColumnCheck::Unjoined)
           raise CQL::Error.new("No attributes to update") if attrs.empty?
 
           table = {{@type.id}}.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name)

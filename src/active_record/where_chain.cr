@@ -56,6 +56,7 @@ module CQL
           # `NOT (role = ? AND active = ?)`. As in SQL, a row whose column is NULL matches neither the
           # condition nor its negation, so it is left out too; `where.not(role: nil)` keeps the rows whose role is not NULL.
           def not(**fields) : B
+            ColumnCheck.keys!(T, fields)
             relation.tap(&.query.where_not(**fields))
           end
 

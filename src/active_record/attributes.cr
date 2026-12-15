@@ -99,6 +99,7 @@ module CQL
       #
       # Like `attributes(Hash)`, this never assigns the primary key.
       def attributes(**attrs)
+        CQL::ActiveRecord::ColumnCheck.keys!({{@type}}, attrs, CQL::ActiveRecord::ColumnCheck::Assignable)
         attrs.each { |key, value| assign_attribute(key, value, with_primary_key: false) }
       end
 

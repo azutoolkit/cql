@@ -267,6 +267,7 @@ module CQL::ActiveRecord::Relations
     # user.posts.find(title: "Hello World")
     # ```
     def find(**attributes)
+      CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       safe_db_operation do
         query_copy.where(**attributes).all(Target)
       end
@@ -276,6 +277,7 @@ module CQL::ActiveRecord::Relations
     # - **param** : attributes (NamedTuple | Hash(Symbol, DB::Any))
     # - **return** : Target?
     def find_by(**attributes)
+      CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       safe_db_operation do
         query_copy.where(**attributes).first(Target)
       rescue DB::NoResultsError

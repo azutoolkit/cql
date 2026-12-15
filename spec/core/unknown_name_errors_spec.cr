@@ -31,7 +31,7 @@ struct UnknownNamesUser
   property id : Int64?
   property email : String
 
-  scope :misspelled, -> { where(emial: "a") }
+  scope :misspelled, -> { where({:emial => "a"}) } # the Hash form: keywords are checked when compiled
 
   def initialize(@email : String)
   end

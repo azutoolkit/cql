@@ -85,6 +85,7 @@ module CQL::ActiveRecord
     end
 
     def create!(**fields) : T
+      ColumnCheck.keys!(T, fields, ColumnCheck::Assignable)
       create!(fields.to_h.transform_values(&.as(DB::Any)))
     end
 
@@ -142,6 +143,7 @@ module CQL::ActiveRecord
     end
 
     def update!(id, **fields)
+      ColumnCheck.keys!(T, fields, ColumnCheck::Unjoined)
       update!(id, fields.to_h.transform_values(&.as(DB::Any)))
     end
 
@@ -169,6 +171,7 @@ module CQL::ActiveRecord
     end
 
     def delete_by!(**fields)
+      ColumnCheck.keys!(T, fields, ColumnCheck::Unjoined)
       {% if T.has_method?(:deleted?) %}
         affected = 0_i64
         schema.transaction do
@@ -181,6 +184,7 @@ module CQL::ActiveRecord
     end
 
     def force_delete_by!(**fields)
+      ColumnCheck.keys!(T, fields, ColumnCheck::Unjoined)
       delete.where(**fields).commit
     end
 

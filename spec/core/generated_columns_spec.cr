@@ -283,7 +283,7 @@ describe "generated columns" do
       line.save!
       total.call.should eq([15])
       GeneratedColumnsSpecLine.find!(line.id!).quantity.should eq(5)
-      GeneratedColumnsSpecLine.where(total: 15).count.should eq(1)
+      GeneratedColumnsSpecLine.where({:total => 15}).count.should eq(1) # not mapped: the Hash form
     ensure
       GENERATED_MODEL_DB.exec("DROP TABLE IF EXISTS gen_model_lines")
     end

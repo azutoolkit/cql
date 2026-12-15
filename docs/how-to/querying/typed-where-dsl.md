@@ -50,13 +50,24 @@ Post.query.where { views_count > id }          # another column of the same type
 User.query.where { agee > 1 }                  # undefined local variable or method 'agee' for User::Columns
 User.query.where { age > "old" }               # CQL: cannot compare a Int32 column with String using `>`
 User.order_by(nope: :asc)                      # CQL order_by: User has no column `nope`. Columns: id, name, ...
+User.where(agee: 30)                           # CQL: User has no column `agee`. Its columns: age, id, name ...
+User.create!(nmae: "A")                        # CQL: User has no column `nmae`. ... Declare it as a property ...
 User.joins(:posts) { posts.nope == 1 }         # undefined method 'nope' for Post::Columns
 
 # ❌ Runtime ArgumentError
 User.joins(:nope)                   # User has no association :nope. Associations: posts, profile
 User.query.select(:name, :nope)     # User has no column :nope in table users. Columns: id, name, ...
 User.query.where { age == 3_000_000_000 } # ArgumentError: 3000000000 does not fit a Int32 column (users.age)
+
+# ❌ Runtime CQL::UnknownColumnError
+User.where({:agee => 30})           # the Hash form is checked when it runs
 ```
+
+Keyword keys are checked against the model's stored properties (under their `DB::Field` key), plus `id`. A column
+of a joined table takes its table (`User.joins(:posts).where("posts.title": "x")`), and a qualified key is checked
+when the query runs. Writes (`create!`, `update!`, `build`, `create_with`) also accept a property the database does
+not store, `@[DB::Field(ignore: true)]` with a setter, such as a password confirmation. To filter on a column the
+model does not map, use the Hash form.
 
 <details>
 

@@ -112,6 +112,7 @@ module CQL
         # new record, over the relation's own equality conditions: `Post.create_with(draft: true)`.
         # Successive calls merge; `create_with(nil)` drops them.
         def create_with(**attributes) : self
+          ColumnCheck.keys!(T, attributes, ColumnCheck::Assignable)
           create_with(attribute_hash(attributes))
         end
 
@@ -131,6 +132,7 @@ module CQL
         # `role: "admin"`), then the `create_with` attributes, then *fields*; later ones win. The primary key
         # is never taken. Built with `from_hash`, so the model needs an initializer that takes no argument.
         def build(**fields) : T
+          ColumnCheck.keys!(T, fields, ColumnCheck::Assignable)
           build(attribute_hash(fields))
         end
 
@@ -150,6 +152,7 @@ module CQL
         # callbacks, column defaults for the rest, and the row read back. Two callers can both miss and both
         # insert: use `create_or_find_by` with a unique index for that.
         def find_or_create_by(**fields) : T
+          ColumnCheck.keys!(T, fields)
           where(**fields).first || persistence_model.create!(creation_attributes(attribute_hash(fields)))
         end
 
@@ -162,6 +165,7 @@ module CQL
         # constraint refuses the row (`CQL::RecordNotUnique`), reads the row the relation and *fields* select
         # instead, and raises the error again if there is none. Needs a unique index on *fields*.
         def create_or_find_by(**fields) : T
+          ColumnCheck.keys!(T, fields)
           attributes = attribute_hash(fields)
           created = nil
           @query.schema.atomically { created = persistence_model.create!(creation_attributes(attributes)) }

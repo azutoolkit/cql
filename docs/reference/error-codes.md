@@ -241,6 +241,7 @@ The compiler stops with these messages; there is no runtime class.
 | `CQL has_many error ...: foreign key ... is the primary key of ...` | Shared primary keys are not supported |
 | `CQL validation error in User:` | Unsupported predicate; `validate` on an unknown attribute; missing `confirmation` target |
 | `CQL order_by: User has no column` | `order_by` with an unknown column |
+| `CQL: User has no column` | A keyword key that is not a column of the model. Filters (`where`, `where.not`, `find_by`, `find_by!`, `find_sole_by`, `exists?`, `rewhere`, `update_all`, `update_counters`, `find_or_initialize_by`, `find_or_create_by`, `create_or_find_by`, `Model.update!(id, ...)`, `delete_by!`, `force_delete_by!`, an association's `find` and `find_by`) take stored columns and `id`; qualify a joined table's column (`"posts.title":`) or use the Hash form, which is not checked (a statement on the model's table alone, such as `update_all` or `delete_by!`, names only the Hash form). Writes (`create_with`, `build`, `create!`, `record.update!`) also take a property the database does not store (`@[DB::Field(ignore: true)]` with a setter) |
 | `CQL: cannot compare a String column with an integer` | A typed `where { }` comparison with the wrong value type |
 | `CQL: Symbol cannot be bound as a SQL parameter` | A raw fragment value that is not a `DB::Any` type, as in `where("name = ?", :admin)` |
 

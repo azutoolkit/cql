@@ -93,6 +93,7 @@ module CQL
         # - **@param** fields [Hash] The conditions using hash syntax
         # - **@return** [QueryBuilder(T)] Self for chaining
         def where(**fields)
+          ColumnCheck.keys!(T, fields)
           clone_builder.tap(&.query.where(**fields))
         end
 
@@ -705,6 +706,7 @@ module CQL
         end
 
         def exists?(**conditions)
+          ColumnCheck.keys!(T, conditions)
           where(**conditions).exists?
         end
 
@@ -765,6 +767,7 @@ module CQL
         # - **@param** fields [Hash] The conditions using hash syntax
         # - **@return** [T?] The first matching record or nil
         def find_by(**fields)
+          ColumnCheck.keys!(T, fields)
           where(**fields).first
         end
 
@@ -953,6 +956,7 @@ module CQL
         # `Post.rewhere(published: false)`. Negations of them go too; other conditions, raw SQL and OR
         # groups stay.
         def rewhere(**fields) : self
+          ColumnCheck.keys!(T, fields)
           clone_builder.tap(&.query.rewhere(**fields))
         end
 
@@ -1020,6 +1024,7 @@ module CQL
         # order and limit), then updated by key: `User.where { age > 65 }.update_all(retired: true)`.
         # Values are `DB::Any` (pass a UUID as `.to_s`); the primary key cannot be set.
         def update_all(**attrs) : Int64
+          ColumnCheck.keys!(T, attrs, ColumnCheck::Unjoined)
           update_all(attrs.to_h.transform_values(&.as(DB::Any)))
         end
 
@@ -1035,6 +1040,7 @@ module CQL
         # timestamps; returns how many rows changed. Rows are selected as `update_all` selects them; a negative
         # amount subtracts: `Post.where(id: ids).update_counters(views: 1, flags: -1)`.
         def update_counters(**counters : Int) : Int64
+          ColumnCheck.keys!(T, counters, ColumnCheck::Unjoined)
           update_counters(counters.to_h.transform_values(&.to_i64))
         end
 

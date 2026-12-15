@@ -95,7 +95,7 @@ Quoting lets reserved words such as `order` work as names. It is off by default 
 
 ## The Compiler Catches Shape Mistakes
 
-An unknown column or a wrongly typed value in a typed `where { }` or `order_by`, a value that cannot be bound, and an association whose foreign key is missing or has the wrong type (even when the target model is defined later) are compile errors; [Write Typed Queries](../how-to/querying/typed-where-dsl.md#let-the-compiler-catch-mistakes) shows the query errors and [Error Codes](../reference/error-codes.md#compile-time-errors) lists every message.
+An unknown column or a wrongly typed value in a typed `where { }` or `order_by`, a keyword key that is not a column (`where(agee: 30)`, `create!(nmae: "A")`), a value that cannot be bound, and an association whose foreign key is missing or has the wrong type (even when the target model is defined later) are compile errors; [Write Typed Queries](../how-to/querying/typed-where-dsl.md#let-the-compiler-catch-mistakes) shows the query errors and [Error Codes](../reference/error-codes.md#compile-time-errors) lists every message.
 
 ## An Opt-In Check Compares Models With the Schema
 

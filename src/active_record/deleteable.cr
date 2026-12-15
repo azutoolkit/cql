@@ -40,6 +40,7 @@ module CQL
         # User.delete_by!(email: "alice@example.com")
         # ```
         def self.delete_by!(**fields)
+          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Unjoined)
           CQL::Delete
             .new({{@type.id}}.schema)
             .from({{@type.id}}.table)

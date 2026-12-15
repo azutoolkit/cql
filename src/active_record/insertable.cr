@@ -151,6 +151,7 @@ module CQL
         # user = User.create!(name: "Alice", email: "alice@example.com")
         # ```
         def self.create!(**fields) : {{@type.id}}
+          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Assignable)
           attrs = {} of Symbol => DB::Any
           fields.each { |key, value| attrs[key] = value.as(DB::Any) }
           create!(attrs)

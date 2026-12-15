@@ -2693,8 +2693,10 @@
   evidence:
   - spec/patterns/active_record/queryable_spec.cr
   - spec/patterns/active_record/query_builder_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
   source:
   - src/active_record/query_builder.cr
+  - src/active_record/column_check.cr
   - src/query.cr
   - src/expression/predicate.cr
 - id: query.where-string-raw-sql-with-placeholder

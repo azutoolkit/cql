@@ -392,4 +392,125 @@ describe "CQL compile-time safety" do
   ensure
     File.delete(db_path) if db_path && File.exists?(db_path)
   end
+
+  describe "keyword keys" do
+    preamble = <<-CRYSTAL
+      require "./src/cql"
+
+      KeyCheckDB = CQL::Schema.define(:key_check, adapter: CQL::Adapter::SQLite, uri: "sqlite3://:memory:") do
+        table :key_authors do
+          primary :id, Int64, auto_increment: true
+          text :name
+        end
+        table :key_posts do
+          primary :id, Int64, auto_increment: true
+          bigint :author_id, null: true
+          text :title
+          integer :rank_no
+          integer :views
+        end
+        table :key_badges do
+          primary :id, UUID
+          text :name
+        end
+      end
+
+      class KeyAuthor
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: KeyCheckDB, table: :key_authors
+
+        property name : String = ""
+        has_many :posts, KeyPost, foreign_key: :author_id
+
+        def initialize
+        end
+      end
+
+      class KeyPost
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: KeyCheckDB, table: :key_posts
+
+        property author_id : Int64?
+        property title : String = ""
+        @[DB::Field(key: "rank_no")]
+        property rank : Int32 = 0
+        property views : Int32 = 0
+        @[DB::Field(ignore: true)]
+        property title_confirmation : String? = nil
+        belongs_to :author, KeyAuthor, :author_id
+
+        def initialize
+        end
+      end
+
+      class KeyBadge
+        include CQL::ActiveRecord::Model(UUID)
+        db_context schema: KeyCheckDB, table: :key_badges
+
+        property name : String = ""
+
+        def initialize
+        end
+      end
+      CRYSTAL
+
+    it "accepts the model's columns, column keys, id, qualified keys and, in writes, its virtual attributes" do
+      success, _, error = Snippets.compile(preamble + "\n" + <<-CRYSTAL)
+        KeyPost.where(title: "a", rank_no: 1, id: 1_i64, "key_authors.name": "b").where.not(views: 3).exists?(title: "a")
+        KeyPost.find_by(title: "a")
+        KeyPost.query.rewhere(title: "b").update_all(views: 1)
+        KeyPost.query.update_counters(views: 1)
+        KeyPost.create_with(title: "c").find_or_create_by(rank_no: 1)
+        KeyPost.query.build(title: "d", title_confirmation: "d")
+        KeyPost.create!(title: "e", title_confirmation: "e")
+        KeyPost.new.update!(title: "f", title_confirmation: "f")
+        KeyPost.update!(1_i64, title: "g")
+        KeyPost.delete_by!(title: "h")
+        KeyPost.where({:no_such_column => 1})
+        KeyAuthor.new.posts.find_by(title: "i")
+        KeyBadge.where(id: UUID.random, name: "j")
+        CRYSTAL
+      success.should be_true, error
+    end
+
+    stored = "Its columns: author_id, id, rank_no, title, views. Qualify a joined table's column"
+    unjoined = "Its columns: author_id, id, rank_no, title, views. Use the Hash form"
+    assignable = "Its columns: author_id, id, rank_no, title, title_confirmation, views. Declare it as a property"
+    {
+      "KeyPost.where(titel: 1)"                             => stored,
+      "KeyPost.where.not(title_confirmation: 1)"            => stored,
+      "KeyPost.find_by(titel: 1)"                           => stored,
+      "KeyPost.find_by!(titel: 1)"                          => stored,
+      "KeyPost.query.find_sole_by(titel: 1)"                => stored,
+      "KeyPost.exists?(titel: 1)"                           => stored,
+      "KeyPost.query.rewhere(titel: 1)"                     => stored,
+      "KeyPost.query.update_all(titel: 1)"                  => unjoined,
+      "KeyPost.query.update_counters(titel: 1)"             => unjoined,
+      "KeyPost.query.find_or_initialize_by(titel: 1)"       => stored,
+      "KeyPost.query.find_or_create_by(titel: 1)"           => stored,
+      "KeyPost.query.create_or_find_by(titel: 1)"           => stored,
+      "KeyPost.update!(1_i64, titel: 1)"                    => unjoined,
+      "KeyPost.delete_by!(titel: 1)"                        => unjoined,
+      "KeyAuthor.new.posts.find(titel: 1)"                  => stored,
+      "KeyPost.on(KeyCheckDB.binding).delete_by!(titel: 1)" => unjoined,
+      "KeyPost.create_with(titel: 1)"                       => assignable,
+      "KeyPost.query.build(titel: 1)"                       => assignable,
+      "KeyPost.create!(titel: 1)"                           => assignable,
+      "KeyPost.new.update!(titel: 1)"                       => assignable,
+      "KeyPost.on(KeyCheckDB.binding).create!(titel: 1)"    => assignable,
+    }.each do |call, columns|
+      it "rejects #{call} when compiled" do
+        success, _, error = Snippets.compile(preamble + "\n" + call + "\n")
+        success.should be_false
+        key = call[/\((?:1_i64, )?(\w+):/, 1]
+        error.should contain("CQL: #{call[/^\w+/] == "KeyAuthor" ? "KeyPost" : call[/^\w+/]} has no column `#{key}`. #{columns}")
+      end
+    end
+
+    it "names a UUID model's columns, its key included" do
+      success, _, error = Snippets.compile(preamble + "\nKeyBadge.where(nmae: 1)\n")
+      success.should be_false
+      error.should contain("CQL: KeyBadge has no column `nmae`. Its columns: id, name.")
+    end
+  end
 end

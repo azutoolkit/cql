@@ -365,7 +365,7 @@ describe "UUID Primary Key Support" do
       %w[c a b].each { |token| UuidSession.create!(token: token, user_id: 1_i64, created_at: Time.utc, updated_at: Time.utc) }
       kept = UuidSession.create!(token: "kept", user_id: 2_i64, created_at: Time.utc, updated_at: Time.utc)
 
-      NoteDestroyingSession.where(user_id: 1_i64).order(token: :asc).delete_all(batch_size: 2).should eq(3)
+      NoteDestroyingSession.where({:user_id => 1_i64}).order(token: :asc).delete_all(batch_size: 2).should eq(3)
 
       UuidSession.all.map(&.id).should eq([kept.id])
     ensure

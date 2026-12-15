@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Keyword keys are checked against the model's columns when the program is compiled, as `order_by` already was:
+  `User.where(agee: 30)` stops the build with ``CQL: User has no column `agee` `` and the model's columns. Filters
+  take stored columns and `id`: `where`, `where.not`, `find_by`, `find_by!`, `find_sole_by`, `exists?`, `rewhere`,
+  `find_or_initialize_by`, `find_or_create_by`, `create_or_find_by`, `delete_by!`, `force_delete_by!` and an
+  association's `find`/`find_by`; so do `update_all`, `update_counters` and the class's `update!(id, ...)`, which write
+  to stored columns only. The other writes also take a property the database does not store
+  (`@[DB::Field(ignore: true)]` with a setter): `create_with`, `build`, `create!` and the instance's `update!`. The same calls on `Model.on(binding)` are checked. A qualified key
+  (`"posts.title":`) is checked when the query runs, and the Hash forms of the filters are not checked: they are how
+  a column the model does not map is named. `create!` on a model class checks the keys against the class that
+  includes `Model`, so a subclass's own properties are not taken there.
 - `last(n)` on relations and model classes: the last *n* records in the relation's order, read with the order
   reversed and `LIMIT n` (or from the loaded rows; a relation with a window, grouping or DISTINCT reads its rows and
   keeps the last *n*). `find(ids)`, `find(a, b, ...)`, `find!(ids)` and `find!(a, b, ...)` on relations and model
@@ -197,6 +207,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A keyword key that is not a column of the model is a compile error (see Added). A filter on a column the model
+  does not declare takes the Hash form (`where({:legacy_flag => 1})`), and an unqualified key of a joined table,
+  which `User.joins(:posts).where(title: "x")` used to find at run time, takes its table (`where("posts.title":
+  "x")`). A write with a key that is not a property, which `update!`, `attributes` and `build` used to ignore, no
+  longer compiles: declare the property (with `@[DB::Field(ignore: true)]` and a setter when the database does not
+  store it).
 - `find` and `find!` given an `Array` return `Array(T)` (the records with those keys); before, an array argument
   fell through to `where_primary_key(keys).first` and returned one nilable record.
 - `Query#order_by` holds `Hash(BaseColumn, Expression::Ordering)` instead of `Hash(BaseColumn, OrderDirection)`, and

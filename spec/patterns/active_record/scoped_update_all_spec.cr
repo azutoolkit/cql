@@ -80,7 +80,7 @@ describe "update_all on a relation" do
   end
 
   it "checks the columns even when no row is selected" do
-    expect_raises(CQL::UnknownColumnError) { TestUser.where(name: "nobody").update_all(agee: 1) }
+    expect_raises(CQL::UnknownColumnError) { TestUser.where(name: "nobody").update_all({:agee => 1.as(DB::Any)}) } # keywords: checked when compiled
   end
 
   it "refuses to change the primary key" do

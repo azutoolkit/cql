@@ -343,7 +343,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 
 | Feature | Status | Specs (or source) | Gap | Phase |
 | :--- | :--- | :--- | :--- | :--- |
-| where (hash/keyword args) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | — | — |
+| where (hash/keyword args) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/compile_time_safety_spec.cr` | — | — |
 | where (string/raw SQL with placeholder) | Done | `spec/expression/raw_spec.cr`, `spec/security/sql_injection_spec.cr` | — | — |
 | where (Range translates to >= AND <=) | Done | `spec/operations/active_record/range_spec.cr` | — | — |
 | where (subquery / IN subquery) | Done | `spec/core/nested_params_spec.cr` | — | — |

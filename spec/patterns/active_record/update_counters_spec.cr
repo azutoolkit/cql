@@ -83,7 +83,7 @@ describe "update_counters" do
 
   it "refuses a readonly relation, an unknown column and the primary key, and changes nothing for none" do
     expect_raises(CQL::ReadOnlyRecord) { CounterPost.query.readonly.update_counters(views: 1) }
-    expect_raises(CQL::UnknownColumnError) { CounterPost.query.update_counters(nope: 1) }
+    expect_raises(CQL::UnknownColumnError) { CounterPost.query.update_counters({:nope => 1_i64}) } # keywords are checked when compiled
     expect_raises(ArgumentError, "primary key") { CounterPost.query.update_counters(id: 1) }
     CounterPost.none.update_counters(views: 1).should eq(0)
     counts.map { |row| row[1] }.should eq([5, 0, 1])
