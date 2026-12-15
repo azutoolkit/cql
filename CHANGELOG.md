@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Nested joins: `Author.joins(posts: :comments)`, `joins(:profile, posts: [:tags, {comments: :votes}])` and the same
+  for `left_joins`, on relations and model classes. Each step joins on the previous step's table; a step shared by
+  several paths is joined once.
 - `update_counters(views: 1, flags: -1)` on relations and `Model.update_counters(id_or_ids, ...)`,
   `Model.increment_counter(:views, id, by: 1)` and `decrement_counter`: atomic `col = COALESCE(col, 0) + ?` updates
   with no validations, callbacks or timestamps; only number columns, and a version column goes up by one.

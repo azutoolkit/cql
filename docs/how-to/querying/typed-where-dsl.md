@@ -139,6 +139,28 @@ User.joins(:profile).pluck(:name, as: String)
 User.joins(:posts).find_each { |user| } # yields each user once
 ```
 
+To join through an association's own associations, name them as values: each step joins on the previous step's
+table. Several names join several associations, an array joins several under one step, a named tuple goes a level
+deeper, and a step shared by several paths of one call is joined once (here `Author` has a profile and posts, a post
+has tags and comments, a comment has votes):
+
+```crystal
+Author.joins(posts: :comments)
+# INNER JOIN posts ON posts.author_id = authors.id
+# INNER JOIN comments ON comments.post_id = posts.id
+Author.joins(:profile, :posts)
+Author.joins(:profile, posts: [:tags, {comments: :votes}])
+Comment.joins(post: :author)           # belongs_to steps too
+Author.left_joins(posts: :comments)    # every step a LEFT JOIN
+Author.joins(posts: :comments).where("comments.body = ?", "hi")
+```
+
+The nested form takes no block and joins `has_one`, `has_many` and `belongs_to` associations (not `many_to_many`).
+Each table may appear once in a query, so a path back to a table already joined, by the same call
+(`Author.joins(posts: :author)`) or an earlier one (`joins(:posts).joins(posts: :comments)`: write
+`joins(posts: :comments)` alone), raises `ArgumentError`. Like any join to many rows, it returns a parent once per
+matching row: use `distinct` or `find_each` for each parent once.
+
 ## Select Columns
 
 ```crystal

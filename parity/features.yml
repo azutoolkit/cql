@@ -2948,7 +2948,9 @@
   area: Query interface
   feature: joins (INNER JOIN)
   status: done
+  gap: 'Nested joins (joins(posts: :comments)) take no ON block, and a table may be joined once (no automatic aliases).'
   evidence:
+  - spec/patterns/active_record/nested_joins_spec.cr
   - spec/patterns/active_record/typed_dsl_spec.cr
   - spec/patterns/active_record/inferred_context_spec.cr
   - spec/patterns/active_record/query_builder_spec.cr
@@ -2961,6 +2963,7 @@
   feature: left_outer_joins (LEFT JOIN)
   status: done
   evidence:
+  - spec/patterns/active_record/nested_joins_spec.cr
   - spec/patterns/active_record/typed_dsl_spec.cr
   - spec/core/query_spec.cr
   - spec/patterns/active_record/class_relation_methods_spec.cr

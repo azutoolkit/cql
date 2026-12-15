@@ -158,6 +158,58 @@ module CQL
           join_association(association, Expression::JoinType::LEFT, with columns yield columns)
         end
 
+        # Joins associations of associations: `Author.joins(posts: :comments)` joins the author's posts, then
+        # those posts' comments. A value is an association, an array of them, or a named tuple for deeper levels
+        # (`joins(:profile, posts: [:tags, {comments: :votes}])`); a step shared by several paths of one call is
+        # joined once. Each table may appear once in a query: a path reaching a table already joined, by this call
+        # or an earlier one (`joins(:posts).joins(posts: :comments)`), raises `ArgumentError`.
+        def joins(**nested) : self
+          join_paths(Tuple.new, nested, Expression::JoinType::INNER)
+        end
+
+        # :ditto:
+        def joins(association : Symbol, *associations, **nested) : self
+          join_paths({association} + associations, nested, Expression::JoinType::INNER)
+        end
+
+        # :ditto:
+        def left_joins(**nested) : self
+          join_paths(Tuple.new, nested, Expression::JoinType::LEFT)
+        end
+
+        # :ditto:
+        def left_joins(association : Symbol, *associations, **nested) : self
+          join_paths({association} + associations, nested, Expression::JoinType::LEFT)
+        end
+
+        private def join_paths(associations, nested, type : Expression::JoinType) : self
+          paths = [] of Array(Symbol)
+          associations.each { |association| paths << [association] of Symbol }
+          collect_join_paths(nested, [] of Symbol, paths)
+          raise ArgumentError.new("joins needs at least one association") if paths.empty?
+          joined = Set(Array(Symbol)).new
+          clone_builder.tap do |builder|
+            paths.each do |path|
+              T.cql_association_path(path).each_with_index do |(table, _key, on), index|
+                next unless joined.add?(path[0..index])
+                builder.query.join_on(table, type) { |join| on.call(join) }
+              end
+            end
+          end
+        end
+
+        private def collect_join_paths(step : Symbol, prefix : Array(Symbol), paths : Array(Array(Symbol))) : Nil
+          paths << prefix + [step]
+        end
+
+        private def collect_join_paths(steps : Array | Tuple, prefix : Array(Symbol), paths : Array(Array(Symbol))) : Nil
+          steps.each { |step| collect_join_paths(step, prefix, paths) }
+        end
+
+        private def collect_join_paths(steps : NamedTuple, prefix : Array(Symbol), paths : Array(Array(Symbol))) : Nil
+          steps.each { |name, rest| collect_join_paths(rest, prefix + [name], paths) }
+        end
+
         private def join_association(association : Symbol, type : Expression::JoinType, extra : Expression::ConditionBuilder? = nil) : self
           table, _key, on = T.cql_association(association)
           clone_builder.tap do |builder|

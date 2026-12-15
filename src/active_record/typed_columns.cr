@@ -147,6 +147,21 @@ module CQL
                 raise ArgumentError.new("#{self} has no association #{name.inspect}. Associations: #{([{% for meta in associations %}{{ meta.constant(:ASSOCIATION).id.stringify }}, {% end %}] of String).join(", ")}")
               end
             end
+
+            # `cql_association` for each step of *path*, each step an association of the previous step's model:
+            # `[:posts, :comments]` is this model's posts, then the posts' comments.
+            def self.cql_association_path(path : Array(Symbol)) : Array({Symbol, Symbol, Proc(::Expression::FilterBuilder, ::Expression::ConditionBuilder)})
+              steps = [cql_association(path.first)] of {Symbol, Symbol, Proc(::Expression::FilterBuilder, ::Expression::ConditionBuilder)}
+              return steps if path.size == 1
+              case path.first
+              {% for meta in associations %}
+                when :{{ meta.constant(:ASSOCIATION).id }}
+                  steps + {{ meta.constant(:TARGET) }}.cql_association_path(path[1..])
+              {% end %}
+              else
+                raise ArgumentError.new("#{self} has no association #{path.first.inspect}")
+              end
+            end
           end
         {% end %}
       end

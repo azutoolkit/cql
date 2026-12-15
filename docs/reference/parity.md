@@ -370,8 +370,8 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | having | Done | `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/queryable_spec.cr` | — | — |
 | order (single/multi-field, asc/desc) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | — | — |
 | reorder / reverse_order / rewhere / reselect / regroup | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/replace_parts_spec.cr` | — | — |
-| joins (INNER JOIN) | Done | `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/patterns/active_record/inferred_context_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/class_relation_methods_spec.cr` | — | — |
-| left_outer_joins (LEFT JOIN) | Done | `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/core/query_spec.cr`, `spec/patterns/active_record/class_relation_methods_spec.cr` | — | — |
+| joins (INNER JOIN) | Done | `spec/patterns/active_record/nested_joins_spec.cr`, `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/patterns/active_record/inferred_context_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/class_relation_methods_spec.cr` | Nested joins (joins(posts: :comments)) take no ON block, and a table may be joined once (no automatic aliases). | — |
+| left_outer_joins (LEFT JOIN) | Done | `spec/patterns/active_record/nested_joins_spec.cr`, `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/core/query_spec.cr`, `spec/patterns/active_record/class_relation_methods_spec.cr` | — | — |
 | where.missing / where.has (association-based JOIN conditions) | Done | `spec/patterns/active_record/where_chain_spec.cr` | — | — |
 | aggregations (count / sum / avg / min / max; Model.count returns Int64) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | — | — |
 | calculate (generic aggregation method) | Done | `spec/patterns/active_record/calculations_spec.cr` | — | — |

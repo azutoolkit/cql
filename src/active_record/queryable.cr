@@ -282,6 +282,26 @@ module CQL
           query.left_joins(association)
         end
 
+        # Joins associations of associations (see `QueryBuilder#joins`): `Author.joins(posts: :comments)`.
+        def self.joins(**nested)
+          query.joins(**nested)
+        end
+
+        # :ditto:
+        def self.joins(association : Symbol, *associations, **nested)
+          query.joins(association, *associations, **nested)
+        end
+
+        # :ditto:
+        def self.left_joins(**nested)
+          query.left_joins(**nested)
+        end
+
+        # :ditto:
+        def self.left_joins(association : Symbol, *associations, **nested)
+          query.left_joins(association, *associations, **nested)
+        end
+
         def self.left_joins(association : Symbol, &)
           query.left_joins(association) { |columns| with columns yield columns }
         end
