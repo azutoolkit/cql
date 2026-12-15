@@ -53,6 +53,8 @@ module CQL
     Timestamptz
   end
 
+  # :nodoc:
+  # Must stay hidden: `crystal docs` raises on `Slice(UInt8).class` when it renders this alias.
   alias Any = UUID.class | Int32.class |
               Int64.class |
               UInt32.class |
