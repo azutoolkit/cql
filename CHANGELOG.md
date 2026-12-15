@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- SQLite: a prepared statement keeps the column names it has read, so mapping a row no longer builds a String per column. The names are checked against SQLite's on every read, so a statement whose columns change (`SELECT *` after `ALTER TABLE`) reads the new ones. Applies when `sqlite3` is required before `cql`.
+- `Model.query...all` binds each record once instead of twice and no longer builds a second Array.
+
 ## [1.1.0] - 2026-10-31
 
 ### Added
