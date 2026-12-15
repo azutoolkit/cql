@@ -104,6 +104,17 @@ module CQL
         # user = User.create!({:name => "Alice", :email => "alice@example.com"} of Symbol => DB::Any)
         # ```
         def self.create!(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel({{@type.id}})? = nil) : {{@type.id}}
+          return _cql_insert_attributes(attrs, context) unless cql_counter_caches?
+          inserted = nil.as({{@type.id}}?)
+          (context || {{@type.id}}).schema.atomically do
+            inserted = _cql_insert_attributes(attrs, context).tap(&._cql_counter_caches_add(1_i64))
+          end
+          inserted || raise CQL::Error.new("#{name}: the insert did not finish")
+        end
+
+        # :nodoc:
+        # The INSERT of `create!(attrs)`; `create!` adds the record to its counter caches in the same transaction.
+        def self._cql_insert_attributes(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel({{@type.id}})?) : {{@type.id}}
           # The including model's, which a subclass shares
           model = context || {{@type.id}}
           schema = model.schema
@@ -167,6 +178,17 @@ module CQL
         # User.create!(user)
         # ```
         def self.create!(record : {{@type.id}}) : {{@type.id}}
+          return _cql_insert_record(record) unless cql_counter_caches?
+          inserted = nil.as({{@type.id}}?)
+          record.persistence_schema.atomically do
+            inserted = _cql_insert_record(record).tap(&._cql_counter_caches_add(1_i64))
+          end
+          inserted || raise CQL::Error.new("#{name}: the insert did not finish")
+        end
+
+        # :nodoc:
+        # The INSERT of `create!(record)`; `create!` adds the record to its counter caches in the same transaction.
+        def self._cql_insert_record(record : {{@type.id}}) : {{@type.id}}
           record.check_writable!("create")
           record.fill_secure_tokens!
           undo_insert = record.persistence_snapshot

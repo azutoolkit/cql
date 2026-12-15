@@ -15,6 +15,10 @@ module CQL::ActiveRecord::Relations
     # - **param** : foreign_key (Symbol) - Foreign key column name; `:<assoc>_id` when left out
     # - **param** : optional (Bool) - Whether association can be nil
     # - **param** : cache (Bool) - Whether to cache the associated record
+    # - **param** : counter_cache (Bool | Symbol) - Keep a count of these records in a column of the parent:
+    #   `true` names it after this model (`Comment` counts in `comments_count`), a Symbol names it. Creating,
+    #   destroying or moving a record adds or subtracts one there, in the same transaction; see
+    #   `Relations::CounterCache`.
     #
     # **Example**
     # ```
@@ -38,10 +42,10 @@ module CQL::ActiveRecord::Relations
     # property commentable_type : String?
     # belongs_to :commentable, polymorphic: [Post, Photo]
     # ```
-    macro belongs_to(assoc, klass = nil, foreign_key = nil, optional = true, cache = true, polymorphic = nil, foreign_type = nil)
+    macro belongs_to(assoc, klass = nil, foreign_key = nil, optional = true, cache = true, polymorphic = nil, foreign_type = nil, counter_cache = nil)
       {% if polymorphic %}
-        {% unless klass == nil && optional == true && cache == true %}
-          {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` is polymorphic, so it takes the models in `polymorphic:` and only `foreign_key:` and `foreign_type:` besides; it is always optional and cached." }}
+        {% unless klass == nil && optional == true && cache == true && counter_cache == nil %}
+          {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` is polymorphic, so it takes the models in `polymorphic:` and only `foreign_key:` and `foreign_type:` besides; it is always optional and cached, and keeps no counter cache." }}
         {% end %}
         cql_belongs_to_polymorphic {{assoc}}, {{polymorphic}}, {{foreign_key}}, {{foreign_type}}
       {% elsif foreign_type %}
@@ -58,6 +62,22 @@ module CQL::ActiveRecord::Relations
         {{ raise "CQL belongs_to error in #{@type}: foreign_key must be a symbol literal, for example `belongs_to :user, User, :user_id`." }}
       {% end %}
 
+      {% unless counter_cache == nil || counter_cache == false || counter_cache == true || counter_cache.is_a?(SymbolLiteral) %}
+        {{ raise "CQL belongs_to error in #{@type}: `counter_cache:` for `#{assoc.id}` is true or the parent's column, such as :comments_count, got #{counter_cache}." }}
+      {% end %}
+      {% if counter_cache == true %}
+        {% singular = @type.name(generic_args: false).split("::").last.underscore %}
+        {% if singular =~ ::CQL::Inflector::IRREGULAR || singular =~ /(us|is|fe|[^aeiou]o)$/ || singular =~ /[^s]s$/ %}
+          {{ raise "CQL belongs_to error in #{@type}: the counter column of `#{assoc.id}` is named after #{@type}, whose plural is not regular: name it, for example `counter_cache: :#{singular.id}_count`." }}
+        {% elsif singular =~ /[^aeiou]y$/ %}
+          {% counter_cache = (singular[0...-1] + "ies_count").id.symbolize %}
+        {% elsif singular =~ /(s|x|z|ch|sh)$/ %}
+          {% counter_cache = (singular + "es_count").id.symbolize %}
+        {% else %}
+          {% counter_cache = (singular + "s_count").id.symbolize %}
+        {% end %}
+      {% end %}
+
       module ::CQL::ActiveRecord::AssociationRegistry::{{@type.name.gsub(/::/, "__").id}}__belongs_to__{{assoc.id}}
         KIND = :belongs_to
         OWNER = {{@type}}
@@ -65,6 +85,7 @@ module CQL::ActiveRecord::Relations
         ASSOCIATION = {{assoc}}
         FOREIGN_KEY = {{foreign_key}}
         DERIVED_KEY = {{derived_key}}
+        COUNTER_CACHE = {{counter_cache == false ? nil : counter_cache}}
       end
 
       {% if target_model = klass.resolve? %}
@@ -89,6 +110,10 @@ module CQL::ActiveRecord::Relations
       # The declared type of the foreign key, when its getter states one: the cache remembers the key it was loaded for.
       {% key_method = @type.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
       {% key_type = key_method && key_method.return_type %}
+
+      {% if counter_cache.is_a?(SymbolLiteral) %}
+        cql_counter_cache {{assoc}}, {{klass}}, {{foreign_key}}, {{counter_cache}}
+      {% end %}
 
       # Cache variable for the associated record (if caching enabled)
       {% if cache %}

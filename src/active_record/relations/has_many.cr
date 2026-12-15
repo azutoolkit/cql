@@ -224,6 +224,8 @@ module CQL::ActiveRecord::Relations
         {% end %}
       end
 
+      # A property named `{{name.id}}_count` (a counter cache column) is read instead of counting
+      {% unless @type.methods.any? { |method| method.name == "#{name.id}_count" && method.args.empty? } %}
       # Count associated records without loading them
       def {{name.id}}_count : Int64
         return @{{name.id}}.not_nil!.size.to_i64 if @{{name.id}} && @{{name.id}}.not_nil!.loaded?
@@ -234,6 +236,7 @@ module CQL::ActiveRecord::Relations
           build_query({{type.id}}).where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id){% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %} }).count.get(Int64?) || 0_i64
         end
       end
+      {% end %}
 
       # Check if any associated records exist without loading them
       def {{name.id}}_any? : Bool

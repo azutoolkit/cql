@@ -192,6 +192,14 @@ module CQL
             {% end %}
           {% end %}
 
+          {% if kind == :belongs_to && metadata.constant(:COUNTER_CACHE) %}
+            {% counter = metadata.constant(:COUNTER_CACHE) %}
+            {% counter_getter = target.methods.find { |method| method.name == counter.id.stringify && method.args.empty? } %}
+            {% unless counter_getter && ["Int32", "Int64", "::Int32", "::Int64"].includes?(counter_getter.return_type.stringify) %}
+              {{ raise "CQL belongs_to error in #{owner}: `#{association.id}` keeps its count in #{target}'s `#{counter.id}`, which #{target} must declare as a non-nil integer with a default, for example `property #{counter.id} : Int32 = 0`#{counter_getter ? ", not #{counter_getter.return_type}".id : "".id}." }}
+            {% end %}
+          {% end %}
+
           {% if kind == :belongs_to %}
             {% fk_getter = owner.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
             {% unless fk_getter %}

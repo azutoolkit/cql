@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `belongs_to :post, Post, counter_cache: true` (or `counter_cache: :replies_count`) keeps the number of children in
+  a column of the parent (`comments_count` for `Comment`): inserting a record (`save`, `create!`, a collection's
+  `create` and `<<`) adds one, updating one that changes the foreign key (`save`, `update!`, `Model.update!(id,
+  ...)`) moves one, and destroying one with callbacks (also a collection's `delete` and a relation's `delete_all`)
+  subtracts one, each with one `UPDATE ... SET n = COALESCE(n, 0) + ?` by key in the transaction of the write (it
+  raises the parent's lock version). A soft-deletable child counts while it is not deleted (`restore!` adds it
+  back). Writes that load no records (`update_all`, `update_columns`, `insert_all`, `Model.delete!(id)`,
+  `Model.delete_all`, a collection's `nullify_all`/`ids=`) are not counted: `Parent.reset_counters(id,
+  :comments_count)` counts again. The parent's `comments_count` reads the column, and `save`/`update!` never write
+  it, so a parent loaded earlier cannot put back an old count. A missing or nilable column, a polymorphic
+  `belongs_to` and a model whose plural is not regular (name the column) are compile errors. A collection's
+  `delete` of a child that keeps a counter cache now runs its destroy callbacks, as for a soft-deletable child.
 - Inverse associations. A record that `has_many` or `has_one` loads (`all`, `find`, `find_by`, the `has_one` reader),
   preloads, builds, creates or adds gets its `belongs_to` back to the owner set, so `user.posts.first.user` runs no
   query and is `user` itself. Records read through a relation (`where`, `order_by`, `query`) and records of a struct
@@ -285,6 +297,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A model property named like a `has_many`'s count (`comments_count` beside `has_many :comments`) is now read by
+  `post.comments_count` instead of a `COUNT` query, and is a typed column (`where(comments_count: 2)` compiles); it
+  was left out of the model's columns before.
 - Saved records compare by class and primary key: `==` and `hash` treat a record and a copy read later (with other
   attribute values) as equal. Unsaved records keep the type's own equality (identity for a class, values for a
   struct).

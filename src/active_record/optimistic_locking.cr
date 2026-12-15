@@ -75,12 +75,14 @@ module CQL
           raise CQL::Error.new("Version value missing for optimistic locking") if current_version.nil?
 
           # The key only scopes the row, and the lock writes the next version itself
-          attrs = record.writable_attributes
+          attrs = record.without_counter_caches(record.writable_attributes)
           attrs.delete(primary_key_column)
           attrs.delete(lock_version_col)
 
           begin
-            record.persistence_model.update_of(record.id!).set(attrs).with_optimistic_lock(current_version, lock_version_col).commit
+            cql_counting_update(record.persistence_model.binding, record.id!, attrs) do
+              record.persistence_model.update_of(record.id!).set(attrs).with_optimistic_lock(current_version, lock_version_col).commit
+            end
           rescue CQL::OptimisticLockError
             raise CQL::OptimisticLockError.new(model_class: name, id: record.id.as?(DB::Any | UUID), expected_version: current_version)
           end

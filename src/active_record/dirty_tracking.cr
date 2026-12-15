@@ -56,12 +56,16 @@ module CQL
         # Sends only the changed columns, and nothing when no column changed. A rollback makes them unsaved again.
         def self.update!(record : {{@type.id}})
           record.check_writable!("update")
-          changed = record.without_generated(record.changed_columns)
+          changed = record.without_counter_caches(record.without_generated(record.changed_columns))
           record.ensure_exact_decimals!(changed.keys)
           record.stamp_deferred_update(changed)
           # Registered even when nothing is written, so a rollback also puts back the previous save's changes
           record.persistence_schema.on_rollback(&record.persistence_snapshot)
-          record.persistence_model.update_row!(record.id!, &.set(changed)) unless changed.empty?
+          unless changed.empty?
+            cql_counting_update(record.persistence_model.binding, record.id!, changed) do
+              record.persistence_model.update_row!(record.id!, &.set(changed))
+            end
+          end
           record.clear_changes!
           record
         end

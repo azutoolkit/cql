@@ -87,6 +87,59 @@ comment.clear_post                     # post_id = nil (InvalidAssociation with 
 
 `build_post` and `create_post` call `Post.new` with the arguments you pass, so `Post` needs a matching `initialize`.
 
+## Keep a Count in the Parent
+
+`counter_cache:` keeps the number of comments in a column of the post, so showing it runs no `COUNT`:
+
+```crystal
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+
+  property title : String = ""
+  property comments_count : Int32 = 0 # a column of posts, default 0
+  has_many :comments, Comment
+end
+
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+
+  property post_id : Int64?
+  belongs_to :post, Post, counter_cache: true # or counter_cache: :replies_count
+end
+
+post.comments_count # reads the column; no query
+```
+
+`true` names the column after the model's own name, plural (`Comment` counts in `comments_count`, `BlogComment` in
+`blog_comments_count`); a Symbol names it. Each change is one `UPDATE posts SET comments_count =
+COALESCE(comments_count, 0) + ? WHERE id = ?` (no scopes, so a soft-deleted post is counted too), in the transaction
+of the write, and it raises the post's lock version if it has one.
+
+| Counted | How |
+|---|---|
+| Inserting a comment: `save`, `create!`, `post.comments.create`, `<<`, `create_comments` | adds one |
+| Updating one that changes `post_id`: `save`, `update!`, `Comment.update!(id, ...)` | moves one from the old post to the new |
+| Destroying one with callbacks: `delete!`, `force_delete!`, `post.comments.delete`, a relation's `delete_all` | subtracts one |
+| A soft-deletable comment's soft delete and `restore!` | subtracts one, adds it back |
+
+An update that writes `post_id` reads its stored value first (locked where the database can), one extra query: with
+`DirtyTracking` only an update that changes it, without it every `save` and `update!` of a comment, since those write
+all columns. Moving the key of a soft-deleted comment moves no count.
+
+Writes that change rows without loading records are not counted: `update_all`, `update_columns`, `insert_all`
+(and `insert_comments_all`), `upsert_all`, `Comment.delete!(id)`, `Comment.delete_by!`, `Comment.delete_all`, a
+collection's `nullify_all` and `ids=`, and `restore_all`. A soft-deletable comment deleted by one of them and later
+`restore!`d is added back without having been subtracted. Count again with
+`Post.reset_counters(post.id!, :comments_count)`.
+
+`save` and `update!` of a post never write the column (`Post.update!(id, ...)` with the column named does), so a post loaded before a comment was added cannot put back its old
+count, and a value you assign to it is not saved: change it with `update_counters` or `reset_counters`, and
+`reload!` a loaded post to see the new value. `post.comments_count` reads the column when the property is declared
+before `has_many :comments` (as above); declared after it, the property replaces the counting method anyway.
+
+The post must declare the column as a non-nil `Int32` or `Int64`, or the program does not compile. A polymorphic
+`belongs_to` keeps no counter cache.
+
 ## Rely on Compile-Time Checks
 
 ```crystal

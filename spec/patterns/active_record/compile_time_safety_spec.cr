@@ -803,4 +803,55 @@ describe "CQL compile-time safety" do
       end
     end
   end
+
+  describe "counter_cache" do
+    preamble = <<-CRYSTAL
+      require "./src/cql"
+
+      CounterCheckDB = CQL::Schema.define(:counter_check, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./counter_check.db") do
+        table :posts do
+          primary :id, Int64, auto_increment: true
+          integer :cnt_comments_count, default: 0
+        end
+        table :comments do
+          primary :id, Int64, auto_increment: true
+          bigint :cnt_post_id, null: true
+          text :cnt_post_type, null: true
+        end
+      end
+      CRYSTAL
+
+    {
+      {"property cnt_comments_count : Int32 = 0", "CntComment", "belongs_to :cnt_post, CntPost, counter_cache: true"}                                                  => "",
+      {"", "CntComment", "belongs_to :cnt_post, CntPost, counter_cache: true"}                                                                                         => "keeps its count in CntPost's `cnt_comments_count`, which CntPost must declare as a non-nil integer",
+      {"property cnt_comments_count : Int32? = nil", "CntComment", "belongs_to :cnt_post, CntPost, counter_cache: true"}                                               => ", not Int32 | ::Nil",
+      {"property cnt_comments_count : Int32 = 0", "CntComment", "belongs_to :cnt_post, CntPost, counter_cache: \"cnt_comments_count\""}                                => "`counter_cache:` for `cnt_post` is true or the parent's column",
+      {"property cnt_comments_count : Int32 = 0", "CntPerson", "belongs_to :cnt_post, CntPost, counter_cache: true"}                                                   => "named after CntPerson, whose plural is not regular: name it, for example `counter_cache: :cnt_person_count`",
+      {"property cnt_comments_count : Int32 = 0", "CntComment", "property cnt_post_type : String?; belongs_to :cnt_post, polymorphic: [CntPost], counter_cache: true"} => "is polymorphic",
+    }.each do |(post_body, child, child_body), message|
+      it(message.empty? ? "accepts #{child_body}" : "rejects #{child} #{child_body} when CntPost has #{post_body.empty? ? "no column" : post_body}") do
+        success, _, error = Snippets.compile(preamble + <<-CRYSTAL)
+
+          class CntPost
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: CounterCheckDB, table: :posts
+            #{post_body}
+          end
+
+          class #{child}
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: CounterCheckDB, table: :comments
+            property cnt_post_id : Int64?
+            #{child_body}
+          end
+          CRYSTAL
+        if message.empty?
+          success.should be_true
+        else
+          success.should be_false
+          error.should contain(message)
+        end
+      end
+    end
+  end
 end

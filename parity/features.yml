@@ -679,8 +679,12 @@
 - id: associations.counter-cache
   area: Associations
   feature: counter_cache
-  status: missing
-  gap: No counter_cache option; <assoc>_count runs a COUNT query.
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/counter_cache_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
+  source:
+  - src/active_record/relations/counter_cache.cr
   phase: Phase 6 (persistence and associations)
 - id: associations.touch-option-on-belongs-to
   area: Associations
@@ -1277,8 +1281,11 @@
 - id: core.counter-caches-counter-cache-on-belongs-to
   area: Core persistence & attributes
   feature: 'Counter caches (counter_cache: on belongs_to)'
-  status: missing
-  gap: belongs_to has no counter_cache option.
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/counter_cache_spec.cr
+  source:
+  - src/active_record/relations/counter_cache.cr
   phase: Phase 6 (persistence and associations)
 - id: core.update-counters-class-level-atomic-counter-increment-decreme
   area: Core persistence & attributes

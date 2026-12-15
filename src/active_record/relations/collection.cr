@@ -673,10 +673,10 @@ module CQL::ActiveRecord::Relations
       @records
     end
 
-    # Deletes the target rows matching *conditions* with one statement. Soft-deletable targets go
-    # through their query instead, which sets `deleted_at` and runs their destroy callbacks if any.
+    # Deletes the target rows matching *conditions* with one statement. Soft-deletable targets and targets that keep
+    # a counter cache go through their query instead, which sets `deleted_at` or runs their destroy callbacks.
     private def delete_where(conditions : Hash(Symbol, DB::Any)) : Int64
-      if Target.responds_to?(:acts_as_paranoid?)
+      if Target.responds_to?(:acts_as_paranoid?) || Target.cql_counter_caches?
         CQL::ActiveRecord::DefaultScope.skip { Target.on(binding).query }.where(conditions).delete_all
       else
         CQL::Delete.new(Target.on(binding).schema).from(Target.table).where(conditions).commit.rows_affected

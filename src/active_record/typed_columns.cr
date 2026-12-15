@@ -30,7 +30,6 @@ module CQL
               {% meta = CQL::ActiveRecord::AssociationRegistry.constant(const).resolve %}
               {% associations << meta if meta.constant(:OWNER).resolve == owner %}
             {% end %}
-            {% association_counts = associations.map { |meta| meta.constant(:ASSOCIATION).id.stringify + "_count" } %}
 
             {% columns = [] of Nil %}
             {% for method in owner.methods %}
@@ -40,7 +39,7 @@ module CQL
                   {% type = parts[0] == "Pk" ? pk : parts[0] %}
                   {% node = !CQL::ActiveRecord::TypedColumns::SCALAR_TYPES.includes?(type) && type =~ /\A(::)?[A-Z]\w*(::[A-Z]\w*)*\z/ ? parse_type(type) : nil %}
                   {% resolved = node.is_a?(Path) ? node.resolve? : nil %}
-                  {% if (CQL::ActiveRecord::TypedColumns::SCALAR_TYPES.includes?(type) || (resolved && resolved < ::Enum)) && !CQL::ActiveRecord::TypedColumns::INTERNAL_GETTERS.includes?(method.name.stringify) && !association_counts.includes?(method.name.stringify) %}
+                  {% if (CQL::ActiveRecord::TypedColumns::SCALAR_TYPES.includes?(type) || (resolved && resolved < ::Enum)) && !CQL::ActiveRecord::TypedColumns::INTERNAL_GETTERS.includes?(method.name.stringify) %}
                     {% return_type = method.return_type.stringify %}
                     {% nilable = return_type.includes?("Nil") && method.name.stringify != "id" && method.name.stringify != owner_key.id.stringify %}
                     {% columns << {method.name.stringify, type, nilable} %}

@@ -173,8 +173,18 @@ module CQL
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = nil.as(DB::Any)
 
-          # The record changes only once the row did: a failed or empty UPDATE leaves it deleted
-          return false unless persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
+          # The record changes only once the row did: a failed or empty UPDATE leaves it deleted. Its counter caches
+          # count it again in the same transaction.
+          restored = false
+          if self.class.cql_counter_caches?
+            persistence_schema.atomically do
+              restored = persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
+              _cql_counter_caches_add(1_i64) if restored
+            end
+          else
+            restored = persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
+          end
+          return false unless restored
 
           undo_soft_delete_on_rollback
           @deleted_at = nil
