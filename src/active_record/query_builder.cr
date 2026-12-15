@@ -141,51 +141,73 @@ module CQL
         # Joins an association declared on the model (`has_one`, `has_many`, `belongs_to`).
         # The optional block adds typed conditions to the join, written against the
         # model's columns and its associations (`profile.country == "US"`).
-        def joins(association : Symbol) : self
-          join_association(association, Expression::JoinType::INNER)
-        end
-
-        def joins(association : Symbol, &) : self
-          columns = T.cql_columns
-          join_association(association, Expression::JoinType::INNER, with columns yield columns)
-        end
-
-        def left_joins(association : Symbol) : self
-          join_association(association, Expression::JoinType::LEFT)
-        end
-
-        def left_joins(association : Symbol, &) : self
-          columns = T.cql_columns
-          join_association(association, Expression::JoinType::LEFT, with columns yield columns)
-        end
-
+        #
         # Joins associations of associations: `Author.joins(posts: :comments)` joins the author's posts, then
         # those posts' comments. A value is an association, an array of them, or a named tuple for deeper levels
         # (`joins(:profile, posts: [:tags, {comments: :votes}])`); a step shared by several paths of one call is
         # joined once. Each table may appear once in a query: a path reaching a table already joined, by this call
         # or an earlier one (`joins(:posts).joins(posts: :comments)`), raises `ArgumentError`.
+        #
+        # A literal name and the keys of *nested* are checked when the program compiles (`joins(:profilez)` does not
+        # compile); the names below the keys when the call runs. A name known only at run time is given as a String
+        # (`joins(name.to_s)`) and checked when the call runs.
         def joins(**nested) : self
-          join_paths(Tuple.new, nested, Expression::JoinType::INNER)
-        end
-
-        # :ditto:
-        def joins(association : Symbol, *associations, **nested) : self
-          join_paths({association} + associations, nested, Expression::JoinType::INNER)
+          ColumnCheck.associations!(T, nested)
+          join_paths([] of Symbol, nested, Expression::JoinType::INNER)
         end
 
         # :ditto:
         def left_joins(**nested) : self
-          join_paths(Tuple.new, nested, Expression::JoinType::LEFT)
+          ColumnCheck.associations!(T, nested)
+          join_paths([] of Symbol, nested, Expression::JoinType::LEFT)
         end
 
-        # :ditto:
-        def left_joins(association : Symbol, *associations, **nested) : self
-          join_paths({association} + associations, nested, Expression::JoinType::LEFT)
+        {% for kind in %w[T::Association String] %}
+          # :ditto:
+          def joins(association : {{ kind.id }}, &) : self
+            columns = T.cql_columns
+            join_association(T.cql_association_name(association), Expression::JoinType::INNER, with columns yield columns)
+          end
+
+          # :ditto:
+          def left_joins(association : {{ kind.id }}, &) : self
+            columns = T.cql_columns
+            join_association(T.cql_association_name(association), Expression::JoinType::LEFT, with columns yield columns)
+          end
+
+          # :ditto:
+          def joins(association : {{ kind.id }}, **nested) : self
+            ColumnCheck.associations!(T, nested)
+            join_paths([T.cql_association_name(association)], nested, Expression::JoinType::INNER)
+          end
+
+          # :ditto:
+          def joins(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested) : self
+            ColumnCheck.associations!(T, nested)
+            join_paths(association_names(association, associations), nested, Expression::JoinType::INNER)
+          end
+
+          # :ditto:
+          def left_joins(association : {{ kind.id }}, **nested) : self
+            ColumnCheck.associations!(T, nested)
+            join_paths([T.cql_association_name(association)], nested, Expression::JoinType::LEFT)
+          end
+
+          # :ditto:
+          def left_joins(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested) : self
+            ColumnCheck.associations!(T, nested)
+            join_paths(association_names(association, associations), nested, Expression::JoinType::LEFT)
+          end
+        {% end %}
+
+        private def association_names(first, rest) : Array(Symbol)
+          names = [T.cql_association_name(first)]
+          rest.each { |name| names << T.cql_association_name(name) }
+          names
         end
 
-        private def join_paths(associations, nested, type : Expression::JoinType) : self
-          paths = [] of Array(Symbol)
-          associations.each { |association| paths << [association] of Symbol }
+        private def join_paths(associations : Array(Symbol), nested, type : Expression::JoinType) : self
+          paths = associations.map { |association| [association] }
           collect_join_paths(nested, [] of Symbol, paths)
           raise ArgumentError.new("joins needs at least one association") if paths.empty?
           joined = Set(Array(Symbol)).new
@@ -472,19 +494,31 @@ module CQL
         # User.preload(:posts).all                     # Preload an association
         # User.where(active: true).preload(:posts).all # Chain with where
         # ```
-        def preload(*associations : Symbol) : self
-          associations.each { |assoc| check_association(assoc) }
-          builder = clone_builder
-          associations.each { |assoc| builder.@preload_specs << assoc }
-          builder
+        #
+        # A literal name is checked when the program compiles; a String is checked when the call runs, before any
+        # query. A declared association that cannot be preloaded (`cache: false`) is skipped.
+        def preload(association : T::Association, *associations : T::Association) : self
+          preloading({association} + associations)
         end
 
-        # Raises for a name the model declares no association by, before any query runs. A declared
-        # association that cannot be preloaded (`cache: false`) is skipped later.
-        private def check_association(name : Symbol) : Nil
-          names = T.cql_association_names
-          return if names.includes?(name)
-          raise ArgumentError.new("#{T} has no association #{name.inspect}. Associations: #{names.empty? ? "none" : names.join(", ")}")
+        # :ditto:
+        def preload(association : String, *associations : String) : self
+          preloading({association} + associations)
+        end
+
+        # :ditto:
+        def preload(association : T::Association) : self
+          preloading({association})
+        end
+
+        # :ditto:
+        def preload(association : String) : self
+          preloading({association})
+        end
+
+        private def preloading(associations) : self
+          names = associations.map { |association| T.cql_association_name(association) }
+          clone_builder.tap { |builder| names.each { |name| builder.@preload_specs << name } }
         end
 
         # Execute the query and return all results
@@ -1204,7 +1238,7 @@ module CQL
           raise ArgumentError.new("includes? on a column select takes a #{R}, not a #{T}")
         end
 
-        def preload(*associations : Symbol) : self
+        def preload(*associations) : self
           raise ArgumentError.new("preload is not supported after a partial select")
         end
 

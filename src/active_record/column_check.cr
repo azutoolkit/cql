@@ -46,6 +46,20 @@ module CQL
           end
         %}
       end
+
+      # Does nothing at run time. At compile time, raises when a key of *nested* (`joins(posts: :comments)`) is not an
+      # association of *model*. The names below the keys are checked when the call runs.
+      def self.associations!(model : M.class, nested : N) : Nil forall M, N
+        {%
+          members = M.constant(:Association).resolve.constants.map(&.stringify)
+          N.keys.each do |key|
+            unless members.includes?(key.stringify.camelcase)
+              names = members.reject { |member| member == "CqlNone" }.map(&.underscore)
+              raise "CQL: #{M} has no association `#{key.id}`. Its associations: #{names.empty? ? "none".id : names.join(", ").id}."
+            end
+          end
+        %}
+      end
     end
   end
 end

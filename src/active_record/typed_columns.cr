@@ -6,6 +6,8 @@ module CQL
     # - `Model::Columns`: one typed accessor per column getter, and one per
     #   association that returns the target model's `Columns`;
     # - `Model.cql_columns` and `Model.cql_association(name)`;
+    # - `Model::Association`, an enum of the model's associations, so that a literal name in `joins`, `preload` and
+    #   `where.missing` is checked when the program compiles, and `Model.cql_association_name` back to the name;
     # - `Model::Row`: a lightweight record for partial selects, where every
     #   column is nilable.
     #
@@ -125,13 +127,49 @@ module CQL
               [{% for column in columns %}:{{ column[0].id }}, {% end %}{% if owner_key != :id && !columns.any? { |column| column[0] == owner_key.id.stringify } %}:{{ owner_key.id }}, {% end %}] of Symbol
             end
 
+            {% names = associations.map(&.constant(:ASSOCIATION).id.stringify) %}
+            {% if owner.has_constant?(:DEPENDENT_ASSOCIATIONS) %}
+              {% names = (names + owner.constant(:DEPENDENT_ASSOCIATIONS).map(&.id.stringify)).uniq %}
+            {% end %}
+
             # The names of every association the model declares, many_to_many included.
             def self.cql_association_names : Array(Symbol)
-              {% names = associations.map(&.constant(:ASSOCIATION).id.stringify) %}
-              {% if owner.has_constant?(:DEPENDENT_ASSOCIATIONS) %}
-                {% names = (names + owner.constant(:DEPENDENT_ASSOCIATIONS).map(&.id.stringify)).uniq %}
-              {% end %}
               [{% for name in names %}:{{ name.id }}, {% end %}] of Symbol
+            end
+
+            # The model's associations, so that a literal name is checked when the program compiles:
+            # `joins(:comments)` takes `:comments` as `Association::Comments`, and `joins(:commentz)` does not compile.
+            # A model without associations has only a placeholder member, which no query accepts.
+            enum Association
+              {% for name in names %}
+                {{ name.camelcase.id }}
+              {% end %}
+              {% if names.empty? %}
+                CqlNone
+              {% end %}
+            end
+
+            # The association a member of `Association` stands for.
+            def self.cql_association_name(member : Association) : Symbol
+              case member
+              {% for name in names %}
+                when Association::{{ name.camelcase.id }} then :{{ name.id }}
+              {% end %}
+              else
+                raise ArgumentError.new("#{self} has no associations")
+              end
+            end
+
+            # The association named by *name*, given at run time (`joins("comments")`): raises when the model has none
+            # of that name.
+            def self.cql_association_name(name : String) : Symbol
+              case name
+              {% for name in names %}
+                when {{ name }} then :{{ name.id }}
+              {% end %}
+              else
+                raise ArgumentError.new("#{self} has no association :#{name}. Associations: #{cql_association_names.empty? ? "none" : cql_association_names.join(", ")}")
+              end
             end
 
             # The joined table, its column in the ON condition and that condition, for an association: used by
@@ -147,6 +185,10 @@ module CQL
                   { {{ target }}.table, :{{ target_column.id }}, ->(j : ::Expression::FilterBuilder) { j.table({{ target }}.table).{{ target_column.id }}.eq(j.table({{ owner }}.table).{{ owner_column.id }}) } }
               {% end %}
               else
+                if cql_association_names.includes?(name)
+                  raise ArgumentError.new("#{self}'s #{name.inspect} is a many_to_many association: joins and where.missing " \
+                                          "do not follow one; join its join table by hand")
+                end
                 raise ArgumentError.new("#{self} has no association #{name.inspect}. Associations: #{([{% for meta in associations %}{{ meta.constant(:ASSOCIATION).id.stringify }}, {% end %}] of String).join(", ")}")
               end
             end

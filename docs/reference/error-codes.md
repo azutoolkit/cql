@@ -220,7 +220,7 @@ There is no `ConfigurationError` or `ColumnNotFound` class. A table or column th
 | An index name longer than 63 characters | ``"Index name "..." is longer than 63 characters; give the index a shorter name"`` |
 | `find_each` / `find_in_batches` / `insert_all` with `batch_size <= 0` | `"batch_size must be positive, got 0"` |
 | `preload` after a partial `select` | `"preload is not supported after a partial select"` |
-| `preload` with a name the model declares no association by | `"User has no association :postz. Associations: profile, posts"` |
+| `joins`, `left_joins`, `preload`, `where.missing` or `where.associated` with a String (or, on a bound model, any name) the model declares no association by; a literal Symbol does not compile | `"User has no association :postz. Associations: profile, posts"` |
 | A scope called with the wrong arguments or returning a non-query | `"Scope 'active' expects no arguments ..."`; a scope body that raises another error gives a `ScopeError` (see [Active Record errors](#active-record-errors)) |
 | `contains`, `starts_with` or `ends_with` with a NUL in the text, when the condition is built | `"LIKE text must not contain NUL: SQLite would end the pattern there"` |
 | `CQL::Schema.new(..., source:)` with a source bound to another adapter | `"the connection source speaks ..."` |

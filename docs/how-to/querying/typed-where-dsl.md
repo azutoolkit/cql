@@ -53,9 +53,12 @@ User.order_by(nope: :asc)                      # CQL order_by: User has no colum
 User.where(agee: 30)                           # CQL: User has no column `agee`. Its columns: age, id, name ...
 User.create!(nmae: "A")                        # CQL: User has no column `nmae`. ... Declare it as a property ...
 User.joins(:posts) { posts.nope == 1 }         # undefined method 'nope' for Post::Columns
+User.joins(:post)                              # ... to match a member of enum User::Association. Did you mean :posts?
+User.preload(:nope)                            # ... to match a member of enum User::Association. Options are: ...
+User.joins(postz: :comments)                   # CQL: User has no association `postz`. Its associations: posts, profile.
 
 # ❌ Runtime ArgumentError
-User.joins(:nope)                   # User has no association :nope. Associations: posts, profile
+User.joins("nope")                  # User has no association :nope. Associations: posts, profile
 User.query.select(:name, :nope)     # User has no column :nope in table users. Columns: id, name, ...
 User.query.where { age == 3_000_000_000 } # ArgumentError: 3000000000 does not fit a Int32 column (users.age)
 
@@ -68,6 +71,14 @@ of a joined table takes its table (`User.joins(:posts).where("posts.title": "x")
 when the query runs. Writes (`create!`, `update!`, `build`, `create_with`) also accept a property the database does
 not store, `@[DB::Field(ignore: true)]` with a setter, such as a password confirmation. To filter on a column the
 model does not map, use the Hash form.
+
+Association names in `joins`, `left_joins`, `preload`, `where.missing` and `where.associated` are checked the same
+way: each model has an `Association` enum of its associations, and a literal name (`:posts`) is taken as one of its
+members. A name known only at run time is passed as a String (`joins(name.to_s)`) and checked when the call runs. In
+`joins(posts: :comments)` the keys are checked when the program compiles and the names below them when it runs. On a
+bound model (`User.on(tx).joins(:posts)`) the names are checked when the call runs: Crystal hands them to the bound
+model's `method_missing` before it would convert them. A `many_to_many` name compiles (`preload` takes it), but
+`joins` and `where.missing` raise for it when they run: join its join table by hand.
 
 <details>
 

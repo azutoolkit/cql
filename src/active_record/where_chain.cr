@@ -74,16 +74,56 @@ module CQL
 
           # The rows with no associated row: a LEFT JOIN with the association's key IS NULL. Like `left_joins`, it
           # raises when the association's table is already in the query (joined, or the model's own table).
-          def missing(*associations : Symbol) : B
+          #
+          # Literal names are checked when the program compiles, Strings when the call runs.
+          def missing(association : T::Association, *associations : T::Association) : B
+            missing_rows({association} + associations)
+          end
+
+          # :ditto:
+          def missing(association : String, *associations : String) : B
+            missing_rows({association} + associations)
+          end
+
+          # :ditto:
+          def missing(association : T::Association) : B
+            missing_rows({association})
+          end
+
+          # :ditto:
+          def missing(association : String) : B
+            missing_rows({association})
+          end
+
+          private def missing_rows(associations) : B
             associations.reduce(relation) do |joined, association|
-              table, key, _on = T.cql_association(association)
+              table, key, _on = T.cql_association(T.cql_association_name(association))
               joined.left_joins(association).tap(&.query.where_null("#{table}.#{key}"))
             end
           end
 
           # The rows with at least one associated row: an INNER JOIN, so a `has_many` repeats a row for each
           # associated one (add `distinct` to read each once).
-          def associated(*associations : Symbol) : B
+          def associated(association : T::Association, *associations : T::Association) : B
+            associated_rows({association} + associations)
+          end
+
+          # :ditto:
+          def associated(association : String, *associations : String) : B
+            associated_rows({association} + associations)
+          end
+
+          # :ditto:
+          def associated(association : T::Association) : B
+            associated_rows({association})
+          end
+
+          # :ditto:
+          def associated(association : String) : B
+            associated_rows({association})
+          end
+
+          private def associated_rows(associations) : B
             associations.reduce(relation) { |joined, association| joined.joins(association) }
           end
 

@@ -74,12 +74,50 @@ module CQL::ActiveRecord
 
     # Typed join conditions keep their column scope only through a forward of their own: `method_missing`
     # passes a block on with a plain `yield`.
-    def joins(association : Symbol, &)
-      query.joins(association) { |columns| with columns yield columns }
+    #
+    # Association names reach a bound model as Symbols: Crystal tries `method_missing` before it would take a
+    # literal as the model's `Association`, so these forwards take the names as they come and the relation checks
+    # them when the call runs. `Model.joins(:posts)` and relations check them when the program compiles.
+    def joins(association : T::Association | String | Symbol, &)
+      query.joins(association_text(association)) { |columns| with columns yield columns }
     end
 
-    def left_joins(association : Symbol, &)
-      query.left_joins(association) { |columns| with columns yield columns }
+    # :ditto:
+    def left_joins(association : T::Association | String | Symbol, &)
+      query.left_joins(association_text(association)) { |columns| with columns yield columns }
+    end
+
+    # :ditto:
+    def joins(association : T::Association | String | Symbol, **nested)
+      query.joins(association_text(association), **nested)
+    end
+
+    # :ditto:
+    def joins(association : T::Association | String | Symbol, *associations : T::Association | String | Symbol, **nested)
+      query.joins(association_text(association), *associations.map { |name| association_text(name) }, **nested)
+    end
+
+    # :ditto:
+    def left_joins(association : T::Association | String | Symbol, **nested)
+      query.left_joins(association_text(association), **nested)
+    end
+
+    # :ditto:
+    def left_joins(association : T::Association | String | Symbol, *associations : T::Association | String | Symbol, **nested)
+      query.left_joins(association_text(association), *associations.map { |name| association_text(name) }, **nested)
+    end
+
+    # :ditto:
+    def preload(*associations : T::Association | String | Symbol)
+      query.preload(*associations.map { |name| association_text(name) })
+    end
+
+    private def association_text(association : T::Association) : String
+      T.cql_association_name(association).to_s
+    end
+
+    private def association_text(association : String | Symbol) : String
+      association.to_s
     end
 
     def find?(id)

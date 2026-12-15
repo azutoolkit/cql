@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A block that returns anything but the model's columns is a compile error. The typed DSL's nullable properties now
   have column classes of their own (`CQL::DSL::NullableCol(T)`, `NullableTextCol`, `NullableJsonCol`), subclasses of
   the non-null ones.
+- Association names are checked when the program is compiled: `joins`, `left_joins`, `preload`, `where.missing` and
+  `where.associated` take a literal name as a member of the model's new `Association` enum, so `User.joins(:post)`
+  stops the build with "Did you mean :posts?". The keys of nested joins (`joins(posts: :comments)`) are checked the
+  same way, the names below them when the call runs. A name known at run time only is passed as a String
+  (`joins(name.to_s)`), checked when the call runs. On a bound model (`Model.on(tx)`) names are still checked when the
+  call runs.
 - Keyword keys are checked against the model's columns when the program is compiled, as `order_by` already was:
   `User.where(agee: 30)` stops the build with ``CQL: User has no column `agee` `` and the model's columns. Filters
   take stored columns and `id`: `where`, `where.not`, `find_by`, `find_by!`, `find_sole_by`, `exists?`, `rewhere`,
@@ -215,6 +221,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `joins`, `left_joins`, `preload`, `where.missing` and `where.associated` no longer take a Symbol held in a variable
+  (they took `Symbol` and checked it at run time): pass `name.to_s`, or a member of `Model::Association`. A model that
+  defines a constant `Association` of its own conflicts with the generated enum. An association whose name does not
+  come back from its CamelCase form (`:a_b`, whose member `AB` reads back as `ab`) cannot be written as a literal:
+  pass it as a String. Joining a `many_to_many` association (which `preload` takes) raises an error that says so,
+  instead of claiming the model has no such association.
 - A keyword key that is not a column of the model is a compile error (see Added). A filter on a column the model
   does not declare takes the Hash form (`where({:legacy_flag => 1})`), and an unqualified key of a joined table,
   which `User.joins(:posts).where(title: "x")` used to find at run time, takes its table (`where("posts.title":

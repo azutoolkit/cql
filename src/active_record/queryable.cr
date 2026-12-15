@@ -319,28 +319,10 @@ module CQL
           query.order_by(**fields)
         end
 
-        # Inner join on an association declared on the model; the block adds typed conditions to the join.
-        def self.joins(association : Symbol)
-          query.joins(association)
-        end
-
-        def self.joins(association : Symbol, &)
-          query.joins(association) { |columns| with columns yield columns }
-        end
-
-        # Left join on an association declared on the model; the block adds typed conditions to the join.
-        def self.left_joins(association : Symbol)
-          query.left_joins(association)
-        end
-
-        # Joins associations of associations (see `QueryBuilder#joins`): `Author.joins(posts: :comments)`.
+        # Joins associations declared on the model, and associations of associations; a block adds typed conditions
+        # to the join. Names are checked as `QueryBuilder#joins` checks them: literals when the program compiles.
         def self.joins(**nested)
           query.joins(**nested)
-        end
-
-        # :ditto:
-        def self.joins(association : Symbol, *associations, **nested)
-          query.joins(association, *associations, **nested)
         end
 
         # :ditto:
@@ -348,14 +330,37 @@ module CQL
           query.left_joins(**nested)
         end
 
-        # :ditto:
-        def self.left_joins(association : Symbol, *associations, **nested)
-          query.left_joins(association, *associations, **nested)
-        end
+        {% for kind in %w[Association String] %}
+          # :ditto:
+          def self.joins(association : {{ kind.id }}, &)
+            query.joins(association) { |columns| with columns yield columns }
+          end
 
-        def self.left_joins(association : Symbol, &)
-          query.left_joins(association) { |columns| with columns yield columns }
-        end
+          # :ditto:
+          def self.left_joins(association : {{ kind.id }}, &)
+            query.left_joins(association) { |columns| with columns yield columns }
+          end
+
+          # :ditto:
+          def self.joins(association : {{ kind.id }}, **nested)
+            query.joins(association, **nested)
+          end
+
+          # :ditto:
+          def self.joins(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
+            query.joins(association, *associations, **nested)
+          end
+
+          # :ditto:
+          def self.left_joins(association : {{ kind.id }}, **nested)
+            query.left_joins(association, **nested)
+          end
+
+          # :ditto:
+          def self.left_joins(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
+            query.left_joins(association, *associations, **nested)
+          end
+        {% end %}
 
         # Create a QueryBuilder and execute order on it
         # - **@param** fields [Symbol*] The fields to order by
@@ -413,7 +418,7 @@ module CQL
 
         # Create a QueryBuilder with associations to preload (eager load).
         # Preloading fetches associated records in batch queries to avoid N+1 queries.
-        # - **@param** associations [Symbol*] The association names to preload
+        # A literal name is checked when the program compiles, a String when the call runs.
         # - **@return** [QueryBuilder(T)] The query builder instance with preload configured
         #
         # **Example**
@@ -421,9 +426,16 @@ module CQL
         # User.preload(:posts).all                     # Preload an association
         # User.where(active: true).preload(:posts).all # Chain with where
         # ```
-        def self.preload(*associations : Symbol)
-          query.preload(*associations)
-        end
+        {% for kind in %w[Association String] %}
+          def self.preload(association : {{ kind.id }})
+            query.preload(association)
+          end
+
+          # :ditto:
+          def self.preload(association : {{ kind.id }}, *associations : {{ kind.id }})
+            query.preload(association, *associations)
+          end
+        {% end %}
 
         # Execute automatic inner join
         # - **@param** table_or_alias [Symbol | Hash] The table or alias mapping

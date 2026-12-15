@@ -154,8 +154,8 @@ describe "Typed query DSL" do
       sql.should contain("LEFT JOIN profiles ON (profiles.author_id = authors.id) AND ((profiles.country = ?) AND (authors.age > ?))")
     end
 
-    it "rejects unknown associations at runtime and lists the valid ones" do
-      expect_raises(ArgumentError, /DslAuthor has no association :nope.*profile, books/) { DslAuthor.query.joins(:nope) }
+    it "rejects an unknown association given as a String at runtime and lists the valid ones" do
+      expect_raises(ArgumentError, /DslAuthor has no association :nope.*profile, books/) { DslAuthor.query.joins("nope") }
     end
 
     it "filters through a join when executed" do

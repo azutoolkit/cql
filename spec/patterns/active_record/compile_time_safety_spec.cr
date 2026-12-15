@@ -512,5 +512,42 @@ describe "CQL compile-time safety" do
       success.should be_false
       error.should contain("CQL: KeyBadge has no column `nmae`. Its columns: id, name.")
     end
+
+    # The association names of `joins`, `left_joins`, `preload` and `where.missing`/`associated` share the model above.
+    describe "association names" do
+      it "accepts declared names, nested keys, Strings and names on a bound model" do
+        success, _, error = Snippets.compile(preamble + "\n" + <<-CRYSTAL)
+          KeyAuthor.joins(:posts).left_joins(posts: :author).preload(:posts).to_sql
+          KeyAuthor.query.joins(:posts) { posts.title == "a" }.where.missing(:posts).where.associated(:posts)
+          KeyPost.joins(:author, author: :posts).left_joins(:author) { author.name == "b" }
+          KeyAuthor.joins("posts").preload("posts").where.missing("posts")
+          KeyAuthor.joins(KeyAuthor::Association::Posts)
+          KeyAuthor.on(KeyCheckDB.binding).joins(:posts).preload(:posts)
+          CRYSTAL
+        success.should be_true, error
+      end
+
+      {
+        "KeyAuthor.joins(:postz)"                        => "to match a member of enum KeyAuthor::Association",
+        "KeyAuthor.query.left_joins(:postz) { id == 1 }" => "to match a member of enum KeyAuthor::Association",
+        "KeyAuthor.preload(:postz)"                      => "to match a member of enum KeyAuthor::Association",
+        "KeyAuthor.query.where.missing(:postz)"          => "to match a member of enum KeyAuthor::Association",
+        "KeyAuthor.query.where.associated(:postz)"       => "to match a member of enum KeyAuthor::Association",
+        "KeyAuthor.joins(postz: :author)"                => "CQL: KeyAuthor has no association `postz`. Its associations: posts.",
+        "KeyBadge.joins(:posts)"                         => "to match a member of enum KeyBadge::Association",
+      }.each do |call, message|
+        it "rejects #{call} when compiled" do
+          success, _, error = Snippets.compile(preamble + "\n" + call + "\n")
+          success.should be_false
+          error.should contain(message)
+        end
+      end
+
+      it "suggests the declared name for a typo" do
+        success, _, error = Snippets.compile(preamble + "\nKeyAuthor.joins(:post)\n")
+        success.should be_false
+        error.should contain("Did you mean :posts?")
+      end
+    end
   end
 end
