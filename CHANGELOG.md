@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `update_columns` / `update_column` write the given columns of a saved record, and set them on it, with no
+  validations, callbacks, timestamps or optimistic lock. `increment`, `decrement` and `toggle` change a number or a
+  flag in memory; `increment!`, `decrement!` and `toggle!` also write that column, a counter in one statement that
+  adds to the stored value (`views = COALESCE(views, 0) + ?`). They raise for an unsaved record, an attribute that is
+  not a column, a decimal the database would round, and `CQL::RecordNotFound` when the row is gone, and then leave
+  the record as it was. With dirty tracking the written columns count as saved.
 - Typed `pluck` and `pick` with a block, on relations, model classes and bound models: `User.pluck { email }` is
   `Array(String)`, `User.pluck { {id, nickname} }` is `Array({Int64, String?})` and `pick { ... }` the first row or
   nil, typed from the model's properties (a nullable property reads as `T?`), with a joined model's columns reached by
@@ -221,6 +227,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Saved records compare by class and primary key: `==` and `hash` treat a record and a copy read later (with other
+  attribute values) as equal. Unsaved records keep the type's own equality (identity for a class, values for a
+  struct).
+- A record deleted with `delete!` raises `CQL::DestroyedRecord` on `save`, `update!`, `touch`, `Model.create!(record)`
+  and the in-place writes, where `save` and `create!` used to insert the row again (its id is cleared). A soft-deleted record is not refused.
 - `joins`, `left_joins`, `preload`, `where.missing` and `where.associated` no longer take a Symbol held in a variable
   (they took `Symbol` and checked it at run time): pass `name.to_s`, or a member of `Model::Association`. A model that
   defines a constant `Association` of its own conflicts with the generated enum. An association whose name does not

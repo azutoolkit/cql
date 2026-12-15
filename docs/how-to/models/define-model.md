@@ -155,6 +155,20 @@ The declared column is used by `find`, `find?`, `find!`, `ids`, `attributes`, cr
 A model without `primary_key:` uses `id`. `CQL_VALIDATE_SCHEMA_MAPPINGS=1` reports a table keyed on another column (see [Fix Primary Key Mismatches](../troubleshooting/schema-mapping-errors.md#fix-primary-key-mismatches)).
 {% endhint %}
 
+## Compare Records
+
+Two saved records are equal when they are of the same class and have the same primary key, whatever their other
+attributes hold, and they hash alike, so `uniq`, `includes?` and hash keys treat a record and a copy read later as
+one. A record that is not saved has no key: a class compares as the same object, a struct by its values. Its hash
+changes when it is saved, so put a record in a `Set` or use it as a hash key after saving it.
+
+```crystal
+copy = User.find!(user.id!)
+copy.name = "changed"
+copy == user               # => true
+User.new("a") == User.new("a") # => false for a class model
+```
+
 ## See Also
 
 - [Add Validations](add-validations.md)

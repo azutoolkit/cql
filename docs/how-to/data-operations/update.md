@@ -57,6 +57,28 @@ rescue it where a concurrent delete is expected. An `UPDATE` that reports 0 rows
 checked with a locking lookup of the row first, best effort outside a transaction. With dirty tracking, a record with
 no changes sends no `UPDATE`, so a deleted row goes unnoticed.
 
+## Change a Few Columns in Place
+
+`update_columns` sets the given columns on the record and writes those columns, and only those, to its row: no
+validations, callbacks, timestamps or optimistic lock. `increment`, `decrement` and `toggle` change a number or a
+flag in memory; their `!` forms also write it, a counter in one statement that adds to the stored value, so
+concurrent increments all count:
+
+```crystal
+user.update_columns(name: "Ada", last_seen_at: Time.utc) # UPDATE users SET name = ?, last_seen_at = ? WHERE users.id = ?
+user.update_column(:name, "Ada")
+post.increment!(:views)                                 # UPDATE posts SET views = COALESCE(views, 0) + ? WHERE posts.id = ?
+post.decrement!(:stock, by: 2)
+post.toggle!(:published)                                # writes the new value; toggle! runs no callbacks
+post.increment(:views).views                            # in memory only
+```
+
+They raise for a record that is not saved, `CQL::RecordNotFound` when its row is gone, `CQL::UnknownColumnError` for
+an attribute that is not a column, and `ArgumentError` for an attribute of another type (`increment(:title)`); the
+`!` forms then leave the record as it was. As with `attributes`, a value of another type than the attribute's is not
+assigned (`update_columns(views: "x")` writes the current views). The keys of `update_columns(name: ...)` are checked when the program
+compiles, the names given to the others when the call runs. With dirty tracking, the written columns count as saved.
+
 ## Update Many Rows
 
 ```crystal

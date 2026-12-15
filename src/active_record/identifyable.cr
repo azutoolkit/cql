@@ -102,6 +102,22 @@ module CQL
             @id = nil
           end
         {% end %}
+
+        # Two saved records are equal when they are of the same class and have the same primary key, whatever their
+        # other attributes hold: a record and a copy read later compare equal. A record that is not saved has no
+        # key to compare: it keeps the type's own equality (the same object for a class, the same values for a struct).
+        def ==(other : self) : Bool
+          mine, theirs = id, other.id
+          return super if mine.nil? || theirs.nil?
+          self.class == other.class && mine == theirs
+        end
+
+        # Hashes a saved record by its class and primary key, as `==` compares it.
+        def hash(hasher)
+          key = id
+          return super if key.nil?
+          key.hash(self.class.hash(hasher))
+        end
       end
     end
   end

@@ -22,6 +22,7 @@ require "./scopes"
 require "./transactional"
 require "./optimistic_locking"
 require "./pagination"
+require "./in_place_updates"
 
 module CQL
   alias Model = CQL::ActiveRecord::Model
@@ -75,6 +76,7 @@ module CQL
         include CQL::ActiveRecord::Updateable
         include CQL::ActiveRecord::Deleteable
         include CQL::ActiveRecord::Persistence
+        include CQL::ActiveRecord::InPlaceUpdates
         include CQL::ActiveRecord::Dependents
         include CQL::ActiveRecord::Relations
         include CQL::ActiveRecord::Scopes

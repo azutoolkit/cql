@@ -1272,16 +1272,20 @@
   status: partial
   evidence:
   - spec/operations/active_record/updateable_spec.cr
+  - spec/patterns/active_record/in_place_updates_spec.cr
   source:
   - src/active_record/updateable.cr
-  gap: Model.update!(id, **attrs) and instance update!(**attrs) write without validations/callbacks (update_columns-like, but instance form rewrites all columns unless
-    DirtyTracking); no update_attribute that runs callbacks.
+  gap: update_columns / update_column write the given columns of a saved record and its in-memory copy; no update_attribute that runs callbacks.
   phase: Phase 6 (persistence and associations)
 - id: core.increment-decrement-toggle-in-place-mutators-that-persist
   area: Core persistence & attributes
   feature: increment! / decrement! / toggle! (in-place mutators that persist)
-  status: missing
-  gap: No increment!/decrement!/toggle!.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/in_place_updates_spec.cr
+  source:
+  - src/active_record/in_place_updates.cr
+  gap: Write the column alone with no callbacks (toggle! too, unlike Rails, which saves); no touch option; the attribute name is checked when the call runs.
   phase: Phase 6 (persistence and associations)
 - id: core.class-level-find-find-by-primary-key
   area: Core persistence & attributes
@@ -1323,9 +1327,11 @@
 - id: core.non-bang-increment-decrement-toggle-in-memory-only
   area: Core persistence & attributes
   feature: Non-bang increment / decrement / toggle (in-memory only)
-  status: missing
-  gap: No increment/decrement/toggle helpers.
-  phase: Phase 6 (persistence and associations)
+  status: done
+  evidence:
+  - spec/patterns/active_record/in_place_updates_spec.cr
+  source:
+  - src/active_record/in_place_updates.cr
 - id: core.dirty-tracking-before-save-changes-to-save-will-save-change-
   area: Core persistence & attributes
   feature: Dirty tracking before save (changes_to_save / will_save_change_to_attribute?)
@@ -1358,17 +1364,21 @@
 - id: core.destroyed-record-guard-frozen-after-destroy-save-update-touc
   area: Core persistence & attributes
   feature: Destroyed-record guard (frozen after destroy; save/update/touch raise)
-  status: missing
+  status: partial
+  evidence:
+  - spec/patterns/active_record/in_place_updates_spec.cr
   source:
-  - src/active_record/deleteable.cr
-  gap: delete! sets destroyed? and clears the id, but save/update!/touch do not check destroyed (no frozen-record error).
+  - src/active_record/bound_model.cr
+  gap: save, update!, touch and the in-place writes raise CQL::DestroyedRecord after delete!; attributes can still be assigned (no frozen record).
   phase: Phase 6 (persistence and associations)
 - id: core.record-equality-and-hashing-eql-hash-by-class-and-primary-ke
   area: Core persistence & attributes
   feature: Record equality and hashing (==, eql?, hash by class and primary key)
-  status: missing
-  gap: No ==/hash by class and primary key; Crystal defaults apply (reference identity for classes, all fields for structs).
-  phase: Phase 6 (persistence and associations)
+  status: done
+  evidence:
+  - spec/patterns/active_record/in_place_updates_spec.cr
+  source:
+  - src/active_record/identifyable.cr
 - id: core.dup-clone-semantics-for-records
   area: Core persistence & attributes
   feature: dup / clone semantics for records
@@ -1413,13 +1423,11 @@
 - id: core.update-column-singular
   area: Core persistence & attributes
   feature: update_column (singular)
-  status: partial
+  status: done
   evidence:
-  - spec/operations/active_record/updateable_spec.cr
+  - spec/patterns/active_record/in_place_updates_spec.cr
   source:
-  - src/active_record/updateable.cr
-  gap: 'No update_column; equivalent is Model.update!(id, col: value), which skips validations/callbacks but does not update the in-memory record.'
-  phase: Phase 6 (persistence and associations)
+  - src/active_record/in_place_updates.cr
 - id: core.touch-and-time-options-on-touch-increment-decrement-toggle-u
   area: Core persistence & attributes
   feature: 'touch: and time: options on touch, increment!, decrement!, toggle!, update_counters'
@@ -1429,7 +1437,7 @@
   - spec/patterns/active_record/timestamp_manager_spec.cr
   source:
   - src/active_record/persistence.cr
-  gap: 'touch/touch_all take time:; increment!/decrement!/toggle!/update_counters do not exist, so no touch: option anywhere.'
+  gap: 'touch/touch_all take time:; increment!/decrement!/toggle!/update_counters take no touch: option.'
   phase: Phase 6 (persistence and associations)
 - id: core.saved-change-per-attribute-api-saved-change-to-attr-saved-ch
   area: Core persistence & attributes

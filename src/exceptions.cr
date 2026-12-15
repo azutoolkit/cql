@@ -44,6 +44,11 @@ module CQL
   class ReadOnlyRecord < Error
   end
 
+  # Raised when a record deleted with `delete!` (its id cleared) is saved, updated or touched: a save would insert
+  # the row again. A soft-deleted record keeps its id and is not refused.
+  class DestroyedRecord < Error
+  end
+
   # Raised by `sole` and `find_sole_by` when more than one record matches.
   class SoleRecordExceeded < Error
   end

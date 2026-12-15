@@ -406,6 +406,9 @@ module CQL::ActiveRecord
 
       # :nodoc:
       def check_writable!(action : String) : Nil
+        if action != "delete" && destroyed? && id.nil?
+          raise CQL::DestroyedRecord.new("#{self.class.name} was deleted: cannot #{action} it (a save would insert the row again)")
+        end
         return unless @cql_readonly
         raise CQL::ReadOnlyRecord.new("#{self.class.name} is read-only (read through `readonly` or marked with " \
                                       "`readonly!`): cannot #{action} it")

@@ -139,6 +139,16 @@ module CQL
         end
       end
 
+      # :nodoc: Takes the current values of *keys* as saved (`update_columns`, `increment!`, `toggle!`).
+      def mark_columns_saved(keys : Array(Symbol)) : Nil
+        saved = @persisted_attributes || return
+        current = attributes
+        keys.each do |key|
+          value = current[key]?
+          saved[key] = value.is_a?(Bytes) ? value.dup : value
+        end
+      end
+
       # Takes the current values as the saved ones. Byte slices are copied, so changing one in
       # place still counts as a change.
       def clear_changes! : Nil
