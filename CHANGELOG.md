@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Crystal enum properties on models (`property status : Status = Status::Open`). An enum is stored as its member's
+  underscored name in a text column (`"in_review"`, the spelling `enum_column` values use) and as its number
+  otherwise (as wide as the column; a `@[Flags]` enum refuses a text column), and read from either. Members are bound
+  the same way by keyword and typed `where` conditions, `create!`, `update!`, `update_all`, `update_columns`, `create_with`, `insert_all`,
+  `find_or_create_by` and `schema.update.set`; typed `pluck` reads them; the schema mapping check accepts an enum
+  property on a text or integer column. A stored value the enum does not have raises `DB::MappingException` naming
+  the members. Also reading a nilable enum through crystal-db (`rs.read(Status?)`), which raised before.
+
 - With `DirtyTracking`, what the last save wrote: `saved_changes` (`{old, new}` per attribute; an insert lists the
   id and every value that is not nil), `saved_changes?`, `saved_change_to?(name)`, `saved_change(name)` and
   `attribute_before_last_save(name)`, kept by `save`, `save!`, `update!` and the instance `create!`, left as they were

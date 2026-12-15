@@ -14,6 +14,7 @@ module CQL
     # Columns are discovered from typed getters, so an accessor exists exactly
     # when the model declares a scalar getter of that name.
     module TypedColumns
+      # Plus any enum type: a column of one is a `Col` of the enum.
       SCALAR_TYPES     = %w[String Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64 Float32 Float64 Bool Time UUID JSON::Any BigDecimal]
       INTERNAL_GETTERS = %w[destroyed run_destroy_callbacks run_after_destroy_callbacks]
 
@@ -37,7 +38,9 @@ module CQL
                 {% parts = method.return_type.stringify.gsub(/[()]/, "").split("|").map(&.strip).reject { |part| part == "::Nil" || part == "Nil" } %}
                 {% if parts.size == 1 %}
                   {% type = parts[0] == "Pk" ? pk : parts[0] %}
-                  {% if CQL::ActiveRecord::TypedColumns::SCALAR_TYPES.includes?(type) && !CQL::ActiveRecord::TypedColumns::INTERNAL_GETTERS.includes?(method.name.stringify) && !association_counts.includes?(method.name.stringify) %}
+                  {% node = !CQL::ActiveRecord::TypedColumns::SCALAR_TYPES.includes?(type) && type =~ /\A(::)?[A-Z]\w*(::[A-Z]\w*)*\z/ ? parse_type(type) : nil %}
+                  {% resolved = node.is_a?(Path) ? node.resolve? : nil %}
+                  {% if (CQL::ActiveRecord::TypedColumns::SCALAR_TYPES.includes?(type) || (resolved && resolved < ::Enum)) && !CQL::ActiveRecord::TypedColumns::INTERNAL_GETTERS.includes?(method.name.stringify) && !association_counts.includes?(method.name.stringify) %}
                     {% return_type = method.return_type.stringify %}
                     {% nilable = return_type.includes?("Nil") && method.name.stringify != "id" && method.name.stringify != owner_key.id.stringify %}
                     {% columns << {method.name.stringify, type, nilable} %}

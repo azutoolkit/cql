@@ -34,7 +34,12 @@ module CQL
             {% ivar_type = ivar.type.resolve %}
             {% is_uuid = ivar_type == UUID || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type == UUID }) %}
             {% is_decimal = ivar_type.stringify == "BigDecimal" || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type.stringify == "BigDecimal" }) %}
-            {% if is_uuid %}
+            {% is_enum = ivar_type < Enum || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type < Enum }) %}
+            {% if is_enum %}
+              # A member's name in a text column, its number otherwise (`CQL::EnumStorage`)
+              _val = @{{ ivar.id }}
+              hash[attribute_key({{ ivar.id }})] = _val.nil? ? nil : CQL::EnumStorage.value(_val, persistence_table.try(&.columns[attribute_key({{ ivar.id }})]?))
+            {% elsif is_uuid %}
               # Convert UUID to String for DB::Any compatibility
               _val = @{{ ivar.id }}
               hash[attribute_key({{ ivar.id }})] = _val.nil? ? nil : _val.to_s
@@ -117,7 +122,8 @@ module CQL
       end
 
       # A number of another width is converted instead of dropped: any integer into an integer
-      # attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` one.
+      # attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` one,
+      # a stored name or number into an enum attribute.
       private macro assign_converted_number(ivar, type)
         {% kind = type.resolve %}
         {% if kind < Int %}
@@ -128,6 +134,9 @@ module CQL
           if value.is_a?(String) || value.is_a?(Int) || value.is_a?(Float)
             CQL::Decimal.read(value).try { |decimal| @{{ivar}} = decimal }
           end
+        {% elsif kind < Enum %}
+          # A stored name or number; one the enum does not have is dropped, as a value of another type is
+          CQL::EnumStorage.member?({{kind}}, value).try { |member| @{{ivar}} = member }
         {% end %}
       end
 

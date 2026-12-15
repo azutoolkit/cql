@@ -142,7 +142,7 @@ module CQL::ActiveRecord
 
     def create!(**fields) : T
       ColumnCheck.keys!(T, fields, ColumnCheck::Assignable)
-      create!(fields.to_h.transform_values(&.as(DB::Any)))
+      create!(T.cql_bindings(fields))
     end
 
     def create!(record : T) : T
@@ -200,7 +200,7 @@ module CQL::ActiveRecord
 
     def update!(id, **fields)
       ColumnCheck.keys!(T, fields, ColumnCheck::Unjoined)
-      update!(id, fields.to_h.transform_values(&.as(DB::Any)))
+      update!(id, T.cql_bindings(fields))
     end
 
     def update_by(where_attrs, update_attrs)
@@ -358,7 +358,7 @@ module CQL::ActiveRecord
                     {% else %}
                       nil
                     {% end %}
-      values = rows.map { |row| row.to_h.transform_values(&.as(DB::Any)) }
+      values = rows.map { |row| T.cql_bindings(row) }
       BulkInsert.new(schema, table, values, generate_id, conflict, primary_key_column, T.name)
     end
 

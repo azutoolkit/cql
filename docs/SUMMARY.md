@@ -35,6 +35,7 @@
 - [Track Changes and Update Only Changed Columns](how-to/models/dirty-tracking.md)
 - [Use UUID and ULID Primary Keys](how-to/models/uuid-ulid-primary-keys.md)
 - [Store Exact Decimals](how-to/models/decimals.md)
+- [Store Enums](how-to/models/enums.md)
 
 ### Relationships
 

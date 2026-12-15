@@ -34,6 +34,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Track Changes and Update Only Changed Columns](models/dirty-tracking.md)
 - [Use UUID and ULID Primary Keys](models/uuid-ulid-primary-keys.md)
 - [Store Exact Decimals](models/decimals.md)
+- [Store Enums](models/enums.md)
 
 ## Relationships
 

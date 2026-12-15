@@ -13,6 +13,16 @@ module Expression
       InCondition.new(column, value)
     end
 
+    # Enum members are bound as `CQL::EnumStorage` stores them in the column: name or number.
+    def self.for(column : BaseColumn, value : Array(Enum)) : Condition
+      InCondition.new(column, value.map { |member| CQL::EnumStorage.value(member, column.column) })
+    end
+
+    # :ditto:
+    def self.for(column : BaseColumn, value : Enum) : Condition
+      Compare.new(column, "=", CQL::EnumStorage.value(value, column.column))
+    end
+
     def self.for(column : BaseColumn, value : Range) : Condition
       low, high = value.begin, value.end
       return Between.new(column, low.as(DB::Any), high.as(DB::Any)) unless low.nil? || high.nil? || value.excludes_end?

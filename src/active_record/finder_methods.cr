@@ -229,9 +229,7 @@ module CQL
         end
 
         private def attribute_hash(fields) : Hash(Symbol, DB::Any)
-          attributes = {} of Symbol => DB::Any
-          fields.each { |key, value| attributes[key] = value.as(DB::Any) }
-          attributes
+          T.cql_bindings(fields)
         end
 
         private def condition_hash(fields : Hash(Symbol, DB::Any)) : Hash(String | Symbol, DB::Any | Array(DB::Any))

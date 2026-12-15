@@ -87,7 +87,7 @@ module CQL
               unless is_nullable
                 raise CQL::Error.new("Column #{key} cannot be null")
               end
-            elsif value.class != expected_type
+            elsif !value.is_a?(Enum) && value.class != expected_type # an enum member is bound as its column stores it
               raise CQL::Error.new("Invalid type for column #{key}: expected #{expected_type}, got #{value.class}")
             end
           end

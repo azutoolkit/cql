@@ -71,8 +71,12 @@ module CQL
       # Getter types are written as the model spells them; schema columns use the resolved type.
       private TYPE_ALIASES = {"Bytes" => "Slice(UInt8)"}
 
+      private ENUM_COLUMN_TYPES = %w[String Int8 Int16 Int32 Int64 UInt8 UInt16 UInt32 UInt64]
+
       private def compatible_type?(expected_type : String, actual_type : String) : Bool
         return true if expected_type == actual_type
+        # An enum property is stored as its member's name or number
+        return ENUM_COLUMN_TYPES.includes?(expected_type) if actual_type == "Enum"
 
         # UUIDs are stored as strings by the existing UUID model adapter path,
         # while the public model getter exposes UUID for type safety.

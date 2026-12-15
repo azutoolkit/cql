@@ -236,10 +236,10 @@ module CQL
       resolved = [] of Expression::Setter
       setters.each do |k, v|
         column = find_column(k).writable!
-        val = if v.is_a?(JSON::Any)
-                v.to_json.as(DB::Any)
-              else
-                v.as(DB::Any)
+        val = case v
+              when JSON::Any then v.to_json.as(DB::Any)
+              when Enum      then CQL::EnumStorage.value(v, column)
+              else                v.as(DB::Any)
               end
         resolved << Expression::Setter.new(Expression::Column.new(column), val)
       end

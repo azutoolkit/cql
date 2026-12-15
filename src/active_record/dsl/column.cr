@@ -105,7 +105,7 @@ module CQL
         Expression::ConditionBuilder.new(Expression::Compare.new(@expression, operator, bindable(value)))
       end
 
-      # Values the database driver cannot bind directly (UUID, ULID, ...) travel as text.
+      # Values the database driver cannot bind directly (UUID, ULID, ...) travel as text, enums as they are stored.
       private def bindable(value : T) : DB::Any
         {% if DB::Any >= T %}
           value.as(DB::Any)
@@ -113,6 +113,8 @@ module CQL
           value.to_i64.as(DB::Any)
         {% elsif T.stringify == "BigDecimal" %}
           CQL::Decimal.text(value).as(DB::Any)
+        {% elsif T < Enum %}
+          CQL::EnumStorage.value(value, @expression.column)
         {% else %}
           value.to_s.as(DB::Any)
         {% end %}

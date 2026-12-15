@@ -1197,8 +1197,14 @@
 - id: core.enum-attributes-enum-attribute-macro
   area: Core persistence & attributes
   feature: Enum attributes (enum_attribute macro)
-  status: missing
-  gap: No enum attribute macro; attributes must be DB::Any values, so Crystal enum properties are not mapped (no scopes/predicates either).
+  status: done
+  evidence:
+  - spec/patterns/active_record/enum_attributes_spec.cr
+  - spec/postgres/enum_attributes_live_spec.cr
+  source:
+  - src/enum_storage.cr
+  - src/active_record/attributes.cr
+  gap: A Crystal enum property needs no macro; it is stored by name in a text column and by number otherwise. Predicates are the enum's own (status.closed?); no generated scopes or bang setters.
   phase: Phase 6 (persistence and associations)
 - id: core.normalization-normalizes-macro-before-validation-hook
   area: Core persistence & attributes

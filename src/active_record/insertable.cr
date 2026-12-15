@@ -58,7 +58,7 @@ module CQL
         end
 
         def self.insert_all(rows : Array(NamedTuple), batch_size : Int32? = nil) : Int64
-          insert_all(rows.map { |row| row.to_h.transform_values(&.as(DB::Any)) }, batch_size)
+          insert_all(rows.map { |row| cql_bindings(row) }, batch_size)
         end
 
         # Like `insert_all`, but a row whose *on_conflict* columns match an existing row updates it:
@@ -77,7 +77,7 @@ module CQL
         end
 
         def self.upsert_all(rows : Array(NamedTuple), on_conflict : Symbol | Array(Symbol), update : Array(Symbol)? = nil, batch_size : Int32? = nil) : Int64
-          upsert_all(rows.map { |row| row.to_h.transform_values(&.as(DB::Any)) }, on_conflict, update, batch_size)
+          upsert_all(rows.map { |row| cql_bindings(row) }, on_conflict, update, batch_size)
         end
 
         private def self._bulk_insert(rows : Array(Hash(Symbol, DB::Any)), conflict : CQL::ActiveRecord::BulkInsert::Conflict? = nil) : CQL::ActiveRecord::BulkInsert
@@ -152,9 +152,7 @@ module CQL
         # ```
         def self.create!(**fields) : {{@type.id}}
           CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Assignable)
-          attrs = {} of Symbol => DB::Any
-          fields.each { |key, value| attrs[key] = value.as(DB::Any) }
-          create!(attrs)
+          create!(cql_bindings(fields))
         end
 
         # Insert a model instance, without validations or callbacks, and set its new id

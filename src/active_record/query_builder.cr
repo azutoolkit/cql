@@ -1115,7 +1115,7 @@ module CQL
         # Values are `DB::Any` (pass a UUID as `.to_s`); the primary key cannot be set.
         def update_all(**attrs) : Int64
           ColumnCheck.keys!(T, attrs, ColumnCheck::Unjoined)
-          update_all(attrs.to_h.transform_values(&.as(DB::Any)))
+          update_all(T.cql_bindings(attrs))
         end
 
         # :ditto:

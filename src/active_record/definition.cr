@@ -125,6 +125,12 @@ module CQL
           new(**fields)
         end
 
+        # :nodoc:
+        # The values of *fields* as an insert or update binds them: enum members as their column stores them.
+        def self.cql_bindings(fields) : Hash(Symbol, DB::Any)
+          CQL::EnumStorage.bindings(fields, schema.tables[table]?)
+        end
+
         # As `build`, then yields the record so the block can set what the initializer does not take. A class
         # model only: a struct's block would get a copy.
         def self.build(**fields, & : {{@type.id}} ->)
@@ -237,6 +243,13 @@ module CQL
                     {% return_type = @type.constant(:CQL_PRIMARY_KEY_TYPE).stringify + " | ::Nil" %}
                   {% else %}
                     {% return_type = method.return_type.stringify %}
+                    {% parts = return_type.split("|").map(&.strip).reject { |part| part == "::Nil" || part == "Nil" } %}
+                    {% node = parts.size == 1 && parts[0] =~ /\A(::)?[A-Z]\w*(::[A-Z]\w*)*\z/ ? parse_type(parts[0]) : nil %}
+                    {% resolved = node.is_a?(Path) ? node.resolve? : nil %}
+                    # An enum is stored as a name or a number (`CQL::EnumStorage`)
+                    {% if resolved && resolved < ::Enum %}
+                      {% return_type = "Enum" %}
+                    {% end %}
                   {% end %}
                   {% getter_types[method.name] = return_type %}
                 {% end %}

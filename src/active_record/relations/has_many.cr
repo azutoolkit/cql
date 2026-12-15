@@ -249,7 +249,7 @@ module CQL::ActiveRecord::Relations
 
       # Named-tuple rows; see the hash overload.
       def insert_{{name.id}}_all(rows : Array(NamedTuple), batch_size : Int32? = nil) : Int64
-        insert_{{name.id}}_all(rows.map { |row| row.to_h.transform_values(&.as(DB::Any)) }, batch_size)
+        insert_{{name.id}}_all(rows.map { |row| {{type.id}}.cql_bindings(row) }, batch_size)
       end
 
       # Find associated records with given attributes
