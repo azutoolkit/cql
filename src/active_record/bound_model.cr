@@ -231,7 +231,7 @@ module CQL::ActiveRecord
     # statement: wrap the call in `transaction` for all or nothing); returns the rows changed. The columns are
     # checked first, so a wrong name raises even when no row is selected.
     def update_ids(ids : Array, attrs : Hash(Symbol, DB::Any)) : Int64
-      check_update_columns(attrs)
+      check_update_columns(attrs, "update_all")
       return 0_i64 if ids.empty?
       total = 0_i64
       key = declared_table.fetch_column(primary_key_column).expression
@@ -241,13 +241,44 @@ module CQL::ActiveRecord
       total
     end
 
-    private def check_update_columns(attrs : Hash(Symbol, DB::Any)) : Nil
-      raise ArgumentError.new("update_all needs at least one column") if attrs.empty?
+    # Adds each amount to its counter column on the rows with *ids* (see `update_ids` for the chunks); returns the
+    # rows changed. A table's version columns go up by one too, so a stale loaded record cannot be saved over the
+    # new counts.
+    def update_counter_ids(ids : Array, counters : Hash(Symbol, Int64)) : Int64
+      check_update_columns(counters.transform_values(&.as(DB::Any)), "update_counters")
+      check_numeric_columns(counters.keys)
+      counters = with_version_bump(counters)
+      return 0_i64 if ids.empty?
+      total = 0_i64
+      key = declared_table.fetch_column(primary_key_column).expression
+      IdChunks.each(ids, adapter.dialect.max_bind_params - counters.size) do |chunk|
+        total += update.increment(counters).where { key.in(chunk) }.commit.rows_affected
+      end
+      total
+    end
+
+    private def check_update_columns(attrs : Hash(Symbol, DB::Any), action : String) : Nil
+      raise ArgumentError.new("#{action} needs at least one column") if attrs.empty?
       if attrs.has_key?(primary_key_column)
-        raise ArgumentError.new("update_all cannot change the primary key #{primary_key_column} of #{T.name}: the rows are updated by key")
+        raise ArgumentError.new("#{action} cannot change the primary key #{primary_key_column} of #{T.name}: the rows are updated by key")
       end
       declared = declared_table
       attrs.each_key { |name| declared.fetch_column(name).writable! }
+    end
+
+    # A counter must be a number: SQLite would turn a text column's value into one.
+    private def check_numeric_columns(names : Array(Symbol)) : Nil
+      declared = declared_table
+      names.each do |name|
+        type = declared.fetch_column(name).strict_type
+        next if type <= Number || type.to_s == "CQL::Decimal"
+        raise ArgumentError.new("update_counters needs a numeric column: #{T.name}.#{name} is #{type}")
+      end
+    end
+
+    private def with_version_bump(counters : Hash(Symbol, Int64)) : Hash(Symbol, Int64)
+      declared_table.version_columns.each { |column| counters = counters.merge({column.name => 1_i64}) unless counters.has_key?(column.name) }
+      counters
     end
 
     def insert_all(rows : Array, batch_size : Int32? = nil)

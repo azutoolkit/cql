@@ -139,6 +139,23 @@ module CQL
       self
     end
 
+    # Adds each amount to its column where the row is updated (`views = COALESCE(views, 0) + ?`), atomically:
+    # a negative amount subtracts. Combines with `set`; a column given twice keeps the last.
+    #
+    # ```
+    # AcmeDB.update.table(:posts).increment(views: 1, likes: -1).where(id: 7).commit
+    # ```
+    def increment(**counters : Int)
+      increment(counters.to_h.transform_values(&.to_i64))
+    end
+
+    # :ditto:
+    def increment(counters : Hash(Symbol, Int64))
+      resolved = counters.map { |name, amount| Expression::Increment.new(Expression::Column.new(find_column(name).writable!), amount) }
+      resolved.each { |setter| assign(setter) }
+      self
+    end
+
     # Sets the WHERE clause using a block evaluated on an `Expression::FilterBuilder`,
     # where the table is reachable by name.
     # - **@return** [self] the current instance

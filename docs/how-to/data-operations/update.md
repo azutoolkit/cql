@@ -95,6 +95,24 @@ alone; an association does not filter them (add `where(deleted_at: nil)`). The u
 inserted in between is not changed, and a row changed in between is updated even if it no longer matches. Run it in
 a transaction at a stricter isolation level when that matters.
 
+## Increment Counters
+
+`update_counters` adds to columns in the database (`views = COALESCE(views, 0) + ?`), so two processes incrementing
+at once both count; a NULL counts as 0 and a negative amount subtracts. Like `update_all`, it skips validations,
+callbacks and timestamps, selects rows the same way, and returns how many changed. Records already loaded keep
+their old value until `reload!`; a table's version column (optimistic locking) goes up by one, so saving such a stale
+record raises instead of writing the old counts back. Each row is changed atomically, but the relation's conditions
+are not checked again in the `UPDATE` (`where("stock > 0").update_counters(stock: -1)` can still go below zero under
+concurrency), and only number columns are accepted:
+
+```crystal
+Post.update_counters(post.id!, comments_count: 1)                # one key, or an array of keys
+Post.where(id: ids).update_counters(views: 1, flags: -1)        # the rows a relation selects
+Post.increment_counter(:views, post.id!)                        # by: 1 unless given
+Post.decrement_counter(:stock, [a.id!, b.id!], by: 2)
+AppDB.update.table(:posts).increment(views: 1).where(id: 7).commit # on CQL::Update
+```
+
 ## Update Only Changed Columns
 
 With `include CQL::ActiveRecord::DirtyTracking`, `save` writes only the changed columns plus `updated_at`, and no `UPDATE` when nothing changed; see [Track Changes and Update Only Changed Columns](../models/dirty-tracking.md).

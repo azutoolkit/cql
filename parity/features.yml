@@ -1254,9 +1254,15 @@
 - id: core.update-counters-class-level-atomic-counter-increment-decreme
   area: Core persistence & attributes
   feature: update_counters (class-level atomic counter increment/decrement)
-  status: missing
-  gap: No update_counters / increment_counter / decrement_counter (atomic col = col + n needs a hand-written CQL::Update).
-  phase: Phase 6 (persistence and associations)
+  status: done
+  source:
+  - src/active_record/updateable.cr
+  - src/active_record/query_builder.cr
+  - src/update.cr
+  evidence:
+  - spec/patterns/active_record/update_counters_spec.cr
+  - spec/postgres/calculations_live_spec.cr
+  gap: 'No touch option (timestamps are not set); the relation''s conditions are not rechecked in the UPDATE; association collections do not forward it (use Model.where(fk: id)).'
 - id: core.update-attribute-update-columns-skip-validation-targeted-upd
   area: Core persistence & attributes
   feature: update_attribute / update_columns (skip-validation targeted update)

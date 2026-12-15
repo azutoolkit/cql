@@ -962,6 +962,21 @@ module CQL
           persistence_model.update_ids(selected_ids(ordered: false), attrs)
         end
 
+        # Adds each amount to its column on the rows this relation selects, in the database
+        # (`views = COALESCE(views, 0) + ?`, so concurrent increments add up), with no validations, callbacks or
+        # timestamps; returns how many rows changed. Rows are selected as `update_all` selects them; a negative
+        # amount subtracts: `Post.where(id: ids).update_counters(views: 1, flags: -1)`.
+        def update_counters(**counters : Int) : Int64
+          update_counters(counters.to_h.transform_values(&.to_i64))
+        end
+
+        # :ditto:
+        def update_counters(counters : Hash(Symbol, Int64)) : Int64
+          check_writable!("update_counters")
+          forget_loaded
+          persistence_model.update_counter_ids(selected_ids(ordered: false), counters)
+        end
+
         # How many records `delete_all` loads at a time when it has to run their destroy callbacks.
         DESTROY_BATCH_SIZE = 500
 

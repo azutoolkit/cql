@@ -123,4 +123,13 @@ module Expression
       visitor.visit(self)
     end
   end
+
+  # `column = COALESCE(column, 0) + amount`: the database adds *value* to what the row holds when the statement
+  # runs, so concurrent increments are not lost. A NULL counts as 0. For `UPDATE ... SET` only: in an upsert's
+  # `DO UPDATE` the bare column would be ambiguous.
+  class Increment < Setter
+    def initialize(column : BaseColumn, amount : Int64)
+      super(column, amount.as(DB::Any))
+    end
+  end
 end

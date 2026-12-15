@@ -595,6 +595,11 @@ module Expression
       io << ident(node.column.column) << " = " << bind(node.value)
     end
 
+    private def write(node : Increment, io : IO) : Nil
+      name = ident(node.column.column)
+      io << name << " = COALESCE(" << name << ", 0) + " << bind(node.value)
+    end
+
     def visit(node : Update) : String
       @query = String.build do |io|
         io << "UPDATE "

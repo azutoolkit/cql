@@ -150,6 +150,23 @@ module CQL
           query.update_all(**attrs)
         end
 
+        # Adds each amount to its counter column on the rows with *id* (one key or an array), atomically in the
+        # database, with no validations, callbacks or timestamps; returns how many rows changed:
+        # `Post.update_counters(post.id!, comments_count: 1)`. A negative amount subtracts.
+        def self.update_counters(id : Pk | Array(Pk), **counters : Int) : Int64
+          query.where_primary_key(id).update_counters(**counters)
+        end
+
+        # Adds *by* (default 1) to *column* on the rows with *id*: `Post.increment_counter(:views, post.id!)`.
+        def self.increment_counter(column : Symbol, id : Pk | Array(Pk), by amount : Int = 1) : Int64
+          query.where_primary_key(id).update_counters({column => amount.to_i64})
+        end
+
+        # Subtracts *by* (default 1) from *column* on the rows with *id*.
+        def self.decrement_counter(column : Symbol, id : Pk | Array(Pk), by amount : Int = 1) : Int64
+          increment_counter(column, id, by: -amount)
+        end
+
         # The earlier form: one UPDATE over the whole table, deleted rows included; returns the driver's result.
         #
         # ```

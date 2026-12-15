@@ -29,7 +29,7 @@ class CalcLiveOrder
   end
 end
 
-describe "grouped aggregates on a live PostgreSQL" do
+describe "grouped aggregates and update_counters on a live PostgreSQL" do
   it "reads keys and values with PostgreSQL's types" do
     require_postgres!
     CalcLiveDB.exec("DROP TABLE IF EXISTS calc_live_orders")
@@ -41,6 +41,9 @@ describe "grouped aggregates on a live PostgreSQL" do
       by_status.grouped_sum(:total, keys: String, as: Int64).should eq({"open" => nil, "paid" => 41_i64})
       by_status.grouped_maximum(:total, keys: String, as: Int32).should eq({"open" => nil, "paid" => 31})
       by_status.grouped_average(:total, keys: String, as: BigDecimal).should eq({"open" => nil, "paid" => BigDecimal.new("20.5")})
+      CalcLiveOrder.where(status: "open").update_counters(total: 3, year: -1).should eq(1)
+      CalcLiveOrder.find_by!(status: "open").try { |order| {order.total, order.year} }.should eq({3, 2025})
+      CalcLiveOrder.where(status: "open").update_all(year: 2026)
       CalcLiveOrder.group(:status, :year).order_by(status: :asc, year: :asc).grouped_count(keys: Tuple(String, Int32)).keys
         .should eq([{"open", 2026}, {"paid", 2025}, {"paid", 2026}])
     ensure

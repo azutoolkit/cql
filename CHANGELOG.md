@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `update_counters(views: 1, flags: -1)` on relations and `Model.update_counters(id_or_ids, ...)`,
+  `Model.increment_counter(:views, id, by: 1)` and `decrement_counter`: atomic `col = COALESCE(col, 0) + ?` updates
+  with no validations, callbacks or timestamps; only number columns, and a version column goes up by one.
+  `CQL::Update#increment` builds the same setter
+  (`Expression::Increment`).
 - Grouped aggregates as a `Hash`: `grouped_count`, `grouped_sum`, `grouped_average`, `grouped_minimum` and
   `grouped_maximum` on a grouped relation (`Post.group(:status).grouped_count(keys: String)`), with the key type
   (`keys:`, a `Tuple` type for several group columns) and value type (`as:`) given. `calculate(:sum, :views)` names
