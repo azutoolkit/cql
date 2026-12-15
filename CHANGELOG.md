@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With `DirtyTracking`, what the last save wrote: `saved_changes` (`{old, new}` per attribute; an insert lists the
+  id and every value that is not nil), `saved_changes?`, `saved_change_to?(name)`, `saved_change(name)` and
+  `attribute_before_last_save(name)`, kept by `save`, `save!`, `update!` and the instance `create!`, left as they were
+  by a failed save or a write in place, put back when the save of a class model is rolled back and emptied by
+  `reload!`. Also
+  `changes_to_save`, `has_changes_to_save?`, `will_save_change_to?(name)`, `attribute_change_to_be_saved(name)`,
+  `attribute_in_database(name)` / `attribute_was(name)`, `restore_attributes` (all or the named attributes) and
+  `clear_changes_information`. An unknown attribute name raises `ArgumentError` listing the model's attributes.
+- `first_or_initialize`, `first_or_create` (saved with `save`: validations and callbacks run) and `first_or_create!`
+  on relations and model classes, and a block on them and on `build` that sets up a newly built record. A block for
+  a struct model fails to compile, since it would set up a copy.
+
 - `update_columns` / `update_column` write the given columns of a saved record, and set them on it, with no
   validations, callbacks, timestamps or optimistic lock. `increment`, `decrement` and `toggle` change a number or a
   flag in memory; `increment!`, `decrement!` and `toggle!` also write that column, a counter in one statement that
@@ -327,6 +339,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A struct model with `DirtyTracking` is clean after the instance `create!` (`record.create!`); only the copy the
+  insert used was before, so its next `save` sent every column again.
 - A typed join block through a bound model (`User.on(binding).joins(:posts) { posts.title == "x" }`, and `left_joins`)
   compiled to an undefined-method error: `method_missing` forwarded the block without its column scope. A spec now
   requires a forward on the class and on the bound model for every typed-block relation method.

@@ -393,6 +393,34 @@ describe "CQL compile-time safety" do
     File.delete(db_path) if db_path && File.exists?(db_path)
   end
 
+  it "refuses a block that sets up a struct record, which would get a copy" do
+    success, _, error = Snippets.compile <<-CRYSTAL
+      require "./src/cql"
+
+      BlockDB = CQL::Schema.define(:block_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://:memory:") do
+        table :block_notes do
+          primary :id, Int64, auto_increment: true
+          text :body
+        end
+      end
+
+      struct BlockNote
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: BlockDB, table: :block_notes
+
+        property body : String = ""
+
+        def initialize
+        end
+      end
+
+      BlockNote.where(body: "x").first_or_initialize { |note| note.body = "y" }
+      CRYSTAL
+
+    success.should be_false
+    error.should contain("CQL: BlockNote is a struct, so a block would set up a copy of the record")
+  end
+
   describe "keyword keys" do
     preamble = <<-CRYSTAL
       require "./src/cql"

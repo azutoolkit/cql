@@ -1175,9 +1175,10 @@
   status: partial
   evidence:
   - spec/patterns/active_record/dirty_tracking_spec.cr
+  - spec/patterns/active_record/saved_changes_spec.cr
   source:
   - src/active_record/dirty_tracking.cr
-  gap: Opt-in DirtyTracking gives changed?, changes, attribute_changed?(name), changed_columns; no attribute_was / <attr>_was / <attr>_changed? / <attr>_change helpers.
+  gap: Opt-in DirtyTracking gives changed?, changes, attribute_changed?(name), attribute_was(name), changed_columns; no generated <attr>_was / <attr>_changed? / <attr>_change methods.
   phase: Phase 6 (persistence and associations)
 - id: core.attribute-api-virtual-attributes-default-values-converters
   area: Core persistence & attributes
@@ -1335,12 +1336,13 @@
 - id: core.dirty-tracking-before-save-changes-to-save-will-save-change-
   area: Core persistence & attributes
   feature: Dirty tracking before save (changes_to_save / will_save_change_to_attribute?)
-  status: partial
+  status: done
   evidence:
   - spec/patterns/active_record/dirty_tracking_spec.cr
+  - spec/patterns/active_record/saved_changes_spec.cr
   source:
   - src/active_record/dirty_tracking.cr
-  gap: changes / changed_columns / attribute_changed? cover pending changes; no changes_to_save, attribute_in_database or will_save_change_to_attribute? API.
+  gap: changes_to_save, has_changes_to_save?, will_save_change_to?(name), attribute_change_to_be_saved(name) and attribute_in_database(name) take the attribute name.
   phase: Phase 6 (persistence and associations)
 - id: core.single-table-inheritance-sti
   area: Core persistence & attributes
@@ -1442,10 +1444,12 @@
 - id: core.saved-change-per-attribute-api-saved-change-to-attr-saved-ch
   area: Core persistence & attributes
   feature: Saved-change per-attribute API (saved_change_to_<attr>?, saved_change_to_attribute, attribute_previously_was, <attr>_previously_changed?)
-  status: missing
+  status: done
+  evidence:
+  - spec/patterns/active_record/saved_changes_spec.cr
   source:
   - src/active_record/dirty_tracking.cr
-  gap: Changes are discarded on save (clear_changes!); no saved_changes, saved_change_to_<attr>?, attribute_previously_was.
+  gap: With DirtyTracking, saved_changes, saved_changes?, saved_change_to?(name), saved_change(name) and attribute_before_last_save(name) take the attribute name (no generated per-attribute methods).
   phase: Phase 6 (persistence and associations)
 - id: core.dirty-control-restore-attr-clear-changes-information-changes
   area: Core persistence & attributes
@@ -1453,10 +1457,10 @@
   status: partial
   evidence:
   - spec/patterns/active_record/dirty_tracking_spec.cr
+  - spec/patterns/active_record/saved_changes_spec.cr
   source:
   - src/active_record/dirty_tracking.cr
-  gap: clear_changes! (= changes_applied) and value-comparison in-place detection (Bytes copied) exist; no restore_<attr>!, clear_changes_information semantics, or
-    attribute_will_change!.
+  gap: restore_attributes (all or named), clear_changes_information, clear_changes! (= changes_applied) and value-comparison in-place detection exist; no attribute_will_change!, which is not needed as changes are found by comparing values.
   phase: Phase 6 (persistence and associations)
 - id: core.insert-insert-single-row-ar8
   area: Core persistence & attributes
@@ -1496,16 +1500,24 @@
 - id: core.first-or-create-first-or-create-first-or-initialize
   area: Core persistence & attributes
   feature: first_or_create / first_or_create! / first_or_initialize
-  status: missing
-  gap: No first_or_create / first_or_create! / first_or_initialize on QueryBuilder.
+  status: done
+  evidence:
+  - spec/patterns/active_record/saved_changes_spec.cr
+  source:
+  - src/active_record/finder_methods.cr
+  - src/active_record/queryable.cr
   phase: Phase 6 (persistence and associations)
 - id: core.new-build-with-initializer-block
   area: Core persistence & attributes
   feature: new / build with initializer block
-  status: missing
+  status: partial
+  evidence:
+  - spec/patterns/active_record/saved_changes_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
   source:
   - src/active_record/definition.cr
-  gap: build(**fields) and from_hash take no block (use Object#tap).
+  - src/active_record/finder_methods.cr
+  gap: build and first_or_* take a block on class models (a struct model is refused at compile time); create! takes no block.
   phase: Phase 6 (persistence and associations)
 - id: core.automatic-timestamps-created-at-updated-at-created-on-update
   area: Core persistence & attributes

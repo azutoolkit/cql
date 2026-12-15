@@ -191,9 +191,10 @@ module CQL
         # ```
         def update!
           check_writable!("update")
-          updated = persistence_model.update!(self)
-          self.attributes(updated.attributes)
-          self.clear_changes! if self.responds_to?(:clear_changes!)
+          saving_changes do
+            updated = persistence_model.update!(self)
+            self.attributes(updated.attributes)
+          end
           self
         end
 

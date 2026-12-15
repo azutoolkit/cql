@@ -141,6 +141,47 @@ module CQL
           T.from_hash(creation_attributes(fields)).with_binding(@query.schema.binding)
         end
 
+        # As `build`, then yields the record so the block can set what the arguments cannot. A class model only:
+        # a struct's block would get a copy.
+        def build(**fields, & : T ->) : T
+          CQL::ActiveRecord::BlockRecord.check!(T)
+          record = build(**fields)
+          yield record
+          record
+        end
+
+        # The relation's first record, or a new unsaved one from `build(**fields)`.
+        def first_or_initialize(**fields) : T
+          first || build(**fields)
+        end
+
+        # As `first_or_initialize`, yielding a newly built record (never a found one) to the block. A class model only.
+        def first_or_initialize(**fields, & : T ->) : T
+          first || build(**fields) { |record| yield record }
+        end
+
+        # The relation's first record, or one built from `build(**fields)` and saved with `save`: validations and
+        # callbacks run, so check `persisted?` (or `errors`) on the answer. Two callers can both miss and both
+        # insert: use `create_or_find_by` with a unique index for that.
+        def first_or_create(**fields) : T
+          first || saved_record(build(**fields), raise_on_failure: false)
+        end
+
+        # As `first_or_create`, yielding a newly built record to the block before it is saved. A class model only.
+        def first_or_create(**fields, & : T ->) : T
+          first || saved_record(build(**fields) { |record| yield record }, raise_on_failure: false)
+        end
+
+        # As `first_or_create`, but saved with `save!`: an invalid record raises `CQL::RecordInvalid`.
+        def first_or_create!(**fields) : T
+          first || saved_record(build(**fields), raise_on_failure: true)
+        end
+
+        # As `first_or_create!`, yielding a newly built record to the block before it is saved. A class model only.
+        def first_or_create!(**fields, & : T ->) : T
+          first || saved_record(build(**fields) { |record| yield record }, raise_on_failure: true)
+        end
+
         # The first record matching *fields*, or a new unsaved one from `build`: change it and call `save` to
         # run the validations and callbacks.
         def find_or_initialize_by(**fields) : T
@@ -172,6 +213,12 @@ module CQL
           created || raise CQL::Error.new("#{T.name}: create_or_find_by's transaction was rolled back")
         rescue ex : CQL::RecordNotUnique
           where(condition_hash(attributes.not_nil!)).first || raise ex
+        end
+
+        # A local, so a struct record keeps the id its save gives it.
+        private def saved_record(record : T, *, raise_on_failure : Bool) : T
+          raise_on_failure ? record.save! : record.save
+          record
         end
 
         # The relation's equality conditions, then the `create_with` attributes, then *fields*.

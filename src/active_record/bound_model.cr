@@ -128,6 +128,14 @@ module CQL::ActiveRecord
       T.build(**fields).with_binding(@binding)
     end
 
+    # As `build`, then yields the record (see `QueryBuilder#build`). A class model only.
+    def build(**fields, & : T ->) : T
+      CQL::ActiveRecord::BlockRecord.check!(T)
+      record = build(**fields)
+      yield record
+      record
+    end
+
     def create!(attributes : Hash(Symbol, DB::Any)) : T
       T.create!(attributes, self).with_binding(@binding)
     end

@@ -257,6 +257,36 @@ module CQL
           query.create_with(attributes)
         end
 
+        # The first record, or a new unsaved one (see `QueryBuilder#first_or_initialize`).
+        def self.first_or_initialize(**fields)
+          query.first_or_initialize(**fields)
+        end
+
+        # :ditto:
+        def self.first_or_initialize(**fields, & : {{@type.id}} ->)
+          query.first_or_initialize(**fields) { |record| yield record }
+        end
+
+        # The first record, or a new one saved with `save` (see `QueryBuilder#first_or_create`).
+        def self.first_or_create(**fields)
+          query.first_or_create(**fields)
+        end
+
+        # :ditto:
+        def self.first_or_create(**fields, & : {{@type.id}} ->)
+          query.first_or_create(**fields) { |record| yield record }
+        end
+
+        # The first record, or a new one saved with `save!` (see `QueryBuilder#first_or_create!`).
+        def self.first_or_create!(**fields)
+          query.first_or_create!(**fields)
+        end
+
+        # :ditto:
+        def self.first_or_create!(**fields, & : {{@type.id}} ->)
+          query.first_or_create!(**fields) { |record| yield record }
+        end
+
         # The first record matching *fields*, or a new unsaved one (see `QueryBuilder#find_or_initialize_by`).
         def self.find_or_initialize_by(**fields)
           query.find_or_initialize_by(**fields)

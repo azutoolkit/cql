@@ -96,9 +96,10 @@ module CQL
         # Override the standard update! method to use optimistic locking
         def update!
           check_writable!("update")
-          updated = persistence_model.update_with_lock!(self)
-          self.attributes(updated.attributes)
-          self.clear_changes! if self.responds_to?(:clear_changes!)
+          saving_changes do
+            updated = persistence_model.update_with_lock!(self)
+            self.attributes(updated.attributes)
+          end
           self
         end
 

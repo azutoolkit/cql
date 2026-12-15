@@ -282,8 +282,12 @@ module CQL
         # Already validated; the instance create! would validate again. A struct is inserted as a copy: the id
         # comes back from it.
         private def insert_record : Nil
-          self.id = persistence_model.create!(self).id!
-          self.clear_changes! if self.responds_to?(:clear_changes!)
+          saving_changes { self.id = persistence_model.create!(self).id! }
+        end
+
+        # Runs a write of this record. `DirtyTracking` replaces it to keep what the write changed.
+        private def saving_changes(&) : Nil
+          yield
         end
 
         # Automatically set timestamp fields before save

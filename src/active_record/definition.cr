@@ -125,6 +125,15 @@ module CQL
           new(**fields)
         end
 
+        # As `build`, then yields the record so the block can set what the initializer does not take. A class
+        # model only: a struct's block would get a copy.
+        def self.build(**fields, & : {{@type.id}} ->)
+          CQL::ActiveRecord::BlockRecord.check!(self)
+          record = new(**fields)
+          yield record
+          record
+        end
+
         # Builds a new, unsaved object from a hash of column values. The primary key is ignored, so a
         # hash from request params cannot make `save` update an existing row; pass
         # `with_primary_key: true` only for trusted data (a record that is then saved updates that row).

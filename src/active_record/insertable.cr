@@ -249,9 +249,7 @@ module CQL
           set_timestamps!
           validate!(:create)
 
-          # Create the record using the class method
-          record = {{@type.id}}.create!(self)
-          self.id = record.id!
+          saving_changes { self.id = {{@type.id}}.create!(self).id! }
           self
         end
       end

@@ -64,6 +64,27 @@ User.find_or_create_by(email: "ada@example.com")
 read it back by id. A model with its own `self.query` (a tenant filter, a soft-delete scope) reads it back through
 that scope, so a row outside the scope makes `create!` raise `DB::NoResultsError` after inserting.
 
+## Find the First Record or Create One
+
+```crystal
+# The relation's first record, or a new one from its equality conditions and the arguments, saved with `save`
+admin = User.where(role: "admin").first_or_create(name: "Root", email: "root@example.com")
+admin.persisted? # => false when the validations failed: check admin.errors
+
+User.where(role: "admin").first_or_create!(name: "Root", email: "root@example.com") # save!: raises when invalid
+User.where(role: "admin").first_or_initialize(name: "Root")                         # built, not saved
+
+# A block sets up a newly built record before it is saved; a found record is not yielded
+User.where(role: "admin").first_or_create! do |user|
+  user.name = "Root"
+  user.email = "root@example.com"
+end
+
+User.where(role: "admin").build(name: "Root") { |user| user.email = "root@example.com" }
+```
+
+`first_or_create` and `first_or_create!` run validations and callbacks, as `save` does. Two callers can both miss and both insert: use `create_or_find_by` with a unique index for that. A block works for a class model only: for a struct the block gets a copy, so compilation fails and says so.
+
 {% hint style="danger" %}
 `User.create!(**fields)`, `find_or_create_by` and `create_or_find_by` run no validations and no callbacks: `User.create!(name: "", email: "nope")` inserts the row. Use `User.new(...).save` (or `find_or_initialize_by` then `save`) when the rules must hold.
 {% endhint %}
