@@ -192,6 +192,21 @@ module CQL
           query.optimizer_hints(*hints)
         end
 
+        # The cache key of the model's query (see `QueryBuilder#cache_key`).
+        def self.cache_key : String
+          query.cache_key
+        end
+
+        # The cache version of the model's rows (see `QueryBuilder#cache_version`).
+        def self.cache_version : String
+          query.cache_version
+        end
+
+        # :ditto:
+        def self.cache_key_with_version : String
+          query.cache_key_with_version
+        end
+
         # The plan of the model's query (see `QueryBuilder#explain`).
         def self.explain(analyze : Bool = false) : String
           query.explain(analyze)

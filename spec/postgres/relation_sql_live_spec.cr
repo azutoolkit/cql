@@ -10,6 +10,7 @@ RelSqlLiveDB = CQL::Schema.define(
   table :rel_sql_live_jobs do
     primary :id, Int64, auto_increment: true
     text :state
+    timestamp :updated_at, null: true
   end
 end
 
@@ -18,6 +19,7 @@ class RelSqlLiveJob
   db_context schema: RelSqlLiveDB, table: :rel_sql_live_jobs
 
   property state : String = ""
+  property updated_at : Time?
 
   def initialize(@state = "")
   end
@@ -52,6 +54,10 @@ describe "lock and explain on a live PostgreSQL" do
         RelSqlLiveJob.where(id: all_ids.last).lock(skip_locked: true).exists?.should be_true
       end
       RelSqlLiveJob.where(state: "ready").explain.should contain("rel_sql_live_jobs")
+      RelSqlLiveJob.cache_version.should match(/\A3-\d{20}\z/)
+      RelSqlLiveJob.order_by(id: :asc).limit(2).cache_version.should match(/\A2-\d{20}\z/)
+      # A window ordered by a column the version does not select: no DISTINCT in the subquery, so PostgreSQL accepts it
+      RelSqlLiveJob.where(state: "ready").order_by(state: :desc).limit(2).cache_version.should match(/\A2-\d{20}\z/)
     ensure
       release.send(nil)
       Fiber.yield

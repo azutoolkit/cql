@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `cache_key`, `cache_version` and `cache_key_with_version` on relations and model classes. The key is the schema,
+  the table and the MD5 of the query's SQL and parameters (a lock, comments and hints leave it unchanged); the
+  version is the number of the model's records and their latest `updated_at`, read in one query over the relation
+  (its joins, order and window kept) reduced to its primary key and `updated_at`, counting distinct keys (a join
+  counts each record once, a select list is ignored), or the count alone without an `updated_at` column. A grouped
+  relation, and a DISTINCT one with a window, raise `ArgumentError`.
 - `annotate("comment", ...)` and `optimizer_hints("HINT", ...)` on `CQL::Query`, relations and model classes:
   `/* comment */` after the statement and `/*+ HINT */` after `SELECT` (new dialect hooks `format_annotation` and
   `format_optimizer_hints`). Text containing `/*`, `*/`, line breaks or control characters raises `ArgumentError`.

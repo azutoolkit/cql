@@ -3413,14 +3413,14 @@
 - id: query.to-sql-cache-key-cache-version-on-relations
   area: Query interface
   feature: to_sql / cache_key / cache_version on relations
-  status: partial
+  status: done
   evidence:
+  - spec/patterns/active_record/cache_key_spec.cr
   - spec/patterns/active_record/query_builder_spec.cr
   - spec/patterns/active_record/custom_primary_key_spec.cr
   source:
   - src/active_record/query_builder.cr
-  gap: to_sql and to_sql_with_params exist; no cache_key or cache_version on relations.
-  phase: Phase 4 (query parity)
+  - src/active_record/relation_sql.cr
 - id: raw.model-find-by-sql-sql-binds-hydrates-model-instances
   area: Raw SQL
   feature: Model.find_by_sql(sql, binds) hydrates model instances

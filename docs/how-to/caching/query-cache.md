@@ -101,6 +101,28 @@ class Post
 end
 ```
 
+## Key by What the Rows Are
+
+A relation's `cache_key_with_version` changes when its records do, so a key built from it needs no invalidation
+code. `cache_key` names the query (`app_db/posts/query-<md5 of its SQL and parameters>`; a lock, comments and hints
+leave it unchanged), and `cache_version` is the number of records and their latest `updated_at`, read in one query:
+
+```crystal
+recent = Post.where(published: true).order_by(id: :desc).limit(20)
+recent.cache_key_with_version # => "app_db/posts/query-1b2c...-20-20261215101500123000" (20 records, latest updated_at)
+
+# A hit returns the stored JSON as JSON::Any (see Cache a Result)
+CQL::Cache::Cache.with_cache(recent.cache_key_with_version) { recent.map(&.title) }
+```
+
+`cache_version` counts the model's records: a join counts each once and a select list is ignored (a window ordered
+by a select alias fails). It only sees changes that move `updated_at`: an `update_all` or raw `UPDATE` that leaves
+it alone is missed, and so is a delete followed by an insert with an older `updated_at`. The timestamp has the
+column's precision (milliseconds on SQLite, whole seconds on a MySQL `DATETIME` without fractional digits), so two
+edits within one tick look the same. A table without `updated_at` is versioned by its count alone. A grouped
+relation, and a DISTINCT one with `limit` or `offset`, raise `ArgumentError`. The key names the schema, not the
+database URL: two databases behind one schema name share keys.
+
 ## Fragment Cache and Tag Invalidation
 
 ```crystal
