@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-15
+
 ### Changed
 
 - SQLite: a prepared statement keeps the column names it has read, so mapping a row no longer builds a String per column. The names are checked against SQLite's on every read, so a statement whose columns change (`SELECT *` after `ALTER TABLE`) reads the new ones. Applies when `sqlite3` is required before `cql`.
