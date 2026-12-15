@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `has_secure_password` (default `password`, or a named one such as `:recovery_password`): `password=` stores a
+  bcrypt digest in `<name>_digest` (left out of JSON and YAML) and keeps the password in memory only (never in the
+  database, JSON or YAML; `[FILTERED]` when inspected); `authenticate(password)` / `authenticate_<name>(password)`
+  return the record or nil (also for a malformed digest); rules for a password on create and after it was set to nil,
+  at most 72 bytes and a matching `<name>_confirmation` (`validations: false` skips them).
+  `CQL::ActiveRecord::SecurePassword.cost` sets the bcrypt cost (4 to 31). The class and bound `create!(**fields)`
+  refuse such an attribute at compile time, since they insert columns only and would drop the password.
+- `has_secure_token :name, length: 24`: a random Base58 token set when the record is inserted while it is nil or
+  empty (by `save` before validation, the instance and class `create!`, `find_or_create_by` and association
+  `create`; not `insert_all` / `upsert_all`), and `regenerate_<name>`, which saves a new one and keeps the old one
+  when the save fails.
 - Crystal enum properties on models (`property status : Status = Status::Open`). An enum is stored as its member's
   underscored name in a text column (`"in_review"`, the spelling `enum_column` values use) and as its number
   otherwise (as wide as the column; a `@[Flags]` enum refuses a text column), and read from either. Members are bound

@@ -215,6 +215,7 @@ module CQL
 
           # A record with an id is updated, even a soft-deleted one, whose `persisted?` is false
           context = new_record? ? :create : :update
+          fill_secure_tokens! if context == :create
           reset_errors
           return false unless run_callbacks(:before_validation, context)
           return false unless validation_passed?(run_validations(nil, fresh: false), strict)

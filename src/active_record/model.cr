@@ -24,6 +24,8 @@ require "./transactional"
 require "./optimistic_locking"
 require "./pagination"
 require "./in_place_updates"
+require "./secure_token"
+require "./secure_password"
 
 module CQL
   alias Model = CQL::ActiveRecord::Model
@@ -83,6 +85,8 @@ module CQL
         include CQL::ActiveRecord::Scopes
         include CQL::ActiveRecord::Transactional
         include CQL::ActiveRecord::Pagination
+        include CQL::ActiveRecord::SecureToken
+        include CQL::ActiveRecord::SecurePassword
       end
 
       macro finished

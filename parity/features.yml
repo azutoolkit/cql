@@ -1234,8 +1234,9 @@
 - id: core.secure-tokens-has-secure-token
   area: Core persistence & attributes
   feature: Secure tokens (has_secure_token)
-  status: missing
-  gap: No has_secure_token.
+  status: done
+  evidence:
+  - spec/patterns/active_record/secure_attributes_spec.cr
   phase: Phase 6 (persistence and associations)
 - id: core.token-for-generates-token-for-find-by-token-for-ar8-data-inv
   area: Core persistence & attributes
@@ -1546,8 +1547,10 @@
 - id: core.has-secure-password-activemodel-securepassword
   area: Core persistence & attributes
   feature: has_secure_password (ActiveModel::SecurePassword)
-  status: missing
-  gap: No has_secure_password (password digest / authenticate).
+  status: partial
+  evidence:
+  - spec/patterns/active_record/secure_attributes_spec.cr
+  gap: No password_challenge, password reset tokens (generates_token_for) or password_salt.
   phase: Phase 6 (persistence and associations)
 - id: core.exception-taxonomy-recordinvalid-recordnotunique-recordnotfo
   area: Core persistence & attributes

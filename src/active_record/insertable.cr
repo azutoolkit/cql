@@ -110,6 +110,7 @@ module CQL
           table = {{@type.id}}.table
           table_columns = schema.fetch_table(table, model: {{@type.id}}.name).columns
           insertable_attrs = attrs.select { |key, _| key != primary_key_column && table_columns.has_key?(key) }
+          fill_secure_tokens(insertable_attrs)
 
           {% if Pk == UUID %}
             # Stored as a String for SQLite compatibility
@@ -151,7 +152,7 @@ module CQL
         # user = User.create!(name: "Alice", email: "alice@example.com")
         # ```
         def self.create!(**fields) : {{@type.id}}
-          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Assignable)
+          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Inserted)
           create!(cql_bindings(fields))
         end
 
@@ -167,6 +168,7 @@ module CQL
         # ```
         def self.create!(record : {{@type.id}}) : {{@type.id}}
           record.check_writable!("create")
+          record.fill_secure_tokens!
           undo_insert = record.persistence_snapshot
           schema = record.persistence_schema
           record.ensure_exact_decimals!
@@ -240,11 +242,12 @@ module CQL
         end
 
         # Validate this record as `:create` and insert it, with its timestamps set as `save` sets them
-        # (`set_timestamps!` comes from `Persistence`); no callbacks run.
+        # (`set_timestamps!` comes from `Persistence`) and its `has_secure_token` attributes filled; no callbacks run.
         # - **@return** [{{@type.id}}] The record, with its new id
         # - **@raise** [CQL::RecordInvalid] If validation fails
         def create!
           set_timestamps!
+          fill_secure_tokens!
           validate!(:create)
 
           saving_changes { self.id = {{@type.id}}.create!(self).id! }

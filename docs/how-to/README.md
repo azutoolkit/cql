@@ -35,6 +35,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Use UUID and ULID Primary Keys](models/uuid-ulid-primary-keys.md)
 - [Store Exact Decimals](models/decimals.md)
 - [Store Enums](models/enums.md)
+- [Store Passwords and Secure Tokens](models/secure-passwords-and-tokens.md)
 
 ## Relationships
 

@@ -14,6 +14,11 @@ module CQL
       # confirmation).
       struct Assignable; end
 
+      # The keys of a direct insert (the class `create!(**fields)`): as `Assignable`, except a `has_secure_password`
+      # attribute. The insert writes columns only, so the password would be dropped without a word: naming one is an
+      # error that says to set it on a record and save that instead.
+      struct Inserted; end
+
       # Does nothing at run time. At compile time, raises when a key of *fields* is not a column of *model*: a stored
       # instance variable (under its `DB::Field` key when it has one) or `id`, plus, for `Assignable`, an ignored
       # instance variable that has a setter. A qualified key (`"posts.title"`) is left to the lookup at run time.
@@ -26,21 +31,26 @@ module CQL
         {%
           # `id` names the primary key whatever its column; writes never assign it, but taking it there is harmless
           columns = ["id"]
+          unstored = [] of Nil
           M.instance_vars.each do |ivar|
             field = ivar.annotation(::DB::Field)
             name = ivar.name.stringify
             if CQL::ActiveRecord::TypedColumns::INTERNAL_GETTERS.includes?(name)
               # the record's own state, not an attribute
             elsif field && field[:ignore]
-              columns << name if K == Assignable && M.has_method?(name + "=")
+              columns << name if (K == Assignable || K == Inserted) && M.has_method?(name + "=")
+              unstored << name if ivar.type.union_types.any? { |type| type.name == "CQL::ActiveRecord::SecurePassword::Plaintext" }
             elsif name != "cql_readonly"
               columns << (field && field[:key] ? field[:key].id.stringify : name)
             end
           end
           N.keys.each do |key|
+            if K == Inserted && unstored.includes?(key.stringify)
+              raise "CQL: #{M}.create!(**fields) inserts columns directly, without callbacks, so `#{key.id}`, which the database does not store, would be lost. Set it on a record and save that: `record.#{key.id} = ...` then `record.save!`."
+            end
             unless key.stringify.includes?(".") || columns.includes?(key.stringify)
               hash_form = "the Hash form (`{:#{key.id} => value}`) for a column the model does not map."
-              hint = K == Assignable ? "Declare it as a property (one the database does not store: `@[DB::Field(ignore: true)]` with a setter)." : (K == Unjoined ? "Use " + hash_form : "Qualify a joined table's column (`\"posts.#{key.id}\":`), or use " + hash_form)
+              hint = (K == Assignable || K == Inserted) ? "Declare it as a property (one the database does not store: `@[DB::Field(ignore: true)]` with a setter)." : (K == Unjoined ? "Use " + hash_form : "Qualify a joined table's column (`\"posts.#{key.id}\":`), or use " + hash_form)
               raise "CQL: #{M} has no column `#{key.id}`. Its columns: #{columns.uniq.sort.join(", ").id}. #{hint.id}"
             end
           end

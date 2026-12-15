@@ -578,4 +578,51 @@ describe "CQL compile-time safety" do
       end
     end
   end
+  describe "secure attributes" do
+    preamble = <<-CRYSTAL
+      require "./src/cql"
+
+      SecureCheckDB = CQL::Schema.define(:secure_check, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./secure_check.db") do
+        table :accounts do
+          primary :id, Int64, auto_increment: true
+          text :email
+          text :password_digest
+        end
+      end
+
+      class SecureCheckAccount
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: SecureCheckDB, table: :accounts
+
+        property email : String = ""
+        has_secure_password
+
+        def initialize
+        end
+      end
+      CRYSTAL
+
+    it "compiles a model with a password and builds it" do
+      success, _, error = Snippets.compile(preamble + "\nSecureCheckAccount.build { |record| record.password = \"x\" }.valid?\n")
+      success.should be_true, error
+    end
+
+    it "refuses a password given to the class create!, which would drop it" do
+      success, _, error = Snippets.compile(preamble + "\nSecureCheckAccount.create!(email: \"a\", password: \"x\")\n")
+      success.should be_false
+      error.should contain("SecureCheckAccount.create!(**fields) inserts columns directly, without callbacks, so `password`")
+    end
+
+    it "refuses a password given to a bound model's create!" do
+      success, _, error = Snippets.compile(preamble + "\nSecureCheckAccount.on(SecureCheckDB.binding).create!(email: \"a\", password: \"x\")\n")
+      success.should be_false
+      error.should contain("inserts columns directly, without callbacks, so `password`")
+    end
+
+    it "refuses a token shorter than 24 characters" do
+      success, _, error = Snippets.compile(preamble + "\nclass ShortToken\n  include CQL::ActiveRecord::Model(Int64)\n  db_context schema: SecureCheckDB, table: :accounts\n  has_secure_token :api_token, length: 12\nend\n")
+      success.should be_false
+      error.should contain("`length:` for `api_token` must be at least 24, got 12")
+    end
+  end
 end

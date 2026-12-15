@@ -141,7 +141,7 @@ module CQL::ActiveRecord
     end
 
     def create!(**fields) : T
-      ColumnCheck.keys!(T, fields, ColumnCheck::Assignable)
+      ColumnCheck.keys!(T, fields, ColumnCheck::Inserted)
       create!(T.cql_bindings(fields))
     end
 
