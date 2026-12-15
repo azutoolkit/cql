@@ -754,6 +754,16 @@ module CQL
           query.pick(column, as: as_kind)
         end
 
+        # Typed `pluck { name }` / `pluck { {id, name} }` over every row (see `QueryBuilder#pluck(&)`).
+        def self.pluck(&)
+          query.pluck { |columns| with columns yield columns }
+        end
+
+        # Typed `pick { {id, name} }`: the first row's columns, or nil.
+        def self.pick(&)
+          query.pick { |columns| with columns yield columns }
+        end
+
         # Get array of primary key values
         # - **@return** [Array] Array of primary key values
         def self.ids(as as_kind = Int64)

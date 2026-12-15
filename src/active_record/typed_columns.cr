@@ -36,14 +36,16 @@ module CQL
                 {% if parts.size == 1 %}
                   {% type = parts[0] == "Pk" ? pk : parts[0] %}
                   {% if CQL::ActiveRecord::TypedColumns::SCALAR_TYPES.includes?(type) && !CQL::ActiveRecord::TypedColumns::INTERNAL_GETTERS.includes?(method.name.stringify) && !association_counts.includes?(method.name.stringify) %}
-                    {% columns << {method.name.stringify, type} %}
+                    {% return_type = method.return_type.stringify %}
+                    {% nilable = return_type.includes?("Nil") && method.name.stringify != "id" && method.name.stringify != owner_key.id.stringify %}
+                    {% columns << {method.name.stringify, type, nilable} %}
                   {% end %}
                 {% end %}
               {% end %}
             {% end %}
 
             {% if pk == "UUID" && !columns.any? { |column| column[0] == "id" } %}
-              {% columns << {"id", "UUID"} %}
+              {% columns << {"id", "UUID", false} %}
             {% end %}
 
             struct Columns
@@ -52,7 +54,8 @@ module CQL
 
               {% for column in columns %}
                 {% type = column[1] %}
-                {% klass = type == "String" ? "CQL::DSL::TextCol" : (type == "JSON::Any" ? "CQL::DSL::JsonCol" : "CQL::DSL::Col(" + type + ")") %}
+                {% prefix = column[2] ? "CQL::DSL::Nullable" : "CQL::DSL::" %}
+                {% klass = type == "String" ? prefix + "TextCol" : (type == "JSON::Any" ? prefix + "JsonCol" : prefix + "Col(" + type + ")") %}
                 def {{ column[0].id }} : {{ klass.id }}
                   {{ klass.id }}.new(::Expression::Column.new({{ owner }}.cql_column(:{{ column[0].id }}), alias_name: @table_alias))
                 end

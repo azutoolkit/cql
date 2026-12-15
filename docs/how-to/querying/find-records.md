@@ -134,6 +134,23 @@ takes the scope's equality conditions (`where(published: true)` gives `published
 
 ## Read Values Without Records
 
+Name the columns in a block and the compiler types the result from the model's properties; a nullable property
+reads as `T?`, and a joined model's columns are reached by its association:
+
+```crystal
+User.where(active: true).pluck { email }            # => Array(String)
+User.order_by(id: :asc).pluck { {id, nickname} }    # => Array({Int64, String?})
+# SELECT users.id AS pluck_0, users.nickname AS pluck_1 FROM users ORDER BY users.id ASC
+Post.joins(:user).pluck { {title, user.name} }      # => Array({String, String})
+Post.left_joins(:user).pluck { {title, user.name.nullable} } # => Array({String, String?})
+User.order_by(id: :desc).pick { {id, email} }       # => {Int64, String}? (the newest row)
+```
+
+After `left_joins`, a row with no match reads NULL in the joined columns: mark them `.nullable`, or the read raises
+`DB::Error` naming the fix. The block's columns replace any earlier `select`.
+
+The `Symbol` forms name the result type with `as:`:
+
 ```crystal
 User.where(active: true).pluck(:email, as: String)  # => ["ada@example.com", ...]
 # SELECT users.email FROM users WHERE users.active = ?

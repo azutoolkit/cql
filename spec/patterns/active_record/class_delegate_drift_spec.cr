@@ -40,7 +40,7 @@ describe "model class methods and QueryBuilder" do
   end
 
   it "forwards every typed-block relation method from the class and the bound model" do
-    TYPED_BLOCK_METHODS.should eq %w[having joins left_joins where]
+    TYPED_BLOCK_METHODS.should eq %w[having joins left_joins pick pluck where]
     (TYPED_BLOCK_METHODS - CLASS_BLOCK_METHODS).should be_empty
     (TYPED_BLOCK_METHODS - BOUND_BLOCK_METHODS).should be_empty
   end

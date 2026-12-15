@@ -189,7 +189,8 @@ User.where("lower(email) = ?", "grace@example.com").all
 User.query.joins(:posts) { posts.published == true }.order_by(created_at: :desc).select(:id, :name).to_a
 User.page(2, per_page: 20)                 # Array(User)
 User.preload(:posts).all                   # has_many, belongs_to, has_one
-User.where(active: true).pluck(:email, as: String)
+User.where(active: true).pluck { email }    # Array(String), typed from the model
+User.order_by(id: :asc).pluck { {id, name} } # Array({Int64, String})
 User.active.adults.all                     # scopes chain
 User.where(active: true).find_each(batch_size: 1000) { |user| user.name }
 ```

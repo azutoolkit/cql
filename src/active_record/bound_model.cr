@@ -56,6 +56,16 @@ module CQL::ActiveRecord
       query.where { condition }
     end
 
+    # Typed `pluck { {id, name} }` through this handle.
+    def pluck(&)
+      query.pluck { |columns| with columns yield columns }
+    end
+
+    # Typed `pick { {id, name} }` through this handle.
+    def pick(&)
+      query.pick { |columns| with columns yield columns }
+    end
+
     def having(&)
       columns = T.cql_columns
       condition = with columns yield columns

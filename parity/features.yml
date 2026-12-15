@@ -3365,10 +3365,12 @@
   evidence:
   - spec/patterns/active_record/queryable_spec.cr
   - spec/operations/active_record/queryable_spec.cr
+  - spec/patterns/active_record/typed_pluck_spec.cr
+  - spec/postgres/typed_pluck_live_spec.cr
   source:
   - src/active_record/query_builder.cr
-  gap: Results are typed through as:, but pluck/pick accept column Symbols only, no SQL expressions.
-  phase: Phase 4 (query parity)
+  gap: pluck { {id, name} } is typed from the model's properties and pluck(:col, as:) by the caller; neither takes an SQL expression (aggregates, functions).
+  phase: Phase 5 (compile-time safety)
 - id: query.implicit-ordering-of-unordered-relations-implicit-order-colu
   area: Query interface
   feature: implicit ordering of unordered relations (implicit_order_column)

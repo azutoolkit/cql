@@ -11,6 +11,12 @@ module CQL
       def initialize(@expression : Expression::BaseColumn)
       end
 
+      # The same column, read as `T?` by `pluck`: for a column of a `left_joins` association, which a row with no
+      # match reads as NULL.
+      def nullable : NullableCol(T)
+        NullableCol(T).new(@expression)
+      end
+
       {% for name, sql in {"==" => "=", "!=" => "!=", "<" => "<", "<=" => "<=", ">" => ">", ">=" => ">=",
                            "eq" => "=", "neq" => "!=", "lt" => "<", "lte" => "<=", "gt" => ">", "gte" => ">="} %}
         def {{ name.id }}(value : T) : Expression::ConditionBuilder
@@ -119,6 +125,11 @@ module CQL
 
     # String columns add pattern matching.
     class TextCol < Col(String)
+      # :inherit:
+      def nullable : NullableTextCol
+        NullableTextCol.new(@expression)
+      end
+
       def like(pattern : String) : Expression::ConditionBuilder
         @expression.like(pattern)
       end
@@ -158,6 +169,11 @@ module CQL
 
     # JSON columns add document predicates.
     class JsonCol < Col(JSON::Any)
+      # :inherit:
+      def nullable : NullableJsonCol
+        NullableJsonCol.new(@expression)
+      end
+
       def json_eq(path : Expression::JsonPath::Segment | Array(Expression::JsonPath::Segment), value : String | Int | Float | Bool) : Expression::ConditionBuilder
         @expression.json_eq(path, value)
       end
@@ -165,6 +181,62 @@ module CQL
       def json_contains(value) : Expression::ConditionBuilder
         @expression.json_contains(value)
       end
+    end
+
+    # Marks the column classes of nullable properties, so a typed `pluck` reads them as `T?`.
+    module Nullable
+    end
+
+    # A nullable column (`property age : Int32?`): the same predicates, read as `T?` by `pluck`.
+    class NullableCol(T) < Col(T)
+      include Nullable
+    end
+
+    # :ditto:
+    class NullableTextCol < TextCol
+      include Nullable
+    end
+
+    # :ditto:
+    class NullableJsonCol < JsonCol
+      include Nullable
+    end
+
+    # Reads the current column of *rs* as *kind* (which may include `Nil`), as models read it: UUIDs from native
+    # values or text, JSON from its text.
+    def self.read(rs : DB::ResultSet, kind : U.class) : U forall U
+      {% begin %}
+        {% base = U.union? ? U.union_types.reject { |type| type == Nil }.first : U %}
+        {% if base == UUID || base == JSON::Any %}
+          {% if base == UUID %}
+            result = rs.read(UUID | String | Nil).try { |value| UUID.new(value.to_s) }
+          {% else %}
+            # Text on SQLite and MySQL, a parser from crystal-pg, a parsed document from the native PostgreSQL engine
+            result = case value = rs.read(JSON::Any | JSON::PullParser | String | Nil)
+                     when String           then JSON.parse(value)
+                     when JSON::PullParser then JSON::Any.new(value)
+                     else                       value
+                     end
+          {% end %}
+          {% if U.nilable? %}
+            result
+          {% else %}
+            raise DB::Error.new(null_read_message(U)) if result.nil?
+            result
+          {% end %}
+        {% elsif U.nilable? %}
+          rs.read(U)
+        {% else %}
+          value = rs.read(U | Nil)
+          raise DB::Error.new(null_read_message(U)) if value.nil?
+          value
+        {% end %}
+      {% end %}
+    end
+
+    private def self.null_read_message(kind) : String
+      "CQL pluck: a NULL was read for a non-nilable #{kind} column; if it comes from a left_joins association, " \
+      "mark the column `.nullable`"
     end
   end
 end

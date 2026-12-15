@@ -857,6 +857,62 @@ module CQL
           end
         end
 
+        # The columns the block names, read from every matching row and typed by the model's properties: one column
+        # gives `Array(V)`, a tuple of columns `Array({A, B})`, and a nullable property reads as `V?`. A joined
+        # model's columns are reached by its association, as in `where { }`; after `left_joins`, mark them `.nullable`
+        # (`author.name.nullable`), since a row with no match reads NULL. The block's columns replace any earlier
+        # `select`.
+        #
+        # ```
+        # User.where(active: true).pluck { name }                          # => Array(String)
+        # User.order_by(id: :asc).pluck { {id, nickname} }                 # => Array({Int64, String?})
+        # Post.joins(:author).pluck { {title, author.name} }               # => Array({String, String})
+        # Post.left_joins(:author).pluck { {title, author.name.nullable} } # => Array({String, String?})
+        # ```
+        def pluck(&)
+          columns = T.cql_columns
+          selected = with columns yield columns
+          plucked(selected)
+        end
+
+        # The rows of `pluck { }` for the columns the block returned.
+        protected def plucked(selected : C) forall C
+          query = @query.clone
+          query.columns.clear
+          query.select_expressions.clear if query.select_expressions?
+          {% begin %}
+            {% tuple = C < Tuple %}
+            {% kinds = tuple ? C.type_vars : [C] %}
+            {% values = [] of Nil %}
+            {% for kind in kinds %}
+              {% col = kind.union? ? nil : ([kind] + kind.ancestors).find(&.name.starts_with?("CQL::DSL::Col(")) %}
+              {% unless col %}
+                {% raise "CQL pluck: the block must return a column of #{T} or a tuple of them (`pluck { {id, name} }`), got #{kind}" %}
+              {% end %}
+              {% value = col.type_vars[0] %}
+              {% values << (kind <= CQL::DSL::Nullable ? "::Union(#{value}, ::Nil)".id : value) %}
+            {% end %}
+            {% if tuple %}
+              {% for index in 0...kinds.size %}
+                query.select_expressions << Expression::AliasedColumn.new(selected[{{ index }}].expression, :pluck_{{ index }})
+              {% end %}
+              rows = [] of { {{ values.splat }} }
+              query.each_row { |rs| rows << { {% for value in values %} CQL::DSL.read(rs, {{ value }}), {% end %} } }
+            {% else %}
+              query.select_expressions << Expression::AliasedColumn.new(selected.expression, :pluck_0)
+              rows = [] of {{ values[0] }}
+              query.each_row { |rs| rows << CQL::DSL.read(rs, {{ values[0] }}) }
+            {% end %}
+            rows
+          {% end %}
+        end
+
+        # The first matching row of `pluck { ... }`, or nil: `User.order_by(id: :desc).pick { {id, name} }`.
+        def pick(&)
+          columns = T.cql_columns
+          limited_to(1).plucked(with columns yield columns).first?
+        end
+
         # Extract a single column value from the first matching record
         # - **@param** column [Symbol] The column to extract
         # - **@return** [DB::Any?] The value or nil if no records

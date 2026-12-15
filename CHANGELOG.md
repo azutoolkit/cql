@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Typed `pluck` and `pick` with a block, on relations, model classes and bound models: `User.pluck { email }` is
+  `Array(String)`, `User.pluck { {id, nickname} }` is `Array({Int64, String?})` and `pick { ... }` the first row or
+  nil, typed from the model's properties (a nullable property reads as `T?`), with a joined model's columns reached by
+  its association (`Post.joins(:user).pluck { {title, user.name} }`; after `left_joins`, `user.name.nullable` reads as
+  `String?`). Values are read as models read them (UUIDs from native values or text, decimals with `cql/decimal`).
+  A block that returns anything but the model's columns is a compile error. The typed DSL's nullable properties now
+  have column classes of their own (`CQL::DSL::NullableCol(T)`, `NullableTextCol`, `NullableJsonCol`), subclasses of
+  the non-null ones.
 - Keyword keys are checked against the model's columns when the program is compiled, as `order_by` already was:
   `User.where(agee: 30)` stops the build with ``CQL: User has no column `agee` `` and the model's columns. Filters
   take stored columns and `id`: `where`, `where.not`, `find_by`, `find_by!`, `find_sole_by`, `exists?`, `rewhere`,

@@ -146,7 +146,7 @@ User.left_joins(:profile) { (profile.country == "US") & (age > 1) }
 # LEFT JOIN profiles ON (profiles.user_id = users.id) AND ((profiles.country = ?) AND (users.age > ?))
 
 User.joins(:posts).count               # counts joined rows: one per post
-User.joins(:profile).pluck(:name, as: String)
+User.joins(:profile).pluck { {name, profile.country} } # Array({String, String})
 User.joins(:posts).find_each { |user| } # yields each user once
 ```
 
