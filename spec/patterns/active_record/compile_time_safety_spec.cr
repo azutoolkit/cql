@@ -681,4 +681,70 @@ describe "CQL compile-time safety" do
       end
     end
   end
+
+  describe "polymorphic associations" do
+    preamble = <<-CRYSTAL
+      require "./src/cql"
+
+      PolyCheckDB = CQL::Schema.define(:poly_check, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./poly_check.db") do
+        table :posts do
+          primary :id, Int64, auto_increment: true
+        end
+        table :photos do
+          primary :id, Int32, auto_increment: true
+        end
+        table :comments do
+          primary :id, Int64, auto_increment: true
+          bigint :commentable_id, null: true
+          text :commentable_type, null: true
+        end
+      end
+
+      class PolyPhoto
+        include CQL::ActiveRecord::Model(Int32)
+        db_context schema: PolyCheckDB, table: :photos
+      end
+
+      class PolyNote
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: PolyCheckDB, table: :posts
+      end
+      CRYSTAL
+
+    comment = "property commentable_id : Int64?\n  property commentable_type : String?\n  "
+    {
+      {comment + "belongs_to :commentable, polymorphic: [PolyPost]", "has_many :comments, PolyComment, as: :commentablez"}                                                                                                                     => "`comments` is the other side of `commentablez`, but PolyComment declares no polymorphic belongs_to of that name",
+      {comment + "belongs_to :commentable, polymorphic: [PolyNote]", "has_many :comments, PolyComment, as: :commentable"}                                                                                                                      => "reads PolyComment's polymorphic `commentable`, which does not list PolyPost",
+      {comment + "belongs_to :commentable, polymorphic: [PolyPost], foreign_type: :kind", "has_many :comments, PolyComment, as: :commentable"}                                                                                                 => "polymorphic `commentable` needs `commentable_id` and `kind`",
+      {comment + "belongs_to :commentable, polymorphic: [PolyPost, PolyPhoto]", ""}                                                                                                                                                            => "`commentable_id` of polymorphic `commentable` is Int64, but PolyPhoto's primary key is Int32",
+      {"property commentable_id : Int64?\n  property commentable_type : Int32?\n  belongs_to :commentable, polymorphic: [PolyPost]", ""}                                                                                                       => "must be a String (nilable), not",
+      {comment + "belongs_to :commentable, PolyPost, polymorphic: [PolyPost]", ""}                                                                                                                                                             => "is polymorphic, so it takes the models in `polymorphic:`",
+      {comment + "belongs_to :commentable, polymorphic: PolyPost", ""}                                                                                                                                                                         => "lists the models it can belong to, for example `polymorphic: [Post, Photo]`",
+      {comment + "belongs_to :commentable, PolyPost, foreign_type: :commentable_type", ""}                                                                                                                                                     => "names the type column of a polymorphic association; add `polymorphic: [...]`",
+      {comment + "belongs_to :commentable, polymorphic: [PolyPost]", "has_many :comments, PolyComment, foreign_type: :commentable_type"}                                                                                                       => "names the type column of a polymorphic association; add `as:`",
+      {comment + "belongs_to :commentable, polymorphic: [PolyPost]", "has_many :comments, PolyComment, as: :commentable, foreign_type: :kind"}                                                                                                 => "pass those as `foreign_key:` and `foreign_type:`",
+      {comment + "belongs_to :commentable, polymorphic: [PolyPost]\n  has_one :post, PolyPost, through: :commentable", ""}                                                                                                                     => "goes through `commentable`, which is polymorphic",
+      {comment + "belongs_to :commentable, polymorphic: [PolyPost]", "has_many :comments, PolyComment, as: :commentable\n  has_many :replies, PolyComment, through: :comments, source: :comments"}                                             => "goes through `comments`, the side of a polymorphic association (`as:`)",
+      {comment + "belongs_to :commentable, polymorphic: [PolyPost]\n  belongs_to :post, PolyPost, :commentable_id\n  has_many :siblings, PolyComment, through: :post, source: :comments", "has_many :comments, PolyComment, as: :commentable"} => "the source `comments` of `siblings` is polymorphic",
+    }.each do |(comment_body, post_body), message|
+      it "rejects #{comment_body.split("\n").last} / #{post_body}" do
+        success, _, error = Snippets.compile(preamble + <<-CRYSTAL)
+
+          class PolyComment
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: PolyCheckDB, table: :comments
+            #{comment_body}
+          end
+
+          class PolyPost
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: PolyCheckDB, table: :posts
+            #{post_body}
+          end
+          CRYSTAL
+        success.should be_false
+        error.should contain(message)
+      end
+    end
+  end
 end

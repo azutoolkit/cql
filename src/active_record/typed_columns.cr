@@ -72,7 +72,7 @@ module CQL
                 end
               {% end %}
 
-              {% for meta in associations %}
+              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :polymorphic } %}
                 {% target = meta.constant(:TARGET) %}
                 def {{ meta.constant(:ASSOCIATION).id }} : {{ target }}::Columns
                   {{ target }}.cql_columns
@@ -185,13 +185,24 @@ module CQL
                                           "#{{{ meta.constant(:THROUGH) }}.inspect}: a join block and where.missing do not follow it; " \
                                           "use joins(#{{{ meta.constant(:ASSOCIATION) }}.inspect}) or name both steps")
               {% end %}
-              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through } %}
+              {% for meta in associations.select { |meta| meta.constant(:KIND) == :polymorphic } %}
+                when :{{ meta.constant(:ASSOCIATION).id }}
+                  raise ArgumentError.new("#{self}'s #{{{ meta.constant(:ASSOCIATION) }}.inspect} is polymorphic: its rows are in " \
+                                          "#{{{ meta.constant(:TARGETS).map(&.stringify).join(" or ") }}}'s table, so joins and " \
+                                          "where.missing cannot follow it; query each model by its id and type columns")
+              {% end %}
+              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through || meta.constant(:KIND) == :polymorphic } %}
                 {% target = meta.constant(:TARGET) %}
                 {% fk = meta.constant(:FOREIGN_KEY) %}
                 {% target_key = meta.constant(:TARGET).resolve.constant(:CQL_PRIMARY_KEY_COLUMN) || :id %}
                 {% target_column, owner_column = meta.constant(:KIND) == :belongs_to ? {target_key, fk} : {fk, owner_key} %}
+                {% foreign_type = meta.has_constant?(:FOREIGN_TYPE) ? meta.constant(:FOREIGN_TYPE) : nil %}
                 when :{{ meta.constant(:ASSOCIATION).id }}
-                  { {{ target }}.table, :{{ target_column.id }}, ->(j : ::Expression::FilterBuilder) { j.table({{ target }}.table).{{ target_column.id }}.eq(j.table({{ owner }}.table).{{ owner_column.id }}) } }
+                  {% if foreign_type %}
+                    { {{ target }}.table, :{{ target_column.id }}, ->(j : ::Expression::FilterBuilder) { j.table({{ target }}.table).{{ target_column.id }}.eq(j.table({{ owner }}.table).{{ owner_column.id }}) & j.table({{ target }}.table).{{ foreign_type.id }}.eq({{ owner }}.polymorphic_name) } }
+                  {% else %}
+                    { {{ target }}.table, :{{ target_column.id }}, ->(j : ::Expression::FilterBuilder) { j.table({{ target }}.table).{{ target_column.id }}.eq(j.table({{ owner }}.table).{{ owner_column.id }}) } }
+                  {% end %}
               {% end %}
               else
                 if cql_association_names.includes?(name)
@@ -212,8 +223,9 @@ module CQL
               {% end %}
               end
               return [path.first] if path.size == 1
+              cql_association(path.first) if cql_association_names.includes?(path.first) # names a polymorphic or many_to_many association
               case path.first
-              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through } %}
+              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through || meta.constant(:KIND) == :polymorphic } %}
                 when :{{ meta.constant(:ASSOCIATION).id }}
                   [path.first] + {{ meta.constant(:TARGET) }}.cql_association_name_path(path[1..])
               {% end %}
@@ -234,7 +246,7 @@ module CQL
               steps = [cql_association(path.first)] of {Symbol, Symbol, Proc(::Expression::FilterBuilder, ::Expression::ConditionBuilder)}
               return steps if path.size == 1
               case path.first
-              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through } %}
+              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through || meta.constant(:KIND) == :polymorphic } %}
                 when :{{ meta.constant(:ASSOCIATION).id }}
                   steps + {{ meta.constant(:TARGET) }}.cql_association_path(path[1..])
               {% end %}

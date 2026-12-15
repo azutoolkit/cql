@@ -19,6 +19,9 @@ module CQL::ActiveRecord::Relations
     #   :nullify, :restrict_with_error); without it, deleting the parent leaves them alone and `clear` nullifies
     # - **param** : inverse_of (Symbol) - The inverse association name (optional)
     # - **param** : scope - Not supported: passing it is a compile error
+    # - **param** : as (Symbol) - The target's polymorphic `belongs_to` this association is the other side of:
+    #   `has_many :comments, Comment, as: :commentable` reads the comments whose `commentable_id` and
+    #   `commentable_type` name this record (`foreign_key:` and `foreign_type:` name other columns)
     #
     # **Example**
     # ```
@@ -36,14 +39,18 @@ module CQL::ActiveRecord::Relations
     #   has_many :articles, Article, foreign_key: :author_id, dependent: :destroy
     # end
     # ```
-    macro has_many(name, type, foreign_key = nil, dependent = nil, inverse_of = nil, scope = nil, through = nil, source = nil)
+    macro has_many(name, type, foreign_key = nil, dependent = nil, inverse_of = nil, scope = nil, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil)
       {% if through %}
-        {% if foreign_key || dependent || inverse_of || scope %}
+        {% if foreign_key || dependent || inverse_of || scope || polymorphic_as || foreign_type %}
           {{ raise "CQL has_many error in #{@type}: `#{name.id}` goes through `#{through.id}`, so it takes only `source:` besides the name and type." }}
         {% end %}
         cql_has_through {{name}}, {{type}}, {{through}}, {{source}}, false
       {% elsif source %}
         {{ raise "CQL has_many error in #{@type}: `source:` for `#{name.id}` names the source of a through association; add `through:` or remove it." }}
+      {% elsif foreign_type && !polymorphic_as %}
+        {{ raise "CQL has_many error in #{@type}: `foreign_type:` for `#{name.id}` names the type column of a polymorphic association; add `as:` or remove it." }}
+      {% elsif polymorphic_as && !polymorphic_as.is_a?(SymbolLiteral) %}
+        {{ raise "CQL has_many error in #{@type}: `as:` for `#{name.id}` names the target's polymorphic belongs_to, such as :commentable, got #{polymorphic_as}." }}
       {% else %}
       {% valid_dependents = %w[destroy delete_all nullify restrict_with_error] %}
       {% unless name.is_a?(SymbolLiteral) %}
@@ -64,7 +71,8 @@ module CQL::ActiveRecord::Relations
       {% end %}
 
       # Determine foreign key name if not provided (a symbol literal or the default, as an identifier)
-      {% fk = (foreign_key || "#{@type.name.split("::").last.underscore.id}_id").id %}
+      {% fk = (foreign_key || (polymorphic_as ? "#{polymorphic_as.id}_id" : "#{@type.name.split("::").last.underscore.id}_id")).id %}
+      {% ft = polymorphic_as ? (foreign_type || "#{polymorphic_as.id}_type").id : nil %}
 
       module ::CQL::ActiveRecord::AssociationRegistry::{{@type.name.gsub(/::/, "__").id}}__has_many__{{name.id}}
         KIND = :has_many
@@ -72,9 +80,11 @@ module CQL::ActiveRecord::Relations
         TARGET = {{type}}
         ASSOCIATION = {{name}}
         FOREIGN_KEY = :{{fk}}
+        AS = {{polymorphic_as}}
+        FOREIGN_TYPE = {% if ft %}:{{ft}}{% else %}nil{% end %}
       end
 
-      {% if target_model = type.resolve? %}
+      {% if !polymorphic_as && (target_model = type.resolve?) %}
         {% parent_id_getter = @type.methods.find { |method| method.name == "id!" && method.args.empty? } %}
         {% target_fk_getter = target_model.methods.find { |method| method.name == fk.stringify && method.args.empty? } %}
         {% shared_key = fk.id == (target_model.constant(:CQL_PRIMARY_KEY_COLUMN) || :id).id %}
@@ -116,7 +126,8 @@ module CQL::ActiveRecord::Relations
           query: base_query,
           dependent: {{strategy}},
           auto_load: false,
-          binding: binding
+          binding: binding,
+          polymorphic: {% if ft %}{ :{{ft}}, {{@type}}.polymorphic_name }{% else %}nil{% end %}
         )
       end
 
@@ -154,7 +165,8 @@ module CQL::ActiveRecord::Relations
           id: parent_id,
           dependent: {{strategy}},
           auto_load: false,
-          binding: binding
+          binding: binding,
+          polymorphic: {% if ft %}{ :{{ft}}, {{@type}}.polymorphic_name }{% else %}nil{% end %}
         )
         @{{name.id}}.not_nil!._inject_preloaded(records)
       end
@@ -172,7 +184,7 @@ module CQL::ActiveRecord::Relations
 
         grouped = {} of Pk => Array({{type.id}})
         CQL::ActiveRecord::IdChunks.each(parent_ids, chunk_size) do |ids|
-          {{type.id}}.on(binding).where({ :{{fk}} => ids }).all.each do |record|
+          {{type.id}}.on(binding).where({ :{{fk}} => ids{% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %} }).all.each do |record|
             fk_value = record.{{fk}}
             next if fk_value.nil?
             (grouped[fk_value.as(Pk)] ||= [] of {{type.id}}) << record
@@ -213,7 +225,7 @@ module CQL::ActiveRecord::Relations
         parent_id = safe_id(self, Pk)
 
         safe_db_operation do
-          build_query({{type.id}}).where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id) }).count.get(Int64?) || 0_i64
+          build_query({{type.id}}).where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id){% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %} }).count.get(Int64?) || 0_i64
         end
       end
 
@@ -233,6 +245,7 @@ module CQL::ActiveRecord::Relations
             records.each do |record|
               record = record.with_binding(binding)
               record.attributes({ :{{fk}} => parent_id })
+              {% if ft %}record.attributes({ :{{ft}} => {{@type}}.polymorphic_name.as(DB::Any) }){% end %}
               record.new_record? ? record.create! : record.save!
               created_records << record
             end
@@ -249,7 +262,7 @@ module CQL::ActiveRecord::Relations
       # `{{fk}}` on each to this record's id, and returns how many were inserted. Unlike
       # `create_{{name.id}}`, it runs no validations or callbacks and builds no records.
       def insert_{{name.id}}_all(rows : Array(Hash(Symbol, DB::Any)), batch_size : Int32? = nil) : Int64
-        owner = { :{{fk}} => CQL::ActiveRecord::IdChunks.bound(safe_id(self, Pk)) }
+        owner = { :{{fk}} => CQL::ActiveRecord::IdChunks.bound(safe_id(self, Pk)){% if ft %}, :{{ft}} => {{@type}}.polymorphic_name.as(DB::Any){% end %} }
         inserted = {{type.id}}.on(binding).insert_all(rows.map(&.merge(owner)), batch_size)
         @{{name.id}} = nil
         inserted

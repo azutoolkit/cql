@@ -16,6 +16,8 @@ module CQL::ActiveRecord::Relations
     # - **param** : dependent (Symbol) - What to do with the associated record (:destroy, :delete, :nullify): when it is
     #   replaced or deleted through the association (default :destroy), and, only when declared, when the parent is deleted
     # - **param** : cache (Bool) - Whether to cache the associated record
+    # - **param** : as (Symbol) - The target's polymorphic `belongs_to` this association is the other side of (see
+    #   `has_many`'s `as:`); `foreign_type:` names a type column other than `<as>_type`
     #
     # **Example**
     # ```
@@ -33,14 +35,18 @@ module CQL::ActiveRecord::Relations
     #   has_one :profile, Profile, foreign_key: :account_id, dependent: :destroy
     # end
     # ```
-    macro has_one(name, kind, foreign_key = nil, dependent = nil, cache = true, through = nil, source = nil)
+    macro has_one(name, kind, foreign_key = nil, dependent = nil, cache = true, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil)
       {% if through %}
-        {% if foreign_key || dependent || cache != true %}
+        {% if foreign_key || dependent || cache != true || polymorphic_as || foreign_type %}
           {{ raise "CQL has_one error in #{@type}: `#{name.id}` goes through `#{through.id}`, so it takes only `source:` besides the name and type." }}
         {% end %}
         cql_has_through {{name}}, {{kind}}, {{through}}, {{source}}, true
       {% elsif source %}
         {{ raise "CQL has_one error in #{@type}: `source:` for `#{name.id}` names the source of a through association; add `through:` or remove it." }}
+      {% elsif foreign_type && !polymorphic_as %}
+        {{ raise "CQL has_one error in #{@type}: `foreign_type:` for `#{name.id}` names the type column of a polymorphic association; add `as:` or remove it." }}
+      {% elsif polymorphic_as && !polymorphic_as.is_a?(SymbolLiteral) %}
+        {{ raise "CQL has_one error in #{@type}: `as:` for `#{name.id}` names the target's polymorphic belongs_to, such as :imageable, got #{polymorphic_as}." }}
       {% else %}
       {% valid_dependents = %w[destroy delete nullify] %}
       {% unless dependent == nil || (dependent.is_a?(SymbolLiteral) && valid_dependents.includes?(dependent.id.stringify)) %}
@@ -53,7 +59,8 @@ module CQL::ActiveRecord::Relations
       {% end %}
 
       # Determine foreign key name if not provided (a symbol literal or the default, as an identifier)
-      {% fk = (foreign_key || "#{@type.name.split("::").last.underscore.id}_id").id %}
+      {% fk = (foreign_key || (polymorphic_as ? "#{polymorphic_as.id}_id" : "#{@type.name.split("::").last.underscore.id}_id")).id %}
+      {% ft = polymorphic_as ? (foreign_type || "#{polymorphic_as.id}_type").id : nil %}
 
       module ::CQL::ActiveRecord::AssociationRegistry::{{@type.name.gsub(/::/, "__").id}}__has_one__{{name.id}}
         KIND = :has_one
@@ -61,6 +68,25 @@ module CQL::ActiveRecord::Relations
         TARGET = {{kind}}
         ASSOCIATION = {{name}}
         FOREIGN_KEY = :{{fk}}
+        AS = {{polymorphic_as}}
+        FOREIGN_TYPE = {% if ft %}:{{ft}}{% else %}nil{% end %}
+      end
+
+      # :nodoc:
+      # *record* pointed at this record (its key, and its type column when polymorphic); returned, since a struct
+      # record is passed as a copy.
+      def _attach_{{name.id}}(record : {{kind.id}}, parent_id) : {{kind.id}}
+        record.{{fk}} = parent_id
+        {% if ft %}record.{{ft}} = {{@type}}.polymorphic_name{% end %}
+        record
+      end
+
+      # :nodoc:
+      # *record* pointed at nothing; returned, like `_attach_{{name.id}}`.
+      def _detach_{{name.id}}(record : {{kind.id}}) : {{kind.id}}
+        record.{{fk}} = nil
+        {% if ft %}record.{{ft}} = nil{% end %}
+        record
       end
 
       # Cache variables (if caching enabled)
@@ -84,7 +110,7 @@ module CQL::ActiveRecord::Relations
         parent_id = safe_id(self, Pk)
 
         result = safe_db_operation do
-          {{kind.id}}.on(binding).find_by({{fk}}: CQL::ActiveRecord::IdChunks.bound(parent_id))
+          {{kind.id}}.on(binding).find_by({{fk}}: CQL::ActiveRecord::IdChunks.bound(parent_id){% if ft %}, {{ft}}: {{@type}}.polymorphic_name{% end %})
         end
 
         {% if cache %}
@@ -102,7 +128,7 @@ module CQL::ActiveRecord::Relations
           # Clear existing association
           current = {{name.id}}
           if current
-            current.{{fk}} = nil
+            current = _detach_{{name.id}}(current)
             safe_db_operation { current.save! }
           end
         else
@@ -114,12 +140,12 @@ module CQL::ActiveRecord::Relations
           # Clear any existing association first
           existing = {{name.id}}
           if existing && existing.id != record.id
-            existing.{{fk}} = nil
+            existing = _detach_{{name.id}}(existing)
             safe_db_operation { existing.save! }
           end
 
           # Set the new association
-          record.{{fk}} = parent_id
+          record = _attach_{{name.id}}(record, parent_id)
           safe_db_operation { record.save! }
         end
 
@@ -142,7 +168,7 @@ module CQL::ActiveRecord::Relations
           \{% if {{kind.id}}.has_method?({{fk.stringify}}) %}
             found = {} of String => {{kind.id}}
             CQL::ActiveRecord::IdChunks.each(records.compact_map(&.id), chunk_size) do |ids|
-              {{kind.id}}.on(binding).where({:{{fk}} => ids}).all.each do |child|
+              {{kind.id}}.on(binding).where({:{{fk}} => ids{% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %}}).all.each do |child|
                 child.{{fk}}.try { |key| found[key.to_s] ||= child }
               end
             end
@@ -168,7 +194,7 @@ module CQL::ActiveRecord::Relations
 
         safe_db_operation do
           record = {{kind.id}}.new(**attributes).with_binding(binding)
-          record.{{fk}} = parent_id
+          record = _attach_{{name.id}}(record, parent_id)
           record
         end
       end
@@ -184,7 +210,7 @@ module CQL::ActiveRecord::Relations
           when :delete
             safe_db_operation { {{kind.id}}.on(binding).delete!(existing.id!) }
           when :nullify
-            existing.{{fk}} = nil
+            existing = _detach_{{name.id}}(existing)
             safe_db_operation { existing.save! }
           end
         end
@@ -228,7 +254,7 @@ module CQL::ActiveRecord::Relations
           end
         when :nullify
           safe_db_operation do
-            current_record.{{fk}} = nil
+            current_record = _detach_{{name.id}}(current_record)
             current_record.save!
             true
           end
@@ -252,7 +278,7 @@ module CQL::ActiveRecord::Relations
         return false if current_record.nil?
 
         safe_db_operation do
-          current_record.{{fk}} = nil
+          current_record = _detach_{{name.id}}(current_record)
           current_record.save!
         end
 
@@ -302,7 +328,7 @@ module CQL::ActiveRecord::Relations
           safe_db_operation { {{kind.id}}.on(binding).delete!(current_record.id!) }
         {% else %}
           safe_db_operation do
-            current_record.{{fk}} = nil
+            current_record = _detach_{{name.id}}(current_record)
             current_record.save!
           end
         {% end %}

@@ -29,7 +29,26 @@ module CQL::ActiveRecord::Relations
     #   belongs_to :writer, User, :author_id
     # end
     # ```
-    macro belongs_to(assoc, klass, foreign_key = nil, optional = true, cache = true)
+    #
+    # A record that belongs to one of several models lists them with `polymorphic:`; see
+    # `Relations::Polymorphic`:
+    #
+    # ```
+    # property commentable_id : Int64?
+    # property commentable_type : String?
+    # belongs_to :commentable, polymorphic: [Post, Photo]
+    # ```
+    macro belongs_to(assoc, klass = nil, foreign_key = nil, optional = true, cache = true, polymorphic = nil, foreign_type = nil)
+      {% if polymorphic %}
+        {% unless klass == nil && optional == true && cache == true %}
+          {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` is polymorphic, so it takes the models in `polymorphic:` and only `foreign_key:` and `foreign_type:` besides; it is always optional and cached." }}
+        {% end %}
+        cql_belongs_to_polymorphic {{assoc}}, {{polymorphic}}, {{foreign_key}}, {{foreign_type}}
+      {% elsif foreign_type %}
+        {{ raise "CQL belongs_to error in #{@type}: `foreign_type:` for `#{assoc.id}` names the type column of a polymorphic association; add `polymorphic: [...]` or remove it." }}
+      {% elsif klass == nil %}
+        {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` needs the model it belongs to, for example `belongs_to :user, User`, or `polymorphic: [Post, Photo]`." }}
+      {% else %}
       {% unless assoc.is_a?(SymbolLiteral) %}
         {{ raise "CQL belongs_to error in #{@type}: association name must be a symbol literal, for example `belongs_to :user, User, :user_id`." }}
       {% end %}
@@ -281,6 +300,7 @@ module CQL::ActiveRecord::Relations
         def {{assoc.id}}_loaded? : Bool
           @_{{assoc.id}}_loaded
         end
+      {% end %}
       {% end %}
     end
   end

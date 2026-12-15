@@ -38,6 +38,12 @@ module CQL::ActiveRecord::Relations
       {% unless via %}
         {% raise "CQL through error in #{owner_type}: `#{name.id}` goes through `#{through.id}`, but #{owner_type} declares no has_many, has_one or belongs_to association of that name." %}
       {% end %}
+      {% if via.constant(:KIND) == :polymorphic %}
+        {% raise "CQL through error in #{owner_type}: `#{name.id}` goes through `#{through.id}`, which is polymorphic: its rows are in several tables, so it cannot be gone through." %}
+      {% end %}
+      {% if via.has_constant?(:AS) && via.constant(:AS) %}
+        {% raise "CQL through error in #{owner_type}: `#{name.id}` goes through `#{through.id}`, the side of a polymorphic association (`as:`), which is not supported." %}
+      {% end %}
       {% if via.constant(:KIND) == :through %}
         {% raise "CQL through error in #{owner_type}: `#{name.id}` goes through `#{through.id}`, which is itself a through association. Go through a has_many, has_one or belongs_to association." %}
       {% end %}
@@ -64,6 +70,9 @@ module CQL::ActiveRecord::Relations
       {% end %}
       {% unless hop %}
         {% raise "CQL through error in #{owner_type}: `#{name.id}` goes through `#{through.id}` (#{through_type}), which has no association named #{candidates.map { |candidate| "`" + candidate + "`" }.join(" or ").id}. Name it with `source:`." %}
+      {% end %}
+      {% if hop.constant(:KIND) == :polymorphic || (hop.has_constant?(:AS) && hop.constant(:AS)) %}
+        {% raise "CQL through error in #{owner_type}: the source `#{hop.constant(:ASSOCIATION).id}` of `#{name.id}` is polymorphic, which is not supported." %}
       {% end %}
       {% if hop.constant(:KIND) == :through %}
         {% raise "CQL through error in #{owner_type}: the source `#{hop.constant(:ASSOCIATION).id}` of `#{name.id}` is itself a through association, which is not supported." %}

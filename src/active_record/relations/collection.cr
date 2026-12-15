@@ -38,6 +38,8 @@ module CQL::ActiveRecord::Relations
     # - **param** : query (CQL::Query) - Base query; the collection scopes it to the parent and operations run on clones of it
     # - **param** : auto_load (Bool) - Whether to automatically load associated records
     # - **param** : dependent (Symbol) - Dependency handling strategy
+    # - **param** : polymorphic ({Symbol, String}) - For `has_many ..., as:`, the target's type column and the value
+    #   naming the parent's model in it: the collection reads, writes and clears both columns
     # - **return** : Collection(Target, Pk)
     #
     # **Example**
@@ -58,6 +60,7 @@ module CQL::ActiveRecord::Relations
       auto_load : Bool = false,              # automatically load records
       @dependent : Symbol = :nullify,        # dependency strategy
       @binding : CQL::Binding? = nil,
+      @polymorphic : {Symbol, String}? = nil, # the type column and this owner's name in it (`has_many ..., as:`)
     )
       @binding ||= @base_query.try(&.schema.binding)
       @target_table = Target.table
@@ -298,7 +301,7 @@ module CQL::ActiveRecord::Relations
     def build(**attributes)
       safe_db_operation do
         record = Target.new(**attributes).with_binding(binding)
-        record.attributes({@key => @id})
+        record = with_owner(record)
         record
       end
     end
@@ -330,7 +333,7 @@ module CQL::ActiveRecord::Relations
     # - **raise** : RelationError, or CQL::RecordInvalid when a saved record fails its validations
     def create(record : Target)
       record = record.with_binding(binding)
-      record.attributes({@key => @id})
+      record = with_owner(record)
       safe_db_operation do
         if record.new_record?
           record = Target.on(binding).create!(record)
@@ -369,7 +372,7 @@ module CQL::ActiveRecord::Relations
     # ```
     def delete(id : Int | String | UUID)
       result = safe_db_operation do
-        delete_where({Target.primary_key_column => bound_id(id), @key => bound_id(@id)}) > 0
+        delete_where(owner_values.merge({Target.primary_key_column => bound_id(id)})) > 0
       end
 
       if result && @loaded
@@ -382,7 +385,7 @@ module CQL::ActiveRecord::Relations
     # Delete all associated records
     # - **return** : Int64 - Number of records deleted
     def delete_all : Int64
-      result = safe_db_operation { delete_where({@key => bound_id(@id)}) }
+      result = safe_db_operation { delete_where(owner_values) }
 
       if @loaded
         @records.clear
@@ -398,14 +401,14 @@ module CQL::ActiveRecord::Relations
         CQL::Update
           .new(Target.on(binding).schema)
           .table(Target.table)
-          .set({@key => nil})
-          .where({@key => bound_id(@id)})
+          .set(cleared_values)
+          .where(owner_values)
           .commit
           .rows_affected
       end
 
       if @loaded
-        @records.each(&.attributes({@key => nil}))
+        @records.each(&.attributes(cleared_values))
         @records.clear # Clear the collection since records are no longer associated
       end
 
@@ -425,7 +428,7 @@ module CQL::ActiveRecord::Relations
       safe_db_operation do
         target_key = Expression::Column.new(Target.cql_column(Target.primary_key_column))
         CQL::ActiveRecord::IdChunks.each(ids, Target.adapter.dialect.max_bind_params - 1) do |chunk|
-          CQL::Update.new(Target.on(binding).schema).table(Target.table).set({@key => bound_id(@id)}).where { target_key.in(chunk) }.commit
+          CQL::Update.new(Target.on(binding).schema).table(Target.table).set(owner_values).where { target_key.in(chunk) }.commit
         end
         reload
       end
@@ -643,7 +646,7 @@ module CQL::ActiveRecord::Relations
       records.each do |record|
         record = record.with_binding(binding)
         next if includes?(record)
-        record.attributes({@key => @id})
+        record = with_owner(record)
         safe_db_operation { record.save! }
         @records << record if record.persisted? # a reload hides a soft-deleted record
       end
@@ -660,7 +663,7 @@ module CQL::ActiveRecord::Relations
       records.each do |record|
         record = record.with_binding(binding)
         if includes?(record)
-          record.attributes({@key => nil})
+          record.attributes(cleared_values)
           safe_db_operation { record.save! }
           @records.reject! { |local_record| local_record.id == record.id }
         end
@@ -681,7 +684,29 @@ module CQL::ActiveRecord::Relations
 
     # Scopes the base query to the parent record; the caller's query is never mutated.
     protected def scope_to_parent(query : CQL::Query) : CQL::Query
-      query.clone.where({@key => bound_id(@id)})
+      query.clone.where(owner_values)
+    end
+
+    # The columns that name the parent: the foreign key, and the type column of a polymorphic association.
+    private def owner_values : Hash(Symbol, DB::Any)
+      values = {@key => bound_id(@id)} of Symbol => DB::Any
+      @polymorphic.try { |(column, name)| values[column] = name }
+      values
+    end
+
+    # *record* pointed at the parent: its foreign key, and its type column for a polymorphic association. Returned,
+    # since a struct record is passed as a copy.
+    private def with_owner(record : Target) : Target
+      record.attributes({@key => @id})
+      if polymorphic = @polymorphic
+        record.attributes({polymorphic[0] => polymorphic[1].as(DB::Any)})
+      end
+      record
+    end
+
+    # The same columns, emptied: what `nullify_all` and `remove` write.
+    private def cleared_values : Hash(Symbol, DB::Any)
+      owner_values.transform_values { nil.as(DB::Any) }
     end
 
     private def query_builder(query : CQL::Query) : CQL::ActiveRecord::Queryable::QueryBuilder(Target)

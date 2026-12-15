@@ -603,8 +603,12 @@
 - id: associations.polymorphic-associations-belongs-to-has-many-as-has-one-as
   area: Associations
   feature: polymorphic associations (belongs_to, has_many :as, has_one :as)
-  status: missing
-  gap: 'No polymorphic:/as: option or *_type column handling.'
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/polymorphic_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
+  source:
+  - src/active_record/relations/polymorphic.cr
   phase: Phase 6 (persistence and associations)
 - id: associations.inverse-of
   area: Associations
@@ -894,7 +898,7 @@
   area: Associations
   feature: has_many :through source_type (polymorphic source)
   status: missing
-  gap: No source_type (no polymorphic support).
+  gap: A through association cannot use a polymorphic belongs_to as its source or go through one (a compile error); no source_type.
   phase: Phase 6 (persistence and associations)
 - id: associations.has-many-through-disable-joins
   area: Associations

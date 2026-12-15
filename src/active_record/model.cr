@@ -94,6 +94,39 @@ module CQL
           {% metadata = CQL::ActiveRecord::AssociationRegistry.constant(registry_constant).resolve %}
           {% kind = metadata.constant(:KIND) %}
           {% owner = metadata.constant(:OWNER).resolve %}
+          {% if kind == :polymorphic %}
+            {% association = metadata.constant(:ASSOCIATION) %}
+            {% foreign_key = metadata.constant(:FOREIGN_KEY) %}
+            {% foreign_type = metadata.constant(:FOREIGN_TYPE) %}
+            {% fk_getter = owner.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
+            {% type_getter = owner.methods.find { |method| method.name == foreign_type.id.stringify && method.args.empty? } %}
+            {% unless fk_getter && type_getter %}
+              {{ raise "CQL belongs_to error in #{owner}: polymorphic `#{association.id}` needs `#{foreign_key.id}` and `#{foreign_type.id}`. Add them before the association, for example `property #{foreign_key.id} : Int64?` and `property #{foreign_type.id} : String?`." }}
+            {% end %}
+            {% unless type_getter.return_type.stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join("|") == "String" %}
+              {{ raise "CQL belongs_to error in #{owner}: `#{foreign_type.id}`, the type column of polymorphic `#{association.id}`, must be a String (nilable), not #{type_getter.return_type}." }}
+            {% end %}
+            {% fk_type = fk_getter.return_type.stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
+            {% for target_path in metadata.constant(:TARGETS) %}
+              {% written = target_path.stringify %}
+              {% scopes = written.starts_with?("::") ? [] of Nil : owner.name(generic_args: false).split("::") %}
+              {% target = nil %}
+              {% for depth in (0..scopes.size) %}
+                {% prefix = scopes[0...(scopes.size - depth)].map { |scope| "::" + scope }.join("") %}
+                {% target = target || parse_type(prefix + (written.starts_with?("::") ? written : "::" + written)).resolve? %}
+              {% end %}
+              {% unless target %}
+                {{ raise "CQL belongs_to error in #{owner}: polymorphic `#{association.id}` lists #{target_path}, but that model type was not found." }}
+              {% end %}
+              {% target_id_getter = target.methods.find { |method| method.name == "id!" && method.args.empty? } %}
+              {% if target_id_getter %}
+                {% pk_type = (target.constant(:CQL_PRIMARY_KEY_TYPE) || target_id_getter.return_type).stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
+                {% unless fk_type == pk_type %}
+                  {{ raise "CQL belongs_to error in #{owner}: `#{foreign_key.id}` of polymorphic `#{association.id}` is " + fk_type + ", but #{target}'s primary key is " + pk_type + ". Every model it lists needs the key type of `#{foreign_key.id}`." }}
+                {% end %}
+              {% end %}
+            {% end %}
+          {% else %}
           {% target_path = metadata.constant(:TARGET) %}
           {% global = target_path.stringify.starts_with?("::") %}
           {% target_name = global ? target_path.stringify : "::" + target_path.stringify %}
@@ -115,6 +148,36 @@ module CQL
             if false
               ::CQL::ActiveRecord::Relations::Through.plan({{ owner }}, {{ association }}, {{ metadata.constant(:THROUGH) }}, {{ metadata.constant(:SOURCE) }}, {{ target }})
             end
+          {% end %}
+
+          {% if (kind == :has_many || kind == :has_one) && metadata.constant(:AS) %}
+            {% side = nil %}
+            {% for candidate_constant in CQL::ActiveRecord::AssociationRegistry.constants %}
+              {% candidate = CQL::ActiveRecord::AssociationRegistry.constant(candidate_constant).resolve %}
+              {% if candidate.constant(:KIND) == :polymorphic && candidate.constant(:OWNER).resolve == target && candidate.constant(:ASSOCIATION) == metadata.constant(:AS) %}
+                {% side = candidate %}
+              {% end %}
+            {% end %}
+            {% unless side %}
+              {{ raise "CQL #{kind.id} error in #{owner}: `#{association.id}` is the other side of `#{metadata.constant(:AS).id}`, but #{target} declares no polymorphic belongs_to of that name. Add `belongs_to #{metadata.constant(:AS)}, polymorphic: [#{owner}]` to #{target}." }}
+            {% end %}
+            {% listed_owner = false %}
+            {% for listed in side.constant(:TARGETS) %}
+              {% written = listed.stringify %}
+              {% scopes = written.starts_with?("::") ? [] of Nil : target.name(generic_args: false).split("::") %}
+              {% for depth in (0..scopes.size) %}
+                {% prefix = scopes[0...(scopes.size - depth)].map { |scope| "::" + scope }.join("") %}
+                {% if parse_type(prefix + (written.starts_with?("::") ? written : "::" + written)).resolve? == owner %}
+                  {% listed_owner = true %}
+                {% end %}
+              {% end %}
+            {% end %}
+            {% unless listed_owner %}
+              {{ raise "CQL #{kind.id} error in #{owner}: `#{association.id}` reads #{target}'s polymorphic `#{metadata.constant(:AS).id}`, which does not list #{owner}: add it to `polymorphic: [...]` there." }}
+            {% end %}
+            {% unless side.constant(:FOREIGN_KEY) == foreign_key && side.constant(:FOREIGN_TYPE) == metadata.constant(:FOREIGN_TYPE) %}
+              {{ raise "CQL #{kind.id} error in #{owner}: `#{association.id}` uses #{target}'s columns `#{foreign_key.id}` and `#{metadata.constant(:FOREIGN_TYPE).id}`, but polymorphic `#{metadata.constant(:AS).id}` is stored in `#{side.constant(:FOREIGN_KEY).id}` and `#{side.constant(:FOREIGN_TYPE).id}`: pass those as `foreign_key:` and `foreign_type:`." }}
+            {% end %}
           {% end %}
 
           {% if kind == :has_many || kind == :has_one %}
@@ -155,6 +218,7 @@ module CQL
                 {{ raise "CQL has_many error in #{owner}: target foreign key #{target}##{foreign_key.id} type " + fk_type + " does not match #{owner}.id! primary key type " + pk_type + ". Change `#{foreign_key}` to " + pk_type + " or update the parent model primary key type." }}
               {% end %}
             {% end %}
+          {% end %}
           {% end %}
         {% end %}
       end

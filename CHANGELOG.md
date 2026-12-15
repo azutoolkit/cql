@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Polymorphic associations. `belongs_to :commentable, polymorphic: [Post, Photo]` reads and writes
+  `commentable_id` and `commentable_type` (`foreign_key:` and `foreign_type:` name others) and returns
+  `Post | Photo | Nil`. The type column holds `Model.polymorphic_name` (the class name; a model may define its
+  own), and a type naming none of the listed models raises `InvalidAssociation`. `has_many ..., as: :commentable`
+  and `has_one ..., as:` read the other side and set and clear both columns on every write (`create`, `<<`,
+  `concat`, `remove`, `ids=`, `delete`, `nullify_all`, `dependent:`, `insert_<name>_all`). The `belongs_to`
+  preloads with one statement per model its records name; `has_many`/`has_one ..., as:` preload, join and
+  `where.missing` on both columns, and joining the polymorphic `belongs_to` raises `ArgumentError`. Missing
+  columns, an unlisted owner, a listed model with another key type and a through association over either side of
+  a polymorphic association are compile errors.
 - `has_many :tags, Tag, through: :taggings` and `has_one :author, Author, through: :post`: the records at the end of
   an association of an association (through a has_many, has_one or belongs_to, whose source is any of them), read
   with one statement (`WHERE id IN (SELECT ...)`) that keeps both models' default scopes and gives each target once.
