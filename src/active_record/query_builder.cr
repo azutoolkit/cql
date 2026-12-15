@@ -354,7 +354,13 @@ module CQL
 
         # The `CQL::Query` that `count` runs, on the same executor as this query.
         def count_query(column : Symbol = :*) : CQL::Query
-          count_query_for(@query.clone, column)
+          count_query_for(aggregate_query, column)
+        end
+
+        # The query an aggregate reads: a row lock is dropped, since PostgreSQL refuses `FOR UPDATE` beside an
+        # aggregate and a count or existence check has no rows to hold.
+        private def aggregate_query : CQL::Query
+          @query.clone.unscope(:lock)
         end
 
         private def read_count(query : CQL::Query) : Int64 | Int32
@@ -395,11 +401,12 @@ module CQL
         end
 
         # Whether the query returns at least *rows* rows, reading no more than that:
-        # stepping over an unshaped query's primary key rows, or counting the capped window.
+        # stepping over an unshaped query's primary key rows (under the relation's lock, so `lock.exists?` reads
+        # the current row), or counting the capped window (without it: PostgreSQL refuses a lock beside COUNT).
         private def returns_at_least?(rows : Int32) : Bool
           query = @query.clone.unscope(:order).limit(capped_limit(rows))
           column = primary_key_column(query) unless shapes_rows?(query)
-          return read_count(count_query_for(query, :*)) >= rows unless column
+          return read_count(count_query_for(query.unscope(:lock), :*)) >= rows unless column
           query.select(column).returns_rows?(rows)
         end
 
@@ -420,7 +427,7 @@ module CQL
         # - **@param** column [Symbol] The column to average
         # - **@return** [Float64] The average result
         def avg(column : Symbol)
-          result = @query.clone.avg(column)
+          result = aggregate_query.avg(column)
           result = result.get(Float64 | Int64 | Int32 | Nil) if result.responds_to?(:get)
           result || 0.0
         end
@@ -429,7 +436,7 @@ module CQL
           # The {{aggregate.id}} read as *kind*, nil when it is NULL (no rows): `{{aggregate.id}}(:price, as: BigDecimal)`
           # for a decimal column, whose aggregate does not fit the numbers the plain form reads.
           def {{aggregate.id}}(column : Symbol, as kind : U.class) : U? forall U
-            @query.clone.{{aggregate.id}}(column).get(as: Union(U, Nil))
+            aggregate_query.{{aggregate.id}}(column).get(as: Union(U, Nil))
           end
         {% end %}
 

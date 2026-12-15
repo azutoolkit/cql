@@ -6,6 +6,7 @@ require "./query_builder"
 require "./where_chain"
 require "./finder_methods"
 require "./calculations"
+require "./relation_sql"
 require "./default_scope"
 
 module CQL
@@ -159,6 +160,31 @@ module CQL
         # The model's query keeping only the named parts of its `default_scope`: `Post.only(:where)`.
         def self.only(*parts : Symbol)
           query.only(*parts)
+        end
+
+        # The model's query with its rows locked (see `QueryBuilder#lock`): `Job.lock(skip_locked: true)`.
+        def self.lock(mode : Symbol = :update, skip_locked : Bool = false, nowait : Bool = false) : QueryBuilder(self)
+          query.lock(mode, skip_locked, nowait)
+        end
+
+        # :ditto:
+        def self.lock(enabled : Bool) : QueryBuilder(self)
+          query.lock(enabled)
+        end
+
+        # The model's query reading from a subquery (see `QueryBuilder#from`).
+        def self.from(source) : QueryBuilder(self)
+          query.from(source)
+        end
+
+        # The model's query with a common table expression (see `QueryBuilder#with`).
+        def self.with(name : Symbol, source) : QueryBuilder(self)
+          query.with(name, source)
+        end
+
+        # The plan of the model's query (see `QueryBuilder#explain`).
+        def self.explain(analyze : Bool = false) : String
+          query.explain(analyze)
         end
 
         # The aggregate named by *operation* over the model's query (see `QueryBuilder#calculate`).

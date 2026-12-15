@@ -1433,6 +1433,8 @@ module CQL
       @query_tables.each do |alias_str, info|
         return alias_str if info[:table].same?(table_to_find) || info[:table].same?(rebound)
       end
+      stand_in = @query_tables.find { |_, info| info[:table].is_a?(CQL::DerivedTable) && info[:table].table_name == table_to_find.table_name }
+      return stand_in[0] if stand_in # `from(subquery, as: :posts)` stands in for posts
       raise KeyError.new "Internal Error: Could not find String alias for table '#{table_to_find.table_name}' in query_tables: #{@query_tables.keys}"
     end
 

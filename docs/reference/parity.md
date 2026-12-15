@@ -37,7 +37,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | Transactions (basic, rollback, requires_new) | Done | `spec/core/nested_transaction_spec.cr`, `spec/patterns/active_record/transactional_spec.cr` | — | — |
 | Savepoints / nested transactions | Done | `spec/core/nested_transaction_spec.cr`, `spec/postgres/engine_source_spec.cr`, `spec/postgres/async_engine_spec.cr` | — | — |
 | Transaction isolation levels | Done | `spec/core/transaction_options_spec.cr`, `spec/patterns/active_record/transactional_spec.cr` | — | — |
-| Pessimistic locking (FOR UPDATE, FOR SHARE, SKIP LOCKED, NOWAIT) | Partial | `spec/expression/locking_and_distinct_spec.cr` | Only CQL::Query#lock(:update\|:share, skip_locked:, nowait:); no record lock!/with_lock and no lock on the model QueryBuilder. | Later |
+| Pessimistic locking (FOR UPDATE, FOR SHARE, SKIP LOCKED, NOWAIT) | Partial | `spec/patterns/active_record/relation_sql_spec.cr`, `spec/expression/locking_and_distinct_spec.cr` | lock(:update\|:share, skip_locked:, nowait:) on CQL::Query, relations and model classes; no record lock!/with_lock. | Later |
 | Optimistic locking (lock_version) | Done | `spec/patterns/active_record/optimistic_locking_spec.cr`, `spec/core/explicit_binding_spec.cr` | — | — |
 | Adapter feature matrix (PG vs MySQL vs SQLite differences) | Done | `spec/integration/dialects/cockroach_dialect_spec.cr`, `spec/integration/dialects/mysql_dialect_spec.cr`, `spec/integration/dialects/sqlite_dialect_spec.cr` | — | — |
 | Adapter-specific SQL placeholder handling | Done | `spec/integration/dialects/postgres_dialect_spec.cr`, `spec/expression/raw_spec.cr` | — | — |
@@ -54,7 +54,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | Manual transaction control (begin/commit/rollback, savepoint API) | Partial | `spec/core/nested_transaction_spec.cr`, `spec/postgres/async_engine_spec.cr` | Block-scoped only: tx.commit/tx.rollback inside the block and savepoint blocks; no begin_db_transaction, named create_savepoint/rollback_to_savepoint/release_savepoint. | Later |
 | Transactional test wrapper (use_transactional_tests equivalent) | Partial | `spec/core/explicit_binding_spec.cr` | No spec helper; a test must bind models to a transaction it rolls back itself (Model.on(tx)). | Later |
 | Row-lock unsaved-changes guard (lock! / with_lock on a dirty record) | Missing | — | No record lock!/with_lock, so no dirty-record guard. | Later |
-| Relation#lock with a custom SQL clause or false | Partial | `spec/expression/locking_and_distinct_spec.cr` | Query#lock takes only :update/:share with skip_locked/nowait; no custom lock clause string and no lock(false) to clear it. | Later |
+| Relation#lock with a custom SQL clause or false | Partial | `spec/patterns/active_record/relation_sql_spec.cr`, `spec/expression/locking_and_distinct_spec.cr` | lock takes only :update/:share with skip_locked/nowait (lock(false) clears it); no custom lock clause string. | Later |
 | Constraint-violation exception mapping (RecordNotUnique, InvalidForeignKey, NotNullViolation, ValueTooLong) | Partial | `spec/core/constraint_errors_spec.cr`, `spec/postgres/constraint_errors_live_spec.cr` | No ValueTooLong; a deferred foreign key failing at COMMIT and SQL on a raw DB::Connection are not translated (MySQL and CockroachDB run live in validation/dialect_spec.cr). | Phase 1 (callbacks, validations, errors) |
 | Statement failure wrapper carrying sql and binds (StatementInvalid) | Partial | `spec/patterns/active_record/error_handling_spec.cr` | CQL::QueryError(sql, params) is defined but never raised by the executor; driver errors propagate without sql/binds. | Later |
 | Lock/timeout exception translation (Deadlocked, LockWaitTimeout, StatementTimeout, QueryCanceled, SerializationFailure) | Partial | `spec/postgres/query_timeout_spec.cr`, `spec/postgres/live_spec.cr`, `spec/core/transaction_retry_spec.cr` | PostgreSQL-only classes (DeadlockDetected, SerializationFailure, QueryCanceled, QueryTimeout); no LockWaitTimeout/StatementTimeout and no adapter-neutral hierarchy (other dialects only answer retryable_transaction_error?). | Later |
@@ -378,7 +378,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | tally_by (group count via Enumerable) | Done | `spec/patterns/active_record/enumerable_relation_spec.cr` | — | Phase 3 (Enumerable) |
 | none (null relation) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/custom_primary_key_spec.cr` | — | — |
 | readonly relations (prevent persistence on fetched records) | Done | `spec/patterns/active_record/readonly_relation_spec.cr` | — | — |
-| explain (EXPLAIN query plan) | Done | `spec/core/inspection_spec.cr`, `spec/performance/telemetry_spec.cr` | — | — |
+| explain (EXPLAIN query plan) | Done | `spec/patterns/active_record/relation_sql_spec.cr`, `spec/core/inspection_spec.cr`, `spec/performance/telemetry_spec.cr` | — | — |
 | annotate (SQL comment injection) | Missing | — | No annotate / SQL comment tagging on queries. | Phase 4 (query parity) |
 | optimizer hints (e.g. FORCE INDEX for MySQL) | Missing | — | No optimizer_hints or index hints. | Phase 4 (query parity) |
 | async queries (fiber/channel-based) | Missing | — | No load_async/async_count style API on QueryBuilder; callers must spawn fibers themselves. | Phase 8 (async) |
@@ -387,7 +387,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | WhereChain (LIKE, NOT LIKE, IS NULL, IS NOT NULL, NOT IN, BETWEEN, comparison ops, EXISTS/NOT EXISTS) | Done | `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/expression/predicates_spec.cr`, `spec/expression/derived_scope_spec.cr` | — | — |
 | scope chaining (scope.scope) | Done | `spec/patterns/active_record/scopes_spec.cr` | — | — |
 | query cache (within-request result memoization) | Partial | `spec/cache/request_query_cache_spec.cr`, `spec/cache/middleware_spec.cr` | RequestQueryCache only tracks repeated statements per request; it stores and serves no rows. | Phase 4 (query parity) |
-| from (custom FROM clause / subquery as table) | Done | `spec/expression/derived_table_spec.cr`, `spec/expression/derived_scope_spec.cr` | — | — |
+| from (custom FROM clause / subquery as table) | Done | `spec/patterns/active_record/relation_sql_spec.cr`, `spec/expression/derived_table_spec.cr`, `spec/expression/derived_scope_spec.cr` | — | — |
 | dup (query builder copy) | Done | `spec/core/query_clone_spec.cr`, `spec/operations/active_record/query_builder_immutability_spec.cr` | — | — |
 | Relation limit / offset | Done | `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/queryable_spec.cr` | — | — |
 | Relation take / first / last result helpers | Partial | `spec/patterns/active_record/finder_methods_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/queryable_spec.cr` | take, first(n), first/first!/last/last! exist; no last(n). | Phase 4 (query parity) |
@@ -417,7 +417,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | implicit ordering of unordered relations (implicit_order_column) | Partial | `spec/patterns/active_record/query_builder_spec.cr` | last (and keyset batching) fall back to the primary key; first adds no order and there is no implicit_order_column setting. | Phase 4 (query parity) |
 | scoping { } block (Model.scoping / Relation#scoping) | Missing | — | No scoping { } block. | Phase 4 (query parity) |
 | references | N/A | — | references exists for includes-with-JOIN eager loading; CQL preloads with separate queries and joins are always explicit. | — |
-| with / with_recursive (common table expressions) | Done | `spec/expression/cte_spec.cr`, `spec/expression/derived_scope_spec.cr` | — | — |
+| with / with_recursive (common table expressions) | Done | `spec/patterns/active_record/relation_sql_spec.cr`, `spec/expression/cte_spec.cr`, `spec/expression/derived_scope_spec.cr` | — | — |
 | Arel-style typed column predicates (arel_table) | Done | `spec/patterns/active_record/typed_dsl_spec.cr`, `spec/patterns/active_record/compile_time_safety_spec.cr` | — | — |
 | to_sql / cache_key / cache_version on relations | Partial | `spec/patterns/active_record/query_builder_spec.cr`, `spec/patterns/active_record/custom_primary_key_spec.cr` | to_sql and to_sql_with_params exist; no cache_key or cache_version on relations. | Phase 4 (query parity) |
 

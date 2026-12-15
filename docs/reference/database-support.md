@@ -84,7 +84,7 @@ for supported options and limitations. Do not weaken a deployment's authenticati
 | `explain` | `EXPLAIN QUERY PLAN` | `EXPLAIN` | `EXPLAIN` | `EXPLAIN` |
 | `explain(analyze: true)` | raises | `EXPLAIN ANALYZE` | `EXPLAIN ANALYZE` (8.0.18+) | `EXPLAIN ANALYZE` |
 
-CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuilder`. On MySQL, quote aliases such as `rank` or `row_number` (`quote_identifiers: true`). `lock` raises `ArgumentError` for both `skip_locked:` and `nowait:`.
+Window functions and recursive CTEs are on `CQL::Query` (`AppDB.query`); model relations have `with`, `from`, `lock` and `explain`. On MySQL, quote aliases such as `rank` or `row_number` (`quote_identifiers: true`). `lock` raises `ArgumentError` for both `skip_locked:` and `nowait:`.
 
 ## Schema changes
 

@@ -6,10 +6,10 @@ private class DriftProbe
   property name : String = ""
 end
 
-# Public methods `QueryBuilder(T)` defines in its own file, `where_chain.cr`, `finder_methods.cr`, `calculations.cr` or `SqlMethods`, but those
+# Public methods `QueryBuilder(T)` defines in its own file, `where_chain.cr`, `finder_methods.cr`, `calculations.cr`, `relation_sql.cr` or `SqlMethods`, but those
 # deprecated there, and the public class methods of a model. A name with a deprecated overload and a current one (`order`) is kept.
 private RELATION_METHODS = {{ CQL::ActiveRecord::Queryable::QueryBuilder.methods
-                                .select { |method| method.visibility == :public && (method.filename.ends_with?("active_record/query_builder.cr") || method.filename.ends_with?("active_record/where_chain.cr") || method.filename.ends_with?("active_record/finder_methods.cr") || method.filename.ends_with?("active_record/calculations.cr")) && !method.annotation(Deprecated) }
+                                .select { |method| method.visibility == :public && (method.filename.ends_with?("active_record/query_builder.cr") || method.filename.ends_with?("active_record/where_chain.cr") || method.filename.ends_with?("active_record/finder_methods.cr") || method.filename.ends_with?("active_record/calculations.cr") || method.filename.ends_with?("active_record/relation_sql.cr")) && !method.annotation(Deprecated) }
                                 .map(&.name.stringify)
                                 .+(CQL::ActiveRecord::Queryable::SqlMethods.methods
                                   .select { |method| method.visibility == :public && !method.annotation(Deprecated) }
@@ -19,7 +19,7 @@ private MODEL_CLASS_METHODS = {{ DriftProbe.class.methods.select { |method| meth
 
 # Relation methods that are not meant to be called on the model class (`get` reads a scalar after a `select`; a
 # relation's loaded records are kept on the relation, so `load`, `loaded?`, `reload` and `includes?` need one).
-private RELATION_ONLY = %w[and count_query get grouped_average grouped_count grouped_maximum grouped_minimum grouped_sum includes? load loaded? merge model_class or readonly? rebind reload to_a to_sql to_sql_with_params using with_query]
+private RELATION_ONLY = %w[and count_query get grouped_average grouped_count grouped_maximum grouped_minimum grouped_sum includes? load loaded? merge model_class or readonly? rebind reload source_query to_a to_sql to_sql_with_params using with_query]
 
 # Relation methods whose block is evaluated in a scope of their own (`with <scope> yield`). A forward
 # written as a plain `yield` (as `method_missing` makes) loses that scope, so each needs a hand-written forward.

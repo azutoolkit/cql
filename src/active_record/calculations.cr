@@ -72,7 +72,7 @@ module CQL
 
         # The group columns, then one aggregate, read row by row into a Hash.
         private def grouped(keys : K.class, kind : V.class, & : CQL::Query ->) : Hash(K, V?) forall K, V
-          query = @query.clone
+          query = aggregate_query
           group = query.group_by? ? query.group_by : raise ArgumentError.new("grouped aggregates need a group: call group(...) first")
           check_group_keys!(keys, group.size)
           query.unscope(:select, :distinct)

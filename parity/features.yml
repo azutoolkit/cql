@@ -110,11 +110,12 @@
   feature: Pessimistic locking (FOR UPDATE, FOR SHARE, SKIP LOCKED, NOWAIT)
   status: partial
   evidence:
+  - spec/patterns/active_record/relation_sql_spec.cr
   - spec/expression/locking_and_distinct_spec.cr
   source:
   - src/query.cr
   - src/dialects/dialect.cr
-  gap: Only CQL::Query#lock(:update|:share, skip_locked:, nowait:); no record lock!/with_lock and no lock on the model QueryBuilder.
+  gap: lock(:update|:share, skip_locked:, nowait:) on CQL::Query, relations and model classes; no record lock!/with_lock.
   phase: Later
 - id: adapters.optimistic-locking-lock-version
   area: Adapters & connections
@@ -282,10 +283,11 @@
   feature: Relation#lock with a custom SQL clause or false
   status: partial
   evidence:
+  - spec/patterns/active_record/relation_sql_spec.cr
   - spec/expression/locking_and_distinct_spec.cr
   source:
   - src/query.cr
-  gap: Query#lock takes only :update/:share with skip_locked/nowait; no custom lock clause string and no lock(false) to clear it.
+  gap: lock takes only :update/:share with skip_locked/nowait (lock(false) clears it); no custom lock clause string.
   phase: Later
 - id: adapters.constraint-violation-exception-mapping-recordnotunique-inval
   area: Adapters & connections
@@ -3030,6 +3032,7 @@
   feature: explain (EXPLAIN query plan)
   status: done
   evidence:
+  - spec/patterns/active_record/relation_sql_spec.cr
   - spec/core/inspection_spec.cr
   - spec/performance/telemetry_spec.cr
   source:
@@ -3109,6 +3112,7 @@
   feature: from (custom FROM clause / subquery as table)
   status: done
   evidence:
+  - spec/patterns/active_record/relation_sql_spec.cr
   - spec/expression/derived_table_spec.cr
   - spec/expression/derived_scope_spec.cr
   source:
@@ -3389,6 +3393,7 @@
   feature: with / with_recursive (common table expressions)
   status: done
   evidence:
+  - spec/patterns/active_record/relation_sql_spec.cr
   - spec/expression/cte_spec.cr
   - spec/expression/derived_scope_spec.cr
   source:

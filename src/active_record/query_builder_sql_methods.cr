@@ -70,7 +70,7 @@ module CQL
         # - **@param** column [Symbol] The column to sum
         # - **@return** [Float64 | Int64] The sum result
         def sum(column : Symbol)
-          result = @query.clone.sum(column)
+          result = aggregate_query.sum(column)
           result = result.get(Int64 | Float64 | Int32 | Nil) if result.responds_to?(:get)
           result || 0_i64
         end
@@ -79,7 +79,7 @@ module CQL
         # - **@param** column [Symbol] The column to find minimum
         # - **@return** [DB::Any] The minimum result
         def min(column : Symbol)
-          result = @query.clone.min(column)
+          result = aggregate_query.min(column)
           result = result.get(Int64 | Float64 | Int32 | Nil) if result.responds_to?(:get)
           result || 0
         end
@@ -88,7 +88,7 @@ module CQL
         # - **@param** column [Symbol] The column to find maximum
         # - **@return** [DB::Any] The maximum result
         def max(column : Symbol)
-          result = @query.clone.max(column)
+          result = aggregate_query.max(column)
           result = result.get(Int64 | Float64 | Int32 | Nil) if result.responds_to?(:get)
           result || 0
         end

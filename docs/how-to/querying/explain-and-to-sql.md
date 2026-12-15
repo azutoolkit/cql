@@ -68,7 +68,7 @@ puts AppDB.query.from(:users).select(:name).where(name: "ada").explain
 
 names = AppDB.query.from(:users).select(:name)
 puts names.union(names).explain            # set operations too
-puts User.where(name: "Ada").query.explain # QueryBuilder: through .query
+puts User.where(name: "Ada").explain       # a model relation: the query all runs
 
 query.explain(analyze: true) # EXPLAIN ANALYZE: runs the statement and times it
 ```

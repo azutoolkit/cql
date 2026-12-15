@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `lock` (`lock(:share, nowait: true)`, `lock(skip_locked: true)`, `lock(false)`), `from(subquery)`, `with(name,
+  source)` and `explain` on relations and model classes. `from` aliases the subquery as the model's table, so the
+  relation's columns, conditions and order resolve against it; it replaces the relation's select list and raises
+  `ArgumentError` on a relation that already joins. Counts and aggregates of a locked relation leave the lock out
+  (PostgreSQL refuses `FOR UPDATE` beside an aggregate); `exists?` keeps it. A relation given to `from` or `with` is
+  read as `all` reads it (the model's own columns when joined). On `CQL::Query`, a column of a table queried through
+  `from(subquery, as: <that table>)` now resolves to the subquery instead of raising.
 - Nested joins: `Author.joins(posts: :comments)`, `joins(:profile, posts: [:tags, {comments: :votes}])` and the same
   for `left_joins`, on relations and model classes. Each step joins on the previous step's table; a step shared by
   several paths is joined once.
