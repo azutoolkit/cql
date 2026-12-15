@@ -1162,6 +1162,15 @@ module CQL
           last_row(@query, as_kind)
         end
 
+        def last(n : Int) : Array(R)
+          last_of(n, @rows, &.all)
+        end
+
+        # A column select reads rows, not records: find them with `where(id: ...)` instead.
+        def find(keys : Array) : Array(T)
+          raise ArgumentError.new("find(keys) is not supported after a column select: use where(id: keys)")
+        end
+
         def last!(as as_kind = R)
           last(as_kind) || raise DB::NoResultsError.new("No records found")
         end

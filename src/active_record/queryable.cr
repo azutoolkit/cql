@@ -573,6 +573,16 @@ module CQL
           query.last
         end
 
+        # The first *n* records (see `QueryBuilder#first(n)`).
+        def self.first(n : Int) : Array(self)
+          query.first(n)
+        end
+
+        # The last *n* records (see `QueryBuilder#last(n)`).
+        def self.last(n : Int) : Array(self)
+          query.last(n)
+        end
+
         # Find last record matching the current query, raises if not found
         # - **@return** [T] Last model instance
         def self.last!
@@ -602,6 +612,26 @@ module CQL
         # - **@return** [T?] The record or nil if not found
         def self.find(id)
           find?(id)
+        end
+
+        # The records with these primary keys, in the order given (see `QueryBuilder#find(keys)`).
+        def self.find(keys : Array) : Array(self)
+          query.find(keys)
+        end
+
+        # :ditto:
+        def self.find(first, second, *rest) : Array(self)
+          query.find(first, second, *rest)
+        end
+
+        # As `find(keys)`, raising `DB::NoResultsError` naming the keys that have no record.
+        def self.find!(keys : Array) : Array(self)
+          query.find!(keys)
+        end
+
+        # :ditto:
+        def self.find!(first, second, *rest) : Array(self)
+          query.find!(first, second, *rest)
         end
 
         def self.find?(id)

@@ -12,6 +12,13 @@ User.find!(1)   # => User; raises DB::NoResultsError "No records found with id=1
 # SELECT users.id, users.name, ... FROM users WHERE users.id = ? LIMIT ?
 
 User.find(1).try(&.name) || "Unknown"
+
+User.find([3, 1])         # => Array(User), in the order given; a key with no row is skipped
+User.find(3, 1)           # the same; keys are read in chunks the database's parameter limit allows
+User.find!([3, 1, 99])    # raises DB::NoResultsError "No records found with id in 99"
+User.find(["3", "1"])     # integer text is read as a key; a key the key type cannot hold is skipped
+User.limit(1).find([3, 1]) # a limit or offset applies to all the keys at once; find! counts a key outside it as missing
+# SELECT ... FROM users WHERE users.id IN (?, ?, ?)
 ```
 
 {% hint style="info" %}
@@ -41,6 +48,7 @@ User.first!                           # raises DB::NoResultsError when no row ma
 User.order_by(id: :asc).first(3)      # => Array(User); ... LIMIT ? (or the relation's own limit, if smaller)
 User.last                             # => User?; ... ORDER BY users.id DESC LIMIT ?
 User.last!                            # raises DB::NoResultsError when no row matches
+User.order_by(rank: :asc).last(3)     # => Array(User), in rank order; ... ORDER BY users.rank DESC, users.id DESC LIMIT ?
 User.take, User.take(3), User.take!   # first, first(3), first!: LIMIT, no order added
 User.where(email: "ada@example.com").sole   # the one row; DB::NoResultsError for none,
                                             # CQL::SoleRecordExceeded for more (reads at most two)
@@ -85,13 +93,13 @@ Without a block a method keeps its SQL meaning; with a block it works on the loa
 | :--- | :--- | :--- |
 | `count` | `count`, `count(:email)`: a `COUNT` query, always | `count { \|u\| u.admin? }` |
 | `sum`, `min`, `max` | `sum(:age)`: an aggregate query | `sum(&.age)` |
-| `find` | `find(id)`: by primary key | `find { \|u\| u.age > 30 }` |
+| `find` | `find(id)`, `find(ids)`: by primary key | `find { \|u\| u.age > 30 }` |
 | `select` | `select(:id, :name)`: the columns read | `select { \|u\| u.admin? }` |
 | `group_by` | deprecated, see `group` | `group_by(&.role)` |
 
-`size`, `empty?`, `any?`, `many?`, `first(n)`, `first?` and `includes?(record)` answer from the loaded rows when
+`size`, `empty?`, `any?`, `many?`, `first(n)`, `last(n)`, `first?` and `includes?(record)` answer from the loaded rows when
 there are some, and with a `COUNT`, `EXISTS` or `LIMIT` query otherwise (`includes?` compares primary keys, and reads
-the rows when a limit, offset or grouping decides which rows there are). `count`, `first` and `last` always query.
+the rows when a limit, offset or grouping decides which rows there are). `count`, and `first` and `last` without a number, always query.
 `update_all` and `delete_all` drop the loaded rows, so the next read sees the change. The rows a relation keeps are
 the objects it yields: a relation is a short-lived value, not a cache to share between fibers or keep for later.
 

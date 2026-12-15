@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `last(n)` on relations and model classes: the last *n* records in the relation's order, read with the order
+  reversed and `LIMIT n` (or from the loaded rows; a relation with a window, grouping or DISTINCT reads its rows and
+  keeps the last *n*). `find(ids)`, `find(a, b, ...)`, `find!(ids)` and `find!(a, b, ...)` on relations and model
+  classes return the records with those primary keys in the order given, each once; `find!` raises
+  `DB::NoResultsError` naming the keys with no record. Keys are matched by value (a UUID in any spelling, integer
+  text for an integer key; a key out of the key type's range matches nothing) and read in chunks the database's
+  parameter limit allows; after `limit` or `offset` they are read in one statement, so the window applies to all of
+  them, and more keys than one statement can bind raise `ArgumentError`. `find(id)` keeps returning one nilable record. `Model.first(n)`
+  joins the class forms.
 - `cache_key`, `cache_version` and `cache_key_with_version` on relations and model classes. The key is the schema,
   the table and the MD5 of the query's SQL and parameters (a lock, comments and hints leave it unchanged); the
   version is the number of the model's records and their latest `updated_at`, read in one query over the relation
@@ -188,6 +197,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `find` and `find!` given an `Array` return `Array(T)` (the records with those keys); before, an array argument
+  fell through to `where_primary_key(keys).first` and returned one nilable record.
 - `Query#order_by` holds `Hash(BaseColumn, Expression::Ordering)` instead of `Hash(BaseColumn, OrderDirection)`, and
   `Expression::OrderBy` takes that hash only (the `Hash(Column, OrderDirection)` overload is gone). Code that
   writes the hash directly uses `Expression::Ordering.asc` / `.desc` / `.parse(:desc_nulls_last)`.

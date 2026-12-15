@@ -3143,16 +3143,15 @@
 - id: query.relation-take-first-last-result-helpers
   area: Query interface
   feature: Relation take / first / last result helpers
-  status: partial
+  status: done
   evidence:
+  - spec/patterns/active_record/last_n_and_find_many_spec.cr
   - spec/patterns/active_record/finder_methods_spec.cr
   - spec/patterns/active_record/query_builder_spec.cr
   - spec/patterns/active_record/queryable_spec.cr
   source:
   - src/active_record/finder_methods.cr
   - src/active_record/query_builder.cr
-  gap: take, first(n), first/first!/last/last! exist; no last(n).
-  phase: Phase 4 (query parity)
 - id: query.relation-destroy-all-callback-aware-relation-deletion
   area: Query interface
   feature: Relation destroy_all (callback-aware relation deletion)
@@ -3202,16 +3201,15 @@
 - id: query.relation-level-finders-find-with-ids-array-find-by-find-by-f
   area: Query interface
   feature: Relation-level finders (find with ids/array, find_by, find_by!, find_sole_by, find_or_create_by, find_or_initialize_by, create_or_find_by)
-  status: partial
+  status: done
   evidence:
+  - spec/patterns/active_record/last_n_and_find_many_spec.cr
   - spec/patterns/active_record/finder_methods_spec.cr
   - spec/patterns/active_record/queryable_spec.cr
   - spec/patterns/active_record/custom_primary_key_spec.cr
   source:
   - src/active_record/finder_methods.cr
   - src/active_record/query_builder.cr
-  gap: find(*ids) / find([ids]) is missing (where_primary_key takes an array).
-  phase: Phase 4 (query parity)
 - id: query.relation-build-create-create-new-with-scope-attributes-creat
   area: Query interface
   feature: Relation build / create / create! / new with scope attributes, create_with, scope_attributes

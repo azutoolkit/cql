@@ -13,6 +13,77 @@ module CQL
           first(n)
         end
 
+        # The last *n* records, in the relation's order: the loaded ones, else `ORDER BY` reversed (the primary key
+        # breaking ties) with `LIMIT n`, read back in order. A limit, offset, grouping or DISTINCT decides which rows
+        # there are, so such a relation reads its rows and keeps the last *n*.
+        def last(n : Int) : Array(T)
+          last_of(n, memo, &.all)
+        end
+
+        # The loaded rows' last *n*, else the reversed window read by *read* (a builder's own `all`), else all rows'.
+        protected def last_of(n : Int, loaded : Array(U)?, & : self -> Array(U)) : Array(U) forall U
+          raise ArgumentError.new("last(n) needs a non-negative n, got #{n}") if n < 0
+          return loaded.last(n) if loaded
+          reversed_window(n).try { |window| yield(window).reverse } || (yield self).last(n)
+        end
+
+        # The relation with its order reversed and `LIMIT n`, or nil when it cannot be reversed.
+        protected def reversed_window(n : Int) : self?
+          return if reshapes_rows?(@query)
+          reversed_for_last(@query).try { |reversed| self.class.new(reversed.limit(n.to_i32), @model_class, @preload_specs.dup) }
+        end
+
+        # The records with these primary keys, in the order the keys are given (each once); a key with no record is
+        # skipped, and so is a key that is not a valid key of the model (a malformed UUID, an integer out of range).
+        # Integer text is read as an integer key. Keys are read in chunks the database's parameter limit allows; after
+        # `limit` or `offset` they are read in one statement, so the window applies to all of them, and more keys than
+        # one statement can bind raise `ArgumentError`. `Post.find([3, 1])`, `Post.where(published: true).find(3, 1)`.
+        def find(keys : Array) : Array(T)
+          ids = keys.compact_map { |key| key_from(key) }.uniq!
+          return [] of T if ids.empty?
+          found = Hash(typeof(T.id_from(0).not_nil!), T).new
+          budget = Math.max(1, @query.schema.adapter.dialect.max_bind_params - @query.to_sql[1].size - 1)
+          if @query.limit || @query.offset
+            # A window applies to the matching rows as a whole, so it needs one statement.
+            raise ArgumentError.new("find(keys) after limit or offset takes at most #{budget} keys, got #{ids.size}") if ids.size > budget
+            where_primary_key(ids.map { |id| IdChunks.bound(id) }).all.each { |record| record.id.try { |id| found[id] = record } }
+          else
+            IdChunks.each(ids, budget) do |chunk|
+              where_primary_key(chunk).all.each { |record| record.id.try { |id| found[id] = record } }
+            end
+          end
+          ids.compact_map { |id| found[id]? }
+        end
+
+        # :ditto:
+        def find(first, second, *rest) : Array(T)
+          find([first, second, *rest])
+        end
+
+        # *key* as the model's key, or nil when it cannot be one: integer text is read as an integer,
+        # and an integer out of the key type's range matches nothing.
+        private def key_from(key)
+          key = key.to_i64? || key if key.is_a?(String) && typeof(T.id_from(0).not_nil!) < Int
+          T.id_from(key)
+        rescue OverflowError
+          nil
+        end
+
+        # As `find(keys)`, raising `DB::NoResultsError` naming the keys that have no record (after `limit` or
+        # `offset`, a key whose record is outside the window has none).
+        def find!(keys : Array) : Array(T)
+          found = find(keys)
+          ids = found.compact_map(&.id).to_set
+          missing = keys.reject { |key| key_from(key).try { |id| ids.includes?(id) } }.uniq! { |key| key_from(key) || key }
+          raise DB::NoResultsError.new("No records found with #{T.primary_key_column} in #{missing.join(", ")}") unless missing.empty?
+          found
+        end
+
+        # :ditto:
+        def find!(first, second, *rest) : Array(T)
+          find!([first, second, *rest])
+        end
+
         # As `take`, raising `DB::NoResultsError` when there is none.
         def take! : T
           first!
