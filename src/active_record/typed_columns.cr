@@ -179,7 +179,13 @@ module CQL
             # `joins`, and by `where.missing` (that column is NULL when no row joins).
             def self.cql_association(name : Symbol) : {Symbol, Symbol, Proc(::Expression::FilterBuilder, ::Expression::ConditionBuilder)}
               case name
-              {% for meta in associations %}
+              {% for meta in associations.select { |meta| meta.constant(:KIND) == :through } %}
+                when :{{ meta.constant(:ASSOCIATION).id }}
+                  raise ArgumentError.new("#{self}'s #{{{ meta.constant(:ASSOCIATION) }}.inspect} goes through " \
+                                          "#{{{ meta.constant(:THROUGH) }}.inspect}: a join block and where.missing do not follow it; " \
+                                          "use joins(#{{{ meta.constant(:ASSOCIATION) }}.inspect}) or name both steps")
+              {% end %}
+              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through } %}
                 {% target = meta.constant(:TARGET) %}
                 {% fk = meta.constant(:FOREIGN_KEY) %}
                 {% target_key = meta.constant(:TARGET).resolve.constant(:CQL_PRIMARY_KEY_COLUMN) || :id %}
@@ -196,13 +202,39 @@ module CQL
               end
             end
 
+            # The association name of each step `cql_association_path(path)` joins, a through association giving its
+            # two (`[:taggings, :tag]`): two steps are the same join when the names up to them are the same.
+            def self.cql_association_name_path(path : Array(Symbol)) : Array(Symbol)
+              case path.first
+              {% for meta in associations.select { |meta| meta.constant(:KIND) == :through } %}
+                when :{{ meta.constant(:ASSOCIATION).id }}
+                  return cql_through_{{ meta.constant(:ASSOCIATION).id }}_names(path[1..])
+              {% end %}
+              end
+              return [path.first] if path.size == 1
+              case path.first
+              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through } %}
+                when :{{ meta.constant(:ASSOCIATION).id }}
+                  [path.first] + {{ meta.constant(:TARGET) }}.cql_association_name_path(path[1..])
+              {% end %}
+              else
+                raise ArgumentError.new("#{self} has no association #{path.first.inspect}")
+              end
+            end
+
             # `cql_association` for each step of *path*, each step an association of the previous step's model:
             # `[:posts, :comments]` is this model's posts, then the posts' comments.
             def self.cql_association_path(path : Array(Symbol)) : Array({Symbol, Symbol, Proc(::Expression::FilterBuilder, ::Expression::ConditionBuilder)})
+              case path.first
+              {% for meta in associations.select { |meta| meta.constant(:KIND) == :through } %}
+                when :{{ meta.constant(:ASSOCIATION).id }}
+                  return cql_through_{{ meta.constant(:ASSOCIATION).id }}_steps(path[1..])
+              {% end %}
+              end
               steps = [cql_association(path.first)] of {Symbol, Symbol, Proc(::Expression::FilterBuilder, ::Expression::ConditionBuilder)}
               return steps if path.size == 1
               case path.first
-              {% for meta in associations %}
+              {% for meta in associations.reject { |meta| meta.constant(:KIND) == :through } %}
                 when :{{ meta.constant(:ASSOCIATION).id }}
                   steps + {{ meta.constant(:TARGET) }}.cql_association_path(path[1..])
               {% end %}

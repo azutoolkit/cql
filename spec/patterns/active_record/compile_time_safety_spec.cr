@@ -625,4 +625,60 @@ describe "CQL compile-time safety" do
       error.should contain("`length:` for `api_token` must be at least 24, got 12")
     end
   end
+  describe "through associations" do
+    preamble = <<-CRYSTAL
+      require "./src/cql"
+
+      ThroughCheckDB = CQL::Schema.define(:through_check, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./through_check.db") do
+        table :posts do
+          primary :id, Int64, auto_increment: true
+        end
+        table :taggings do
+          primary :id, Int64, auto_increment: true
+          bigint :post_id
+          bigint :tag_id
+        end
+        table :tags do
+          primary :id, Int64, auto_increment: true
+        end
+      end
+
+      class CheckTag
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: ThroughCheckDB, table: :tags
+      end
+
+      class CheckTagging
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: ThroughCheckDB, table: :taggings
+        property post_id : Int64 = 0_i64
+        property tag_id : Int64 = 0_i64
+        belongs_to :check_tag, CheckTag, :tag_id
+      end
+      CRYSTAL
+
+    {
+      "has_many :check_tags, CheckTag, through: :taggingz"                                                              => "goes through `taggingz`, but CheckPost declares no has_many, has_one or belongs_to association of that name",
+      "has_many :labels, CheckTag, through: :check_taggings"                                                            => "which has no association named `label` or `labels`. Name it with `source:`",
+      "has_many :labels, CheckTagging, through: :check_taggings, source: :check_tag"                                    => "`labels` is declared with CheckTagging, but its source `CheckTagging#check_tag` leads to CheckTag",
+      "has_many :check_tags, CheckTag, through: :check_taggings, dependent: :destroy"                                   => "so it takes only `source:` besides the name and type",
+      "has_one :check_tag, CheckTag, through: :check_taggings, cache: false"                                            => "so it takes only `source:` besides the name and type",
+      "has_many :check_tags, CheckTag, foreign_key: :post_id, source: :check_tag"                                       => "names the source of a through association; add `through:` or remove it",
+      "has_many :check_tags, CheckTag, through: :check_taggings\n  has_many :deep_tags, CheckTag, through: :check_tags" => "which is itself a through association",
+    }.each do |declaration, message|
+      it "rejects #{declaration}" do
+        success, _, error = Snippets.compile(preamble + <<-CRYSTAL)
+
+          class CheckPost
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: ThroughCheckDB, table: :posts
+            has_many :check_taggings, CheckTagging, foreign_key: :post_id
+            #{declaration}
+          end
+          CRYSTAL
+        success.should be_false
+        error.should contain(message)
+      end
+    end
+  end
 end

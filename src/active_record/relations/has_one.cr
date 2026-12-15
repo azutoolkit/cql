@@ -33,7 +33,15 @@ module CQL::ActiveRecord::Relations
     #   has_one :profile, Profile, foreign_key: :account_id, dependent: :destroy
     # end
     # ```
-    macro has_one(name, kind, foreign_key = nil, dependent = nil, cache = true)
+    macro has_one(name, kind, foreign_key = nil, dependent = nil, cache = true, through = nil, source = nil)
+      {% if through %}
+        {% if foreign_key || dependent || cache != true %}
+          {{ raise "CQL has_one error in #{@type}: `#{name.id}` goes through `#{through.id}`, so it takes only `source:` besides the name and type." }}
+        {% end %}
+        cql_has_through {{name}}, {{kind}}, {{through}}, {{source}}, true
+      {% elsif source %}
+        {{ raise "CQL has_one error in #{@type}: `source:` for `#{name.id}` names the source of a through association; add `through:` or remove it." }}
+      {% else %}
       {% valid_dependents = %w[destroy delete nullify] %}
       {% unless dependent == nil || (dependent.is_a?(SymbolLiteral) && valid_dependents.includes?(dependent.id.stringify)) %}
         {{ raise "CQL has_one error in #{@type}: unsupported dependent option `#{dependent}`. Supported options: #{valid_dependents.join(", ")}." }}
@@ -299,6 +307,7 @@ module CQL::ActiveRecord::Relations
           end
         {% end %}
       end
+      {% end %}
     end
   end
 end

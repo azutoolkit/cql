@@ -110,6 +110,13 @@ module CQL
             {{ raise "CQL association error in #{owner}: association `#{association}` references #{target_path}, but that model type was not found. Define the target model or require the file that defines it before compiling." }}
           {% end %}
 
+          {% if kind == :through %}
+            # Expanded only to check the through and source associations when the program compiles
+            if false
+              ::CQL::ActiveRecord::Relations::Through.plan({{ owner }}, {{ association }}, {{ metadata.constant(:THROUGH) }}, {{ metadata.constant(:SOURCE) }}, {{ target }})
+            end
+          {% end %}
+
           {% if kind == :has_many || kind == :has_one %}
             {% target_key = target.constant(:CQL_PRIMARY_KEY_COLUMN) || :id %}
             {% if foreign_key.id == target_key.id %}

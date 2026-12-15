@@ -75,6 +75,7 @@ describe "Eager Loading / Preload" do
         Movie.joins(:actors)
       end
       expect_raises(ArgumentError, "is a many_to_many association") { Movie.query.where.missing(:actors) }
+      expect_raises(ArgumentError, "Movie's :actors is a many_to_many association") { Movie.joins(actors: :movies) }
     end
 
     it "accepts declared many_to_many associations" do

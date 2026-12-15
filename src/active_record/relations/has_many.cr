@@ -36,7 +36,15 @@ module CQL::ActiveRecord::Relations
     #   has_many :articles, Article, foreign_key: :author_id, dependent: :destroy
     # end
     # ```
-    macro has_many(name, type, foreign_key = nil, dependent = nil, inverse_of = nil, scope = nil)
+    macro has_many(name, type, foreign_key = nil, dependent = nil, inverse_of = nil, scope = nil, through = nil, source = nil)
+      {% if through %}
+        {% if foreign_key || dependent || inverse_of || scope %}
+          {{ raise "CQL has_many error in #{@type}: `#{name.id}` goes through `#{through.id}`, so it takes only `source:` besides the name and type." }}
+        {% end %}
+        cql_has_through {{name}}, {{type}}, {{through}}, {{source}}, false
+      {% elsif source %}
+        {{ raise "CQL has_many error in #{@type}: `source:` for `#{name.id}` names the source of a through association; add `through:` or remove it." }}
+      {% else %}
       {% valid_dependents = %w[destroy delete_all nullify restrict_with_error] %}
       {% unless name.is_a?(SymbolLiteral) %}
         {{ raise "CQL has_many error in #{@type}: association name must be a symbol literal, for example `has_many :posts, Post`." }}
@@ -261,6 +269,7 @@ module CQL::ActiveRecord::Relations
       def find_{{name.id}}_by(**attributes) : {{type.id}}?
         {{name.id}}.find_by(**attributes)
       end
+      {% end %}
     end
   end
 end

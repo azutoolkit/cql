@@ -213,8 +213,11 @@ module CQL
           joined = Set(Array(Symbol)).new
           clone_builder.tap do |builder|
             paths.each do |path|
-              T.cql_association_path(path).each_with_index do |(table, _key, on), index|
-                next unless joined.add?(path[0..index])
+              steps = T.cql_association_path(path)
+              names = T.cql_association_name_path(path)
+              steps.each_with_index do |(table, _key, on), index|
+                # A step is the chain of association names that reaches it (a through name stands for two)
+                next unless joined.add?(names[0..index])
                 builder.query.join_on(table, type) { |join| on.call(join) }
               end
             end
@@ -563,6 +566,13 @@ module CQL
         # Reads the records now, if not read yet, and returns this builder.
         def load : self
           loaded_records
+          self
+        end
+
+        # :nodoc:
+        # Takes *records* as this relation's read records (preloading).
+        def _inject_loaded(records : Array(T)) : self
+          @records = records
           self
         end
 

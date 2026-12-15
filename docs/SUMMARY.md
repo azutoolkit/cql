@@ -44,6 +44,7 @@
 - [Set Up Has One](how-to/relationships/has-one.md)
 - [Set Up Has Many](how-to/relationships/has-many.md)
 - [Set Up Many-to-Many](how-to/relationships/many-to-many.md)
+- [Set Up Through Associations](how-to/relationships/through.md)
 
 ### Querying
 

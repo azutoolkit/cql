@@ -573,18 +573,22 @@
   feature: has_many :through
   status: partial
   evidence:
+  - spec/patterns/active_record/relations/through_spec.cr
   - spec/patterns/active_record/relations/many_to_many_spec.cr
   - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
   source:
+  - src/active_record/relations/through.cr
   - src/active_record/relations/many_to_many.cr
-  - src/active_record/relations/many_collection.cr
-  gap: 'Only many_to_many ... join_through: (two belongs_to-style keys on a join model); no has_many through: an arbitrary association (e.g. through a has_many).'
+  gap: 'has_many through: (a has_many, has_one or belongs_to, preloaded and joined) reads only: no writers; many_to_many has them.'
   phase: Phase 6 (persistence and associations)
 - id: associations.has-one-through
   area: Associations
   feature: has_one :through
-  status: missing
-  gap: 'No has_one through: option.'
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/through_spec.cr
+  source:
+  - src/active_record/relations/through.cr
   phase: Phase 6 (persistence and associations)
 - id: associations.habtm-has-and-belongs-to-many-equivalent
   area: Associations
@@ -742,8 +746,12 @@
 - id: associations.association-source-option-for-has-many-through
   area: Associations
   feature: association :source option for has_many :through
-  status: missing
-  gap: 'No source: option (only foreign_key:/association_foreign_key: on many_to_many).'
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/through_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
+  source:
+  - src/active_record/relations/through.cr
   phase: Phase 6 (persistence and associations)
 - id: associations.associationcollection-build-create-create
   area: Associations
@@ -868,7 +876,8 @@
 - id: associations.has-many-through-collection-writers-build-create-delete-clea
   area: Associations
   feature: has_many :through collection writers (<<, build, create, delete, clear, <assoc>_ids=)
-  status: done
+  status: partial
+  gap: 'many_to_many has them; has_many through: is read-only (write the through model).'
   evidence:
   - spec/patterns/active_record/many_collection_spec.cr
   - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
@@ -879,7 +888,7 @@
   area: Associations
   feature: nested has_many :through (through another through association)
   status: missing
-  gap: many_to_many cannot go through another through association.
+  gap: "Neither many_to_many nor has_many through: can go through another through association (a compile error)."
   phase: Phase 6 (persistence and associations)
 - id: associations.has-many-through-source-type-polymorphic-source
   area: Associations

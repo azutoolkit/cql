@@ -43,6 +43,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Set Up Has One](relationships/has-one.md)
 - [Set Up Has Many](relationships/has-many.md)
 - [Set Up Many-to-Many](relationships/many-to-many.md)
+- [Set Up Through Associations](relationships/through.md)
 
 ## Querying
 

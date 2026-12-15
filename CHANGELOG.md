@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `has_many :tags, Tag, through: :taggings` and `has_one :author, Author, through: :post`: the records at the end of
+  an association of an association (through a has_many, has_one or belongs_to, whose source is any of them), read
+  with one statement (`WHERE id IN (SELECT ...)`) that keeps both models' default scopes and gives each target once.
+  `has_many` returns a relation (chainable, loaded once, `reload_<name>`), `has_one` the record or nil; `source:`
+  names the source association when the singular or plural of the name does not. Both preload (one statement for
+  the through rows, one for the targets) and `joins(:tags)` joins both steps. A wrong `through:` or `source:` name,
+  a source leading to another model or a through association of a through association is a compile error. They read
+  only: write the through model to link records.
+
 - `has_secure_password` (default `password`, or a named one such as `:recovery_password`): `password=` stores a
   bcrypt digest in `<name>_digest` (left out of JSON and YAML) and keeps the password in memory only (never in the
   database, JSON or YAML; `[FILTERED]` when inspected); `authenticate(password)` / `authenticate_<name>(password)`
