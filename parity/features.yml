@@ -579,7 +579,7 @@
   source:
   - src/active_record/relations/through.cr
   - src/active_record/relations/many_to_many.cr
-  gap: 'has_many through: (a has_many, has_one or belongs_to, preloaded and joined) reads only: no writers; many_to_many has them.'
+  gap: 'has_many through: (a has_many, has_one or belongs_to, preloaded and joined) writes only over a join model (add_, remove_, clear_); no build, create, delete_all or <assoc>_ids= on it.'
   phase: Phase 6 (persistence and associations)
 - id: associations.has-one-through
   area: Associations
@@ -893,13 +893,15 @@
   area: Associations
   feature: has_many :through collection writers (<<, build, create, delete, clear, <assoc>_ids=)
   status: partial
-  gap: 'many_to_many has them; has_many through: is read-only (write the through model).'
+  gap: 'many_to_many has them; has_many through: over a join model has add_, remove_ and clear_ on the owner, no build, create or <assoc>_ids=.'
   evidence:
   - spec/patterns/active_record/many_collection_spec.cr
   - spec/patterns/active_record/relations/many_to_many_enhanced_spec.cr
+  - spec/patterns/active_record/relations/through_spec.cr
   source:
   - src/active_record/relations/many_collection.cr
   - src/active_record/relations/many_to_many.cr
+  - src/active_record/relations/through.cr
 - id: associations.nested-has-many-through-through-another-through-association
   area: Associations
   feature: nested has_many :through (through another through association)

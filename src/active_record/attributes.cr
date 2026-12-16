@@ -123,7 +123,7 @@ module CQL
 
       # A number of another width is converted instead of dropped: any integer into an integer
       # attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` one,
-      # a stored name or number into an enum attribute.
+      # a stored name or number into an enum attribute, and well-formed UUID text into a UUID one.
       private macro assign_converted_number(ivar, type)
         {% kind = type.resolve %}
         {% if kind < Int %}
@@ -134,6 +134,9 @@ module CQL
           if value.is_a?(String) || value.is_a?(Int) || value.is_a?(Float)
             CQL::Decimal.read(value).try { |decimal| @{{ivar}} = decimal }
           end
+        {% elsif kind == UUID %}
+          # A UUID as a key binds it: text
+          value.as?(String).try { |text| canonical_uuid?(text) }.try { |text| @{{ivar}} = UUID.new(text) }
         {% elsif kind < Enum %}
           # A stored name or number; one the enum does not have is dropped, as a value of another type is
           CQL::EnumStorage.member?({{kind}}, value).try { |member| @{{ivar}} = member }

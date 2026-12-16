@@ -680,6 +680,41 @@ describe "CQL compile-time safety" do
         error.should contain(message)
       end
     end
+
+    it "accepts writers on a through association over a join model" do
+      success, _, error = Snippets.compile(preamble + <<-CRYSTAL)
+
+        class CheckPost
+          include CQL::ActiveRecord::Model(Int64)
+          db_context schema: ThroughCheckDB, table: :posts
+          has_many :check_taggings, CheckTagging, foreign_key: :post_id
+          has_many :check_tags, CheckTag, through: :check_taggings
+        end
+
+        CheckPost.find!(1).add_check_tags(CheckTag.find!(1))
+        CheckPost.find!(1).remove_check_tags(CheckTag.find!(1))
+        CheckPost.find!(1).clear_check_tags
+        CRYSTAL
+      error.should eq ""
+      success.should be_true
+    end
+
+    it "rejects writers on a through association over no join model" do
+      success, _, error = Snippets.compile(preamble + <<-CRYSTAL)
+
+        class CheckTag
+          has_many :check_taggings, CheckTagging, foreign_key: :tag_id
+        end
+
+        class CheckTagging
+          has_many :siblings, CheckTagging, through: :check_tag, source: :check_taggings
+        end
+
+        CheckTagging.find!(1).add_siblings(CheckTagging.find!(2))
+        CRYSTAL
+      success.should be_false
+      error.should contain("`siblings` has no writers: they add and remove rows of a join model, so `check_tag` must be a has_many and its source `check_taggings` a belongs_to")
+    end
   end
 
   describe "polymorphic associations" do

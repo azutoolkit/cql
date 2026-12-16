@@ -21,6 +21,7 @@ ThroughDB = CQL::Schema.define(:through_db, adapter: CQL::Adapter::SQLite, uri: 
   table :th_tags do
     primary :id, Int64, auto_increment: true
     text :name
+    integer :uses, default: 0
   end
 
   table :th_features do
@@ -34,6 +35,18 @@ ThroughDB = CQL::Schema.define(:through_db, adapter: CQL::Adapter::SQLite, uri: 
     bigint :th_post_id
     bigint :th_tag_id
     boolean :active, default: true
+    timestamp :created_at, null: true
+  end
+
+  table :th_boards do
+    primary :id, String, auto_increment: false
+    text :name
+  end
+
+  table :th_board_tags do
+    primary :id, Int64, auto_increment: true
+    text :th_board_id
+    bigint :th_tag_id
   end
 end
 
@@ -86,6 +99,7 @@ class ThTag
   db_context schema: ThroughDB, table: :th_tags
 
   property name : String = ""
+  property uses : Int32 = 0
   has_many :th_taggings, ThTagging, foreign_key: :th_tag_id
   has_many :th_posts, ThPost, through: :th_taggings
 
@@ -153,12 +167,39 @@ class ThTagging
   property th_post_id : Int64 = 0_i64
   property th_tag_id : Int64 = 0_i64
   property active : Bool = true
+  property created_at : Time? = nil
   belongs_to :th_post, ThPost
-  belongs_to :th_tag, ThTag
+  belongs_to :th_tag, ThTag, counter_cache: :uses
 
   default_scope { where(active: true) }
 
   def initialize(@th_post_id = 0_i64, @th_tag_id = 0_i64, @active = true)
+  end
+end
+
+# A UUID-keyed owner and its join model
+class ThBoard
+  include CQL::ActiveRecord::Model(UUID)
+  db_context schema: ThroughDB, table: :th_boards
+
+  property name : String = ""
+  has_many :th_board_tags, ThBoardTag, foreign_key: :th_board_id
+  has_many :th_tags, ThTag, through: :th_board_tags
+
+  def initialize(@name = "")
+  end
+end
+
+class ThBoardTag
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: ThroughDB, table: :th_board_tags
+
+  @[DB::Field(converter: CQL::UUIDConverter)]
+  property th_board_id : UUID = UUID.empty
+  property th_tag_id : Int64 = 0_i64
+  belongs_to :th_tag, ThTag
+
+  def initialize
   end
 end
 
@@ -189,13 +230,13 @@ end
 
 describe "through associations" do
   before_each do
-    {% for table in %w[th_authors th_posts th_comments th_tags th_taggings th_features] %}
+    {% for table in %w[th_authors th_posts th_comments th_tags th_taggings th_features th_boards th_board_tags] %}
       ThroughDB.{{ table.id }}.create!
     {% end %}
   end
 
   after_each do
-    {% for table in %w[th_authors th_posts th_comments th_tags th_taggings th_features] %}
+    {% for table in %w[th_authors th_posts th_comments th_tags th_taggings th_features th_boards th_board_tags] %}
       ThroughDB.{{ table.id }}.drop!
     {% end %}
   end
@@ -317,6 +358,103 @@ describe "through associations" do
     end
     expect_raises(ArgumentError, "goes through :th_taggings") do
       ThPost.query.where.missing(:th_tags).to_a
+    end
+  end
+
+  describe "writers" do
+    it "links a saved record with one join row, once, saved with save!" do
+      data = seeded
+      post = data[:second]
+      post.th_tags.map(&.name).should eq ["crystal"]
+
+      post.add_th_tags(data[:sql]).should eq data[:sql]
+      post.add_th_tags(data[:sql])
+      rows = ThTagging.where(th_post_id: post.id, th_tag_id: data[:sql].id).to_a
+      rows.size.should eq 1
+      rows.first.created_at.should_not be_nil
+      ThTag.find!(data[:sql].id!).uses.should eq 3
+      post.th_tags.map(&.name).sort!.should eq ["crystal", "sql"]
+    end
+
+    it "links again a record whose only join row is outside the join model's scope" do
+      data = seeded
+      old = ThTag.find_by!(name: "old")
+      data[:first].add_th_tags(old)
+      ThTagging.unscoped.where(th_post_id: data[:first].id, th_tag_id: old.id).count.should eq 2
+    end
+
+    it "saves new records and links them in one transaction" do
+      post = ThPost.new("Post").tap(&.save!)
+      tags = post.add_th_tags([ThTag.new("new"), ThTag.new("other")])
+      tags.all?(&.persisted?).should be_true
+      post.th_tags.map(&.name).sort!.should eq ["new", "other"]
+      post.labels.map(&.name).sort!.should eq ["new", "other"]
+    end
+
+    it "rolls back the records saved and linked before a link that fails" do
+      post = ThPost.new("Post").tap(&.save!)
+      first, second = ThTag.new("first"), ThTag.new("second")
+      ThroughDB.exec("CREATE TRIGGER no_second BEFORE INSERT ON th_taggings WHEN NEW.th_tag_id = (SELECT id FROM th_tags WHERE name = 'second') BEGIN SELECT RAISE(ABORT, 'no second'); END")
+      expect_raises(Exception, "no second") { post.add_th_tags([first, second]) }
+      ThTag.count.should eq 0
+      ThTagging.unscoped.count.should eq 0
+      {first.new_record?, second.new_record?}.should eq({true, true})
+    end
+
+    it "reads again the through associations and the join collection over the same rows" do
+      data = seeded
+      post = data[:second]
+      post.labels.map(&.name).should eq ["crystal"]
+      post.th_taggings.size.should eq 1
+      post.add_th_tags(data[:sql])
+      post.labels.map(&.name).sort!.should eq ["crystal", "sql"]
+      post.th_taggings.size.should eq 2
+    end
+
+    it "removes the join rows of a record, whatever the join model's scope, and leaves the record" do
+      data = seeded
+      post = data[:first]
+      post.th_tags.size.should eq 2
+      post.remove_th_tags(data[:sql]).should be_true
+      post.remove_th_tags(data[:sql]).should be_false
+      post.remove_th_tags(ThTag.find_by!(name: "old")).should be_true
+      post.remove_th_tags(ThTag.new("unsaved")).should be_false
+      post.th_tags.map(&.name).should eq ["crystal"]
+      ThTag.find!(data[:sql].id!).uses.should eq 1
+    end
+
+    it "clears every join row of the owner and keeps the counters" do
+      data = seeded
+      data[:first].clear_th_tags.should eq 3
+      data[:first].th_tags.to_a.should be_empty
+      data[:second].th_tags.map(&.name).should eq ["crystal"]
+      ThTag.find!(data[:crystal].id!).uses.should eq 1
+    end
+
+    it "refuses every writer on a new owner" do
+      post = ThPost.new("Post")
+      tag = ThTag.new("new").tap(&.save!)
+      expect_raises(CQL::ActiveRecord::Relations::BaseRelation::UnsavedRecord, "ThPost must be saved") { post.add_th_tags(ThTag.new("x")) }
+      expect_raises(CQL::ActiveRecord::Relations::BaseRelation::UnsavedRecord) { post.remove_th_tags(tag) }
+      expect_raises(CQL::ActiveRecord::Relations::BaseRelation::UnsavedRecord) { post.clear_th_tags }
+      ThTag.count.should eq 1
+    end
+
+    it "links and unlinks for a UUID-keyed owner" do
+      board = ThBoard.new("board").tap(&.save!)
+      tag = ThTag.new("uuid").tap(&.save!)
+      board.add_th_tags(tag)
+      ThBoardTag.all.map(&.th_board_id).should eq [board.id!]
+      board.th_tags.map(&.name).should eq ["uuid"]
+      board.remove_th_tags(tag).should be_true
+      board.th_tags.to_a.should be_empty
+    end
+
+    it "links through a namespaced join model" do
+      tag = ThBlog::Tag.find!(ThTag.new("nested").tap(&.save!).id!)
+      post = ThBlog::Post.find!(ThPost.new("Post").tap(&.save!).id!)
+      post.add_tags(tag)
+      post.tags.map(&.name).should eq ["nested"]
     end
   end
 end

@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Writers on `has_many ..., through:` over a join model (`through:` a `has_many`, source a `belongs_to`):
+  `post.add_tags(tag)` or `add_tags([...])` saves new targets with `save!` and saves a join row for each with
+  `save!` (validations, callbacks, timestamps, counter caches) unless one in the join model's default scope links
+  them already, all in one transaction, and returns the records saved; `remove_tags(tag)` and `clear_tags` delete
+  the join rows whatever that scope, as `delete_all` does (soft deletes and counter caches included), leaving the
+  targets. Every through association over the same join rows, and the loaded join collection, are read again. The
+  owner must be saved (`UnsavedRecord`); other through shapes have no writers (a compile error when called).
+- Assigning attributes from a hash (`from_hash`, `attributes`) turns well-formed UUID text into a `UUID` property
+  instead of dropping it.
 - `autosave: true` on `belongs_to` and `has_one`. A `belongs_to` writer then takes a parent that is not saved, and
   `save` saves the parent first and writes its new id as the key; a `has_one` holds a record built or assigned on a
   new owner (`user.build_profile(...)`, `user.profile = ...`) and saves it after the owner, pointed at its id. Either

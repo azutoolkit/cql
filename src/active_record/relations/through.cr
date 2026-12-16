@@ -9,13 +9,19 @@ module CQL::ActiveRecord::Relations
   #
   # Both associations are found when the program compiles, so a wrong name is a compile error. The through model's
   # default scope (soft deletes) applies to the subquery, the target's to the result, and each target is read once.
+  #
+  # Over a join model (*through* a has_many, its source a belongs_to), a `has_many ..., through:` also writes:
+  # `add_<name>` saves a join row, `remove_<name>` and `clear_<name>` delete them. Their plan is made with `writing`,
+  # so calling one on another shape is a compile error.
   module Through
     # The plan of a through association, as a named tuple: the through and target models, the through model's
     # column that names the owner (*filter*) and the one it selects (*select*), the target column matched against
     # it, and procs reading those values from records. Expanded inside the generated methods, where `owner` is the
     # model and every association is declared. Paths as written (`Tagging` inside `module Blog`) are found from the
     # namespace of the model that wrote them, as `Model`'s finished check finds association targets.
-    macro plan(owner, name, through, source, target)
+    #
+    # *writing*: the plan of a writer, which needs a join model: *through* a has_many, *source* its belongs_to.
+    macro plan(owner, name, through, source, target, writing = false)
       {% owner_type = owner.resolve %}
       {% target_type = nil %}
       {% target_type_written = target.stringify %}
@@ -91,6 +97,9 @@ module CQL::ActiveRecord::Relations
       {% unless source_type == target_type %}
         {% raise "CQL through error in #{owner_type}: `#{name.id}` is declared with #{target_type}, but its source `#{through_type}##{hop.constant(:ASSOCIATION).id}` leads to #{source_type}." %}
       {% end %}
+      {% if writing && !(via.constant(:KIND) == :has_many && hop.constant(:KIND) == :belongs_to) %}
+        {% raise "CQL through error in #{owner_type}: `#{name.id}` has no writers: they add and remove rows of a join model, so `#{through.id}` must be a has_many and its source `#{hop.constant(:ASSOCIATION).id}` a belongs_to." %}
+      {% end %}
       {% through_key = through_type.constant(:CQL_PRIMARY_KEY_COLUMN) || :id %}
       {% target_key = target_type.constant(:CQL_PRIMARY_KEY_COLUMN) || :id %}
       {% via_key = via.constant(:FOREIGN_KEY) %}
@@ -142,6 +151,11 @@ module CQL::ActiveRecord::Relations
       # :nodoc:
       def self.cql_through_{{name.id}}_plan
         ::CQL::ActiveRecord::Relations::Through.plan(\{{ @type }}, {{name}}, {{through}}, {{source}}, {{type}})
+      end
+
+      # :nodoc:
+      def self.cql_through_{{name.id}}_writer_plan
+        ::CQL::ActiveRecord::Relations::Through.plan(\{{ @type }}, {{name}}, {{through}}, {{source}}, {{type}}, true)
       end
 
       # :nodoc:
@@ -235,6 +249,65 @@ module CQL::ActiveRecord::Relations
         end
 
         # :nodoc:
+        # After a write to the join rows of `{{through.id}}`: every through association over them reads again, and so
+        # does the loaded `{{through.id}}` collection (the records it built stay).
+        private def _cql_forget_{{through.id}}_joins : Nil
+          \{% for constant in ::CQL::ActiveRecord::AssociationRegistry.constants %}
+            \{% meta = ::CQL::ActiveRecord::AssociationRegistry.constant(constant).resolve %}
+            \{% if meta.constant(:KIND) == :through && meta.constant(:OWNER).resolve == {{@type}} && meta.constant(:THROUGH) == {{through}} %}
+              _forget_\{{ meta.constant(:ASSOCIATION).id }}_association
+            \{% end %}
+          \{% end %}
+          @{{through.id}}.try(&._forget_loaded)
+        end
+
+        # Links *record* to this record with a row of the join model `{{through.id}}` leads to, unless one links
+        # them already; a new *record* is saved first (`save!`), in the same transaction. Returns the record.
+        def add_{{name.id}}(record : {{type}}) : {{type}}
+          add_{{name.id}}([record]).first
+        end
+
+        # Links each of *records*, in one transaction; returns them, saved.
+        def add_{{name.id}}(records : Array({{type}})) : Array({{type}})
+          plan = self.class.cql_through_{{name.id}}_writer_plan
+          owner = ::CQL::ActiveRecord::Relations::Through.owner_value!(plan, self)
+          linked = [] of {{type}}
+          plan[:through].on(binding).schema.transaction do
+            records.each do |record|
+              record = record.with_binding(binding)
+              record.save! if record.new_record?
+              ::CQL::ActiveRecord::Relations::Through.link(plan, binding, owner, record)
+              linked << record
+            end
+          end
+          _cql_forget_{{through.id}}_joins
+          linked
+        end
+
+        # Deletes the join rows that link *record* to this record, whatever the join model's default scope, as
+        # `delete_all` does (soft deletes, counter caches and touches included); the record itself stays. Returns
+        # whether there was one.
+        def remove_{{name.id}}(record : {{type}}) : Bool
+          plan = self.class.cql_through_{{name.id}}_writer_plan
+          owner = ::CQL::ActiveRecord::Relations::Through.owner_value!(plan, self)
+          target = plan[:target_value].call(record)
+          return false if target.nil?
+          removed = ::CQL::ActiveRecord::Relations::Through.unlink(plan, binding, {plan[:filter] => owner, plan[:selected] => target} of Symbol => DB::Any)
+          _cql_forget_{{through.id}}_joins
+          removed > 0
+        end
+
+        # Deletes every join row of this record, as `remove_{{name.id}}` does; the {{type}} records stay. Returns how
+        # many.
+        def clear_{{name.id}} : Int64
+          plan = self.class.cql_through_{{name.id}}_writer_plan
+          owner = ::CQL::ActiveRecord::Relations::Through.owner_value!(plan, self)
+          removed = ::CQL::ActiveRecord::Relations::Through.unlink(plan, binding, {plan[:filter] => owner} of Symbol => DB::Any)
+          _cql_forget_{{through.id}}_joins
+          removed
+        end
+
+        # :nodoc:
         def _set_preloaded_{{name.id}}(records : Array({{type}})) : Nil
           @{{name.id}} = nil
           relation = {{name.id}}._inject_loaded(records)
@@ -252,6 +325,39 @@ module CQL::ActiveRecord::Relations
           value = plan[:owner_value].call(record)
           record._set_preloaded_{{name.id}}(value.nil? ? [] of {{type}} : (grouped[value.to_s]? || [] of {{type}}))
         end
+      end
+    end
+
+    # The value that names *owner* in its join rows; `UnsavedRecord` when it has none yet.
+    def self.owner_value!(plan, owner) : DB::Any
+      plan[:owner_value].call(owner) ||
+        raise BaseRelation::UnsavedRecord.new("#{owner.class} must be saved before records are linked to it through #{plan[:through_name]}")
+    end
+
+    # A join row linking the owner named by *owner* to *record*, saved with `save!` (its validations, callbacks,
+    # timestamps and counter caches run), unless one links them already (the join model's default scope applies to
+    # that check).
+    def self.link(plan, binding, owner : DB::Any, record) : Nil
+      target = plan[:target_value].call(record) || raise ArgumentError.new("#{record.class} has no id to link")
+      values = {plan[:filter] => owner, plan[:selected] => target} of Symbol => DB::Any
+      return if plan[:through].on(binding).query.where(values).exists?
+      row = plan[:through].from_hash(values).with_binding(binding)
+      unless plan[:filter_value].call(row) == owner && plan[:select_value].call(row) == target
+        raise ArgumentError.new("#{plan[:through]} cannot hold the keys #{plan[:filter]} and #{plan[:selected]} as #{values}: " \
+                                "its properties for them do not take those values")
+      end
+      row.save!
+    end
+
+    # Deletes the join rows matching *condition*, whatever the join model's default scope; the count deleted. A
+    # soft-deletable join model, or one that keeps a counter cache or touches a parent, goes through its query, as
+    # `Collection#delete_all` does, so its rows are soft-deleted and its parents written.
+    def self.unlink(plan, binding, condition : Hash(Symbol, DB::Any)) : Int64
+      through = plan[:through]
+      if through.responds_to?(:acts_as_paranoid?) || through.cql_writes_parents?
+        CQL::ActiveRecord::DefaultScope.skip { through.on(binding).query }.where(condition).delete_all
+      else
+        through.on(binding).delete.where(condition).commit.rows_affected
       end
     end
 

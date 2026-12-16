@@ -514,3 +514,18 @@ describe "UUID Primary Key Support" do
     end
   end
 end
+
+describe "UUID attributes from a hash" do
+  it "turns well-formed UUID text into a UUID property, nilable or not, and drops the rest" do
+    uuid = UUID.random
+    note = UuidSessionNote.from_hash({:session_id => uuid.to_s.upcase} of Symbol => DB::Any)
+    note.session_id.should eq uuid
+
+    event = UuidSessionEvent.from_hash({:session_id => uuid.to_s} of Symbol => DB::Any)
+    event.session_id.should eq uuid
+    event.attributes({:session_id => "not-a-uuid"} of Symbol => DB::Any)
+    event.session_id.should eq uuid
+    event.attributes({:session_id => 42} of Symbol => DB::Any)
+    event.session_id.should eq uuid
+  end
+end

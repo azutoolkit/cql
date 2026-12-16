@@ -4,7 +4,7 @@ description: "Reach the records an association of an association leads to with h
 
 # Set Up Through Associations
 
-`through:` reads the records at the end of two associations: a post's tags through its taggings, an author's comments through their posts, a comment's author through its post.
+`through:` reads, and over a join model links, the records at the end of two associations: a post's tags through its taggings, an author's comments through their posts, a comment's author through its post.
 
 ## Declare the Models
 
@@ -91,7 +91,7 @@ class Tagging
 end
 ```
 
-`through:` names a `has_many`, `has_one` or `belongs_to` association of the model. The association at the other end, the source, is found on that model by the singular of the name (`tags` finds `tag`), then by the name itself; `source:` names it when neither fits. The singular only drops a final `s` (`ies` becomes `y`), so `movies` needs `source: :movie`. A wrong name or a source that leads to another model is a compile error, even if nothing calls the association.
+`through:` names a `has_many`, `has_one` or `belongs_to` association of the model. The association at the other end, the source, is found on that model by the singular of the name (`tags` finds `tag`), then by the name itself; `source:` names it when neither fits. The singular only drops a final `s` or turns `ies` into `y`. A wrong name or source is a compile error.
 
 ## Read Them
 
@@ -103,7 +103,7 @@ Author.find!(1_i64).comments.to_a      # comments of every post of the author
 Comment.find!(1_i64).author            # => Author?
 ```
 
-`has_many ..., through:` returns a relation of the target model, which reads its records once, on the first iteration, and keeps them; `reload_tags` or `reload!` starts over. Each target appears once, however many paths lead to it. `has_one ..., through:` returns the record or nil, read once and kept (`author_loaded?`). An unsaved owner has none, runs no query and keeps nothing, so the association reads once it is saved. The kept records do not follow a later change of the owner's key (a through a `belongs_to`, after `comment.post_id = other`): call `reload_<name>` then.
+`has_many ..., through:` returns a relation of the target model, read on the first iteration and kept; `reload_tags` or `reload!` starts over. Each target appears once, however many paths lead to it. `has_one ..., through:` returns the record or nil, read once and kept (`author_loaded?`). An unsaved owner has none and runs no query. The kept records do not follow a later change of the owner's key (a through a `belongs_to`, after `comment.post_id = other`): call `reload_<name>` then.
 
 The through model's default scope applies to the subquery, so a soft-deleted tagging no longer links its tag; the target's default scope applies to the result.
 
@@ -114,10 +114,29 @@ Post.query.preload(:tags).to_a              # 3 statements: posts, taggings, tag
 Post.joins(:tags).where { tags.name == "crystal" }.to_a
 ```
 
-Preloading reads the through rows in one statement and the targets in another (per chunk of ids), each owner's targets in the order the target query reads them (within one chunk: with more ids than `chunk_size`, chunks come in the order their ids were met). `joins(:tags)` joins both steps, as `joins(taggings: :tag)` would: a join does not apply the through model's default scope, so add its condition to the query when it matters. A join block (`joins(:tags) { ... }`) and `where.missing(:tags)` do not follow a through association and raise `ArgumentError`; name both steps instead (`joins(taggings: :tag)`).
+Preloading reads the through rows in one statement and the targets in another (per chunk of ids). `joins(:tags)` joins both steps, as `joins(taggings: :tag)` would: a join does not apply the through model's default scope, so add its condition yourself. A join block (`joins(:tags) { ... }`) and `where.missing(:tags)` do not follow a through association and raise `ArgumentError`; name both steps instead (`joins(taggings: :tag)`).
+
+## Link and Unlink Them
+
+Over a join model (`through:` a `has_many` whose source is a `belongs_to`) the owner gets writers:
+
+```crystal
+post = Post.find!(1_i64)
+tag = Tag.find!(2_i64)
+post.add_tags(tag)                          # save! a tagging, unless one links them already
+post.add_tags([tag, Tag.find!(3_i64)])      # several, in one transaction
+post.remove_tags(tag)                       # => Bool: delete its taggings; the tag stays
+post.clear_tags                             # => Int64: delete every tagging of the post
+```
+
+`add_tags` saves a new tag first and returns the saved records (use them with a struct `Tag`). Taggings are saved with `save!` (validations, callbacks, counter caches); one outside the join model's default scope is no link. Removing ignores that scope, as `delete_all` does. The owner must be saved; other through shapes have no writers.
 
 {% hint style="info" %}
-Through associations read records. To add or remove one, write the through model: `Tagging.new(post.id!, tag.id!).save!`. A through association of a through association is not supported.
+Without a unique index on `(post_id, tag_id)`, two concurrent `add_tags` can link a pair twice.
+{% endhint %}
+
+{% hint style="info" %}
+A through association of a through association is not supported.
 {% endhint %}
 
 ## See Also
