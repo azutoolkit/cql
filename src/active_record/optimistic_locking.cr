@@ -80,7 +80,7 @@ module CQL
           attrs.delete(lock_version_col)
 
           begin
-            cql_counting_update(record.persistence_model.binding, record.id!, attrs) do
+            cql_update_writing_parents(record.persistence_model.binding, record.id!, attrs) do
               record.persistence_model.update_of(record.id!).set(attrs).with_optimistic_lock(current_version, lock_version_col).commit
             end
           rescue CQL::OptimisticLockError

@@ -684,15 +684,18 @@
   - spec/patterns/active_record/relations/counter_cache_spec.cr
   - spec/patterns/active_record/compile_time_safety_spec.cr
   source:
-  - src/active_record/relations/counter_cache.cr
+  - src/active_record/relations/parent_writes.cr
   phase: Phase 6 (persistence and associations)
 - id: associations.touch-option-on-belongs-to
   area: Associations
   feature: touch option on belongs_to
-  status: missing
+  status: done
+  evidence:
+  - spec/patterns/active_record/relations/touch_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
   source:
-  - src/active_record/persistence.cr
-  gap: 'Record#touch exists but belongs_to has no touch: option.'
+  - src/active_record/relations/parent_writes.cr
+  gap: Polymorphic belongs_to cannot touch; touches do not cascade to the parent's own parents and run no after_touch callbacks.
   phase: Phase 6 (persistence and associations)
 - id: associations.optional-true-on-belongs-to
   area: Associations
@@ -1285,7 +1288,7 @@
   evidence:
   - spec/patterns/active_record/relations/counter_cache_spec.cr
   source:
-  - src/active_record/relations/counter_cache.cr
+  - src/active_record/relations/parent_writes.cr
   phase: Phase 6 (persistence and associations)
 - id: core.update-counters-class-level-atomic-counter-increment-decreme
   area: Core persistence & attributes

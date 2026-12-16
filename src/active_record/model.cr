@@ -200,6 +200,15 @@ module CQL
             {% end %}
           {% end %}
 
+          {% if kind == :belongs_to && metadata.constant(:TOUCH) %}
+            {% touched = metadata.constant(:TOUCH) %}
+            {% time_getter = target.methods.find { |method| method.name == touched.id.stringify && method.args.empty? } %}
+            {% time_type = time_getter && time_getter.return_type.stringify.gsub(/\?$/, "").split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" } %}
+            {% unless time_type && time_type.size == 1 && ["Time", "::Time"].includes?(time_type.first) %}
+              {{ raise "CQL belongs_to error in #{owner}: `#{association.id}` touches #{target}'s `#{touched.id}`, which #{target} must declare as a time, for example `property #{touched.id} : Time?`#{time_getter ? ", not #{time_getter.return_type}".id : "".id}." }}
+            {% end %}
+          {% end %}
+
           {% if kind == :belongs_to %}
             {% fk_getter = owner.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
             {% unless fk_getter %}

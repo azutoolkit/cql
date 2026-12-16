@@ -854,4 +854,56 @@ describe "CQL compile-time safety" do
       end
     end
   end
+
+  describe "touch" do
+    preamble = <<-CRYSTAL
+      require "./src/cql"
+
+      TouchCheckDB = CQL::Schema.define(:touch_check, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./touch_check.db") do
+        table :posts do
+          primary :id, Int64, auto_increment: true
+          timestamp :updated_at, null: true
+          integer :edits, default: 0
+        end
+        table :comments do
+          primary :id, Int64, auto_increment: true
+          bigint :tch_post_id, null: true
+          text :tch_post_type, null: true
+        end
+      end
+      CRYSTAL
+
+    {
+      {"property updated_at : Time?", "belongs_to :tch_post, TchPost, touch: true"}                                                  => "",
+      {"property edited_at : Time = Time.utc", "belongs_to :tch_post, TchPost, touch: :edited_at"}                                   => "",
+      {"", "belongs_to :tch_post, TchPost, touch: true"}                                                                             => "touches TchPost's `updated_at`, which TchPost must declare as a time",
+      {"property edits : Int32 = 0", "belongs_to :tch_post, TchPost, touch: :edits"}                                                 => ", not Int32",
+      {"property updated_at : Time?", "belongs_to :tch_post, TchPost, touch: \"updated_at\""}                                        => "`touch:` for `tch_post` is true or the parent's time column",
+      {"property updated_at : Time?", "property tch_post_type : String?; belongs_to :tch_post, polymorphic: [TchPost], touch: true"} => "touches no parent",
+    }.each do |(post_body, child_body), message|
+      it(message.empty? ? "accepts #{child_body} when TchPost has #{post_body}" : "rejects #{child_body} when TchPost has #{post_body.empty? ? "no column" : post_body}") do
+        success, _, error = Snippets.compile(preamble + <<-CRYSTAL)
+
+          class TchPost
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: TouchCheckDB, table: :posts
+            #{post_body}
+          end
+
+          class TchComment
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: TouchCheckDB, table: :comments
+            property tch_post_id : Int64?
+            #{child_body}
+          end
+          CRYSTAL
+        if message.empty?
+          success.should be_true
+        else
+          success.should be_false
+          error.should contain(message)
+        end
+      end
+    end
+  end
 end

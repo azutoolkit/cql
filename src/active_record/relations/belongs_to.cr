@@ -18,7 +18,10 @@ module CQL::ActiveRecord::Relations
     # - **param** : counter_cache (Bool | Symbol) - Keep a count of these records in a column of the parent:
     #   `true` names it after this model (`Comment` counts in `comments_count`), a Symbol names it. Creating,
     #   destroying or moving a record adds or subtracts one there, in the same transaction; see
-    #   `Relations::CounterCache`.
+    #   `Relations::ParentWrites`.
+    # - **param** : touch (Bool | Symbol) - Set a time column of the parent to now whenever one of these records is
+    #   created, updated or destroyed: `true` sets `updated_at`, a Symbol names the column. An update that changes the
+    #   key touches the old parent and the new one; see `Relations::ParentWrites`.
     #
     # **Example**
     # ```
@@ -42,10 +45,10 @@ module CQL::ActiveRecord::Relations
     # property commentable_type : String?
     # belongs_to :commentable, polymorphic: [Post, Photo]
     # ```
-    macro belongs_to(assoc, klass = nil, foreign_key = nil, optional = true, cache = true, polymorphic = nil, foreign_type = nil, counter_cache = nil)
+    macro belongs_to(assoc, klass = nil, foreign_key = nil, optional = true, cache = true, polymorphic = nil, foreign_type = nil, counter_cache = nil, touch = nil)
       {% if polymorphic %}
-        {% unless klass == nil && optional == true && cache == true && counter_cache == nil %}
-          {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` is polymorphic, so it takes the models in `polymorphic:` and only `foreign_key:` and `foreign_type:` besides; it is always optional and cached, and keeps no counter cache." }}
+        {% unless klass == nil && optional == true && cache == true && counter_cache == nil && touch == nil %}
+          {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` is polymorphic, so it takes the models in `polymorphic:` and only `foreign_key:` and `foreign_type:` besides; it is always optional and cached, and keeps no counter cache and touches no parent." }}
         {% end %}
         cql_belongs_to_polymorphic {{assoc}}, {{polymorphic}}, {{foreign_key}}, {{foreign_type}}
       {% elsif foreign_type %}
@@ -64,6 +67,14 @@ module CQL::ActiveRecord::Relations
 
       {% unless counter_cache == nil || counter_cache == false || counter_cache == true || counter_cache.is_a?(SymbolLiteral) %}
         {{ raise "CQL belongs_to error in #{@type}: `counter_cache:` for `#{assoc.id}` is true or the parent's column, such as :comments_count, got #{counter_cache}." }}
+      {% end %}
+      {% unless touch == nil || touch == false || touch == true || touch.is_a?(SymbolLiteral) %}
+        {{ raise "CQL belongs_to error in #{@type}: `touch:` for `#{assoc.id}` is true or the parent's time column, such as :edited_at, got #{touch}." }}
+      {% end %}
+      {% if touch == true %}
+        {% touch = :updated_at %}
+      {% elsif touch == false %}
+        {% touch = nil %}
       {% end %}
       {% if counter_cache == true %}
         {% singular = @type.name(generic_args: false).split("::").last.underscore %}
@@ -86,6 +97,7 @@ module CQL::ActiveRecord::Relations
         FOREIGN_KEY = {{foreign_key}}
         DERIVED_KEY = {{derived_key}}
         COUNTER_CACHE = {{counter_cache == false ? nil : counter_cache}}
+        TOUCH = {{touch}}
       end
 
       {% if target_model = klass.resolve? %}
@@ -113,6 +125,9 @@ module CQL::ActiveRecord::Relations
 
       {% if counter_cache.is_a?(SymbolLiteral) %}
         cql_counter_cache {{assoc}}, {{klass}}, {{foreign_key}}, {{counter_cache}}
+      {% end %}
+      {% if touch %}
+        cql_touch {{assoc}}, {{klass}}, {{foreign_key}}, {{touch}}
       {% end %}
 
       # Cache variable for the associated record (if caching enabled)

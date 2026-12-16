@@ -140,6 +140,38 @@ before `has_many :comments` (as above); declared after it, the property replaces
 The post must declare the column as a non-nil `Int32` or `Int64`, or the program does not compile. A polymorphic
 `belongs_to` keeps no counter cache.
 
+## Touch the Parent
+
+`touch:` sets a time column of the post whenever one of its comments is written, so the post's `updated_at` (a cache
+key, a "last activity" column) follows its comments:
+
+```crystal
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+
+  property post_id : Int64?
+  belongs_to :post, Post, touch: true # or touch: :last_comment_at
+end
+```
+
+`true` sets `updated_at`; a Symbol names another column. The post must declare it as a `Time` (`Time?` too), or the
+program does not compile. Each touch is one `UPDATE posts SET updated_at = ? WHERE id IN (?)`, in the transaction of the
+write, with no callbacks, no scopes and no change to the post's lock version; it does not touch the post's own parents.
+
+| Touched | Posts touched |
+|---|---|
+| Inserting a comment: `save`, `create!`, `post.comments.create`, `<<` | its post |
+| Updating one: `save`, `update!`, `Comment.update!(id, ...)` | its post, and the old one when `post_id` changes |
+| Destroying one with callbacks, a soft delete and `restore!` | its post |
+
+An update reads the comment's stored `post_id` first (locked where the database can), one extra query. With
+`DirtyTracking` a `save` that changes nothing writes nothing and touches nothing; without it every `save` touches.
+The writes that a counter cache does not count (`update_all`, `insert_all`, `Comment.delete_all`, ...) touch nothing
+either. A post already loaded keeps its old value until `reload!`; saved without `DirtyTracking` it writes every column,
+so a column other than `updated_at` (which `save` stamps again) gets its old value back. Every touch also holds the
+post's row lock until the write commits, and a post destroyed with `dependent: :destroy` is touched once per comment. A polymorphic `belongs_to` touches no
+parent. `counter_cache:` and `touch:` can be used together.
+
 ## Rely on Compile-Time Checks
 
 ```crystal

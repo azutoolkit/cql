@@ -61,7 +61,7 @@ module CQL
             end
           end
 
-          cql_counting_update(model.binding, id, attrs) { model.update_row!(id, &.set(attrs)) }
+          cql_update_writing_parents(model.binding, id, attrs) { model.update_row!(id, &.set(attrs)) }
         end
 
         # Update a record by ID with given fields
@@ -92,7 +92,7 @@ module CQL
             end
           end
 
-          cql_counting_update(nil, id, cql_bindings(attrs)) { update_row!(id, &.set(**attrs)) }
+          cql_update_writing_parents(nil, id, cql_bindings(attrs)) { update_row!(id, &.set(**attrs)) }
         end
 
         # Write every column of a saved record to its row, without validations or callbacks
@@ -114,7 +114,7 @@ module CQL
           # Remove the ID from the attributes
           attrs.delete(primary_key_column)
 
-          cql_counting_update(record.persistence_model.binding, record.id!, attrs) do
+          cql_update_writing_parents(record.persistence_model.binding, record.id!, attrs) do
             record.persistence_model.update_row!(record.id!, &.set(attrs))
           end
 

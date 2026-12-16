@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `belongs_to :post, Post, touch: true` (or `touch: :last_comment_at`) sets the parent's `updated_at` (or the column
+  named) to the current time when a child is inserted, updated or destroyed, through the same writes a counter cache
+  counts; an update that changes the foreign key touches the old parent and the new one. Each touch is one `UPDATE`
+  by key in the transaction of the write, with no callbacks, scopes or lock version change, and does not cascade. A
+  parent column that is not a `Time` and a polymorphic `belongs_to` are compile errors. A collection's `delete` of a
+  child that touches its parent runs its destroy callbacks.
 - `belongs_to :post, Post, counter_cache: true` (or `counter_cache: :replies_count`) keeps the number of children in
   a column of the parent (`comments_count` for `Comment`): inserting a record (`save`, `create!`, a collection's
   `create` and `<<`) adds one, updating one that changes the foreign key (`save`, `update!`, `Model.update!(id,

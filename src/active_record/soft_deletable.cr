@@ -174,12 +174,12 @@ module CQL
           update_attrs[:deleted_at] = nil.as(DB::Any)
 
           # The record changes only once the row did: a failed or empty UPDATE leaves it deleted. Its counter caches
-          # count it again in the same transaction.
+          # count it again and its touched parents are touched, in the same transaction.
           restored = false
-          if self.class.cql_counter_caches?
+          if self.class.cql_writes_parents?
             persistence_schema.atomically do
               restored = persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
-              _cql_counter_caches_add(1_i64) if restored
+              _cql_write_parents(1_i64) if restored
             end
           else
             restored = persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0

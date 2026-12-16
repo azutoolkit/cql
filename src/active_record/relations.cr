@@ -11,7 +11,7 @@ module CQL
         include CQL::ActiveRecord::Relations::Through
         include CQL::ActiveRecord::Relations::Polymorphic
         include CQL::ActiveRecord::Relations::Inverse
-        include CQL::ActiveRecord::Relations::CounterCache
+        include CQL::ActiveRecord::Relations::ParentWrites
       end
     end
   end
