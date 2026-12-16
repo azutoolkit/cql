@@ -13,7 +13,7 @@ module CQL
         # User.page(1, 10)
         # ```
         def self.page(page_number : Int32, per_page = 10)
-          query.limit(per_page).offset(CQL::Paging.offset(page_number, per_page)).all({{@type.id}})
+          query.limit(per_page).offset(CQL::Paging.offset(page_number, per_page)).all(self)
         end
 
         # Limit the number of results per page
@@ -26,7 +26,7 @@ module CQL
         # User.per_page(10)
         # ```
         def self.per_page(per_page)
-          query.limit(CQL::Paging.limit(per_page, "per_page")).all({{@type.id}})
+          query.limit(CQL::Paging.limit(per_page, "per_page")).all(self)
         end
 
         # Cursor-based pagination: get records after a given cursor ID
@@ -49,7 +49,7 @@ module CQL
           query.tap(&.query.where_gt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
                .order(primary_key_column)
                .limit(CQL::Paging.limit(limit))
-               .all({{@type.id}})
+               .all(self)
         end
 
         # Cursor-based pagination: get records before a given cursor ID
@@ -69,7 +69,7 @@ module CQL
           query.tap(&.query.where_lt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
                .tap(&.query.order_by.[]=(table_columns[primary_key_column], ::Expression::Ordering.desc))
                .limit(CQL::Paging.limit(limit))
-               .all({{@type.id}})
+               .all(self)
                .reverse
         end
 
@@ -91,7 +91,7 @@ module CQL
           query.tap(&.query.where_gt(column, after_value.as(DB::Any)))
                .order(column)
                .limit(CQL::Paging.limit(limit))
-               .all({{@type.id}})
+               .all(self)
         end
       end
     end

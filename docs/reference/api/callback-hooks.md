@@ -169,7 +169,7 @@ post.save    # before_validation, after_validation, before_save, before_update, 
 post.delete! # before_destroy, after_destroy
 ```
 
-Within one event, callbacks run in declaration order. In a model subclass the parent's callbacks of the event run first, then the subclass's; the parent never runs a subclass's. Validation rules, validators and `dependent:` associations follow the same rule. A subclass's class-level queries (`Admin.where(...)`) build the parent's query type, so a bulk `destroy_all` through them applies the parent's callbacks and `dependent:` associations, not the subclass's.
+Within one event, callbacks run in declaration order. In a model subclass the parent's callbacks of the event run first, then the subclass's; the parent never runs a subclass's. Validation rules, validators and `dependent:` associations follow the same rule. A subclass's class-level queries (`Admin.where(...)`) read `Admin` records, so a bulk `delete_all` through them applies the subclass's callbacks and `dependent:` associations.
 
 ## Which calls run callbacks
 

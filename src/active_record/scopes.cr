@@ -119,7 +119,7 @@ module CQL
           end
 
           case result
-          when QueryBuilder({{@type.id}})
+          when QueryBuilder(self)
             unless result.query.schema.binding == cql_builder.query.schema.binding
               raise CQL::Error.new("Scope returned a query with a different binding")
             end
@@ -128,7 +128,7 @@ module CQL
             unless result.schema.binding == cql_builder.query.schema.binding
               raise CQL::Error.new("Scope returned a query with a different binding")
             end
-            QueryBuilder({{@type.id}}).new(result)
+            QueryBuilder(self).new(result)
           when Nil
             raise ArgumentError.new("Scope '{{name.id}}' returned nil - scopes must return a QueryBuilder or CQL::Query")
           else

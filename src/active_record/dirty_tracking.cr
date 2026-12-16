@@ -54,7 +54,7 @@ module CQL
         end
 
         # Sends only the changed columns, and nothing when no column changed. A rollback makes them unsaved again.
-        def self.update!(record : {{@type.id}})
+        def self.update!(record : self)
           record.check_writable!("update")
           changed = record.without_counter_caches(record.without_generated(record.changed_columns))
           record.ensure_exact_decimals!(changed.keys)
@@ -72,7 +72,7 @@ module CQL
 
         # Clean once inserted, before the after_create/after_save callbacks run, so what they
         # change is still saved by the next `save`.
-        def self.create!(record : {{@type.id}}) : {{@type.id}}
+        def self.create!(record : self) : self
           previous_def.tap(&.clear_changes!)
         end
 

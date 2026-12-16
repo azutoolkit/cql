@@ -28,7 +28,7 @@ module CQL
         # soft-delete, and locks it where the dialect can, to read the current row instead of a REPEATABLE READ
         # snapshot. Outside a transaction a row inserted with the key since the UPDATE still counts as existing.
         private def self.row_exists?(id : Pk) : Bool
-          rows = QueryBuilder({{@type.id}}).from_model({{@type.id}}).where_primary_key(id)
+          rows = QueryBuilder(self).from_model(self).where_primary_key(id)
           rows = rows.with_query(&.lock) if schema.dialect.supports_row_locks?
           rows.exists?
         end
@@ -42,11 +42,11 @@ module CQL
         # ```
         # User.update!(1, {:active => true} of Symbol => DB::Any)
         # ```
-        def self.update!(id : Pk, attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel({{@type.id}})? = nil)
+        def self.update!(id : Pk, attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel(self)? = nil)
           raise CQL::Error.new("No attributes to update") if attrs.empty?
 
-          model = context || CQL::ActiveRecord::BoundModel({{@type.id}}).new
-          table = model.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name)
+          model = context || CQL::ActiveRecord::BoundModel(self).new
+          table = model.schema.fetch_table(self.table, model: self.name)
           attrs.each do |key, value|
             column = table.columns[key]?
             raise table.unknown_column(key) unless column
@@ -74,10 +74,10 @@ module CQL
         # User.update!(1, active: true)
         # ```
         def self.update!(id : Pk, **attrs)
-          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, attrs, CQL::ActiveRecord::ColumnCheck::Unjoined)
+          CQL::ActiveRecord::ColumnCheck.keys!(self, attrs, CQL::ActiveRecord::ColumnCheck::Unjoined)
           raise CQL::Error.new("No attributes to update") if attrs.empty?
 
-          table = {{@type.id}}.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name)
+          table = self.schema.fetch_table(self.table, model: self.name)
           attrs.each do |key, value|
             column = table.columns[key]?
             raise table.unknown_column(key) unless column
@@ -106,7 +106,7 @@ module CQL
         # bob.name = "Bob"
         # User.update!(bob)
         # ```
-        def self.update!(record : {{@type.id}})
+        def self.update!(record : self)
           record.check_writable!("update")
           record.ensure_exact_decimals!
           attrs = record.without_counter_caches(record.writable_attributes)
@@ -139,8 +139,8 @@ module CQL
           update_attrs.delete(primary_key_column)
 
           CQL::Update
-            .new({{@type.id}}.schema)
-            .table({{@type.id}}.table)
+            .new(self.schema)
+            .table(self.table)
             .set(update_attrs)
             .where(where_attrs)
             .commit
@@ -177,8 +177,8 @@ module CQL
         # ```
         def self.update_all(attrs : Hash(Symbol, DB::Any))
           CQL::Update
-            .new({{@type.id}}.schema)
-            .table({{@type.id}}.table)
+            .new(self.schema)
+            .table(self.table)
             .set(attrs)
             .commit
         end

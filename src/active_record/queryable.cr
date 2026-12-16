@@ -63,12 +63,12 @@ module CQL
         # ```
         @[CQL::ActiveRecord::StaticQuery]
         def self.query
-          default_scoped(QueryBuilder({{@type.id}}).from_model({{@type.id}}))
+          default_scoped(QueryBuilder(self).from_model(self))
         end
 
         # Every row, without the model's `default_scope` or the soft-delete filter: `User.unscoped.where(...)`.
         def self.unscoped
-          QueryBuilder({{@type.id}}).from_model({{@type.id}})
+          QueryBuilder(self).from_model(self)
         end
 
         # *relation* with the model's default scopes applied; each `default_scope` wraps this method.
@@ -263,7 +263,7 @@ module CQL
         end
 
         # :ditto:
-        def self.first_or_initialize(**fields, & : {{@type.id}} ->)
+        def self.first_or_initialize(**fields, & : self ->)
           query.first_or_initialize(**fields) { |record| yield record }
         end
 
@@ -273,7 +273,7 @@ module CQL
         end
 
         # :ditto:
-        def self.first_or_create(**fields, & : {{@type.id}} ->)
+        def self.first_or_create(**fields, & : self ->)
           query.first_or_create(**fields) { |record| yield record }
         end
 
@@ -283,7 +283,7 @@ module CQL
         end
 
         # :ditto:
-        def self.first_or_create!(**fields, & : {{@type.id}} ->)
+        def self.first_or_create!(**fields, & : self ->)
           query.first_or_create!(**fields) { |record| yield record }
         end
 
@@ -354,6 +354,18 @@ module CQL
           query.order_by(**fields)
         end
 
+        # The name a class-level call hands its relation, already checked against `Association` when a literal: a
+        # relation of a model with subclasses cannot take the enum (Crystal finds no `T::Association` through a
+        # class that has subclasses), so it gets the text.
+        protected def self.cql_association_text(name : Association) : String
+          cql_association_name(name).to_s
+        end
+
+        # :ditto:
+        protected def self.cql_association_text(name : String) : String
+          name
+        end
+
         # Joins associations declared on the model, and associations of associations; a block adds typed conditions
         # to the join. Names are checked as `QueryBuilder#joins` checks them: literals when the program compiles.
         def self.joins(**nested)
@@ -368,32 +380,32 @@ module CQL
         {% for kind in %w[Association String] %}
           # :ditto:
           def self.joins(association : {{ kind.id }}, &)
-            query.joins(association) { |columns| with columns yield columns }
+            query.joins(cql_association_text(association)) { |columns| with columns yield columns }
           end
 
           # :ditto:
           def self.left_joins(association : {{ kind.id }}, &)
-            query.left_joins(association) { |columns| with columns yield columns }
+            query.left_joins(cql_association_text(association)) { |columns| with columns yield columns }
           end
 
           # :ditto:
           def self.joins(association : {{ kind.id }}, **nested)
-            query.joins(association, **nested)
+            query.joins(cql_association_text(association), **nested)
           end
 
           # :ditto:
           def self.joins(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
-            query.joins(association, *associations, **nested)
+            query.joins(cql_association_text(association), *associations.map { |name| cql_association_text(name) }, **nested)
           end
 
           # :ditto:
           def self.left_joins(association : {{ kind.id }}, **nested)
-            query.left_joins(association, **nested)
+            query.left_joins(cql_association_text(association), **nested)
           end
 
           # :ditto:
           def self.left_joins(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
-            query.left_joins(association, *associations, **nested)
+            query.left_joins(cql_association_text(association), *associations.map { |name| cql_association_text(name) }, **nested)
           end
         {% end %}
 
@@ -468,24 +480,24 @@ module CQL
         {% for kind in %w[Association String] %}
           # :ditto:
           def self.preload(association : {{ kind.id }}, **nested)
-            query.preload(association, **nested)
+            query.preload(cql_association_text(association), **nested)
           end
 
           # :ditto:
           def self.preload(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
-            query.preload(association, *associations, **nested)
+            query.preload(cql_association_text(association), *associations.map { |name| cql_association_text(name) }, **nested)
           end
         {% end %}
 
         {% for kind in %w[Association String] %}
           # Reads the associations with the records, in one query that joins them: see `QueryBuilder#eager_load`.
           def self.eager_load(association : {{ kind.id }})
-            query.eager_load(association)
+            query.eager_load(cql_association_text(association))
           end
 
           # :ditto:
           def self.eager_load(association : {{ kind.id }}, *associations : {{ kind.id }})
-            query.eager_load(association, *associations)
+            query.eager_load(cql_association_text(association), *associations.map { |name| cql_association_text(name) })
           end
         {% end %}
 
@@ -655,7 +667,7 @@ module CQL
 
         # Iterate over each record matching the current query
         # - **@yield** [T] Each model instance
-        def self.each(& : {{@type.id}} ->)
+        def self.each(& : self ->)
           query.each { |record| yield record }
         end
 
@@ -793,14 +805,14 @@ module CQL
         # Batch processing - iterate over records in batches
         # - **@param** batch_size [Int32] Size of each batch
         # - **@yield** [T] Each record
-        def self.find_each(batch_size : Int32 = 1000, &block : {{@type.id}} ->)
+        def self.find_each(batch_size : Int32 = 1000, &block : self ->)
           query.find_each(batch_size, &block)
         end
 
         # Process records in batches
         # - **@param** batch_size [Int32] Size of each batch
         # - **@yield** [Array(T)] Each batch of records
-        def self.find_in_batches(batch_size : Int32 = 1000, &block : Array({{@type.id}}) ->)
+        def self.find_in_batches(batch_size : Int32 = 1000, &block : Array(self) ->)
           query.find_in_batches(batch_size, &block)
         end
 

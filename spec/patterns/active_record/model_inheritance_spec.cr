@@ -203,4 +203,12 @@ describe "model subclasses" do
     staff.delete!
     InheritanceLog.calls.should eq(["person destroyed", "person destroyed", "staff destroyed"])
   end
+
+  it "runs a subclass's destroy callbacks on a bulk delete through its own query" do
+    InheritanceStaff.new("Bea").save!
+    InheritanceLog.calls.clear
+
+    InheritanceStaff.where(name: "Bea").delete_all
+    InheritanceLog.calls.should eq(["person destroyed", "staff destroyed"])
+  end
 end

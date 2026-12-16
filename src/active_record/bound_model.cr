@@ -92,33 +92,35 @@ module CQL::ActiveRecord
     #
     # Association names reach a bound model as Symbols: Crystal tries `method_missing` before it would take a
     # literal as the model's `Association`, so these forwards take the names as they come and the relation checks
-    # them when the call runs. `Model.joins(:posts)` and relations check them when the program compiles.
-    def joins(association : T::Association | String | Symbol, &)
+    # them when the call runs. `Model.joins(:posts)` and relations check them when the program compiles. A member
+    # of the model's `Association` is typed `Enum` here: Crystal finds no `T::Association` through a model that
+    # has subclasses, and `cql_association_name` still refuses another model's member when the program compiles.
+    def joins(association : Enum | String | Symbol, &)
       query.joins(association_text(association)) { |columns| with columns yield columns }
     end
 
     # :ditto:
-    def left_joins(association : T::Association | String | Symbol, &)
+    def left_joins(association : Enum | String | Symbol, &)
       query.left_joins(association_text(association)) { |columns| with columns yield columns }
     end
 
     # :ditto:
-    def joins(association : T::Association | String | Symbol, **nested)
+    def joins(association : Enum | String | Symbol, **nested)
       query.joins(association_text(association), **nested)
     end
 
     # :ditto:
-    def joins(association : T::Association | String | Symbol, *associations : T::Association | String | Symbol, **nested)
+    def joins(association : Enum | String | Symbol, *associations : Enum | String | Symbol, **nested)
       query.joins(association_text(association), *associations.map { |name| association_text(name) }, **nested)
     end
 
     # :ditto:
-    def left_joins(association : T::Association | String | Symbol, **nested)
+    def left_joins(association : Enum | String | Symbol, **nested)
       query.left_joins(association_text(association), **nested)
     end
 
     # :ditto:
-    def left_joins(association : T::Association | String | Symbol, *associations : T::Association | String | Symbol, **nested)
+    def left_joins(association : Enum | String | Symbol, *associations : Enum | String | Symbol, **nested)
       query.left_joins(association_text(association), *associations.map { |name| association_text(name) }, **nested)
     end
 
@@ -128,26 +130,26 @@ module CQL::ActiveRecord
     end
 
     # :ditto:
-    def preload(association : T::Association | String | Symbol, **nested)
+    def preload(association : Enum | String | Symbol, **nested)
       query.preload(association_text(association), **nested)
     end
 
     # :ditto:
-    def preload(association : T::Association | String | Symbol, *associations : T::Association | String | Symbol, **nested)
+    def preload(association : Enum | String | Symbol, *associations : Enum | String | Symbol, **nested)
       query.preload(association_text(association), *associations.map { |name| association_text(name) }, **nested)
     end
 
     # :ditto:
-    def eager_load(association : T::Association | String | Symbol)
+    def eager_load(association : Enum | String | Symbol)
       query.eager_load(association_text(association))
     end
 
     # :ditto:
-    def eager_load(association : T::Association | String | Symbol, *associations : T::Association | String | Symbol)
+    def eager_load(association : Enum | String | Symbol, *associations : Enum | String | Symbol)
       query.eager_load(association_text(association), *associations.map { |name| association_text(name) })
     end
 
-    private def association_text(association : T::Association) : String
+    private def association_text(association : Enum) : String
       T.cql_association_name(association).to_s
     end
 
@@ -386,15 +388,23 @@ module CQL::ActiveRecord
     end
 
     private def bulk(rows, conflict : BulkInsert::Conflict? = nil)
-      generate_id = {% if T.constant(:CQL_PRIMARY_KEY_TYPE).resolve == UUID %}
+      {% begin %}
+      {%
+        # The key type is declared by the model that includes `Model`: see `ColumnCheck.associations!`
+        model = T.superclass.subclasses.find { |type| type.stringify == T.stringify }
+        raise "CQL: cannot find the class #{T} names among #{T.superclass}'s subclasses" unless model
+        pk = ([model] + model.ancestors).find(&.constant(:CQL_PRIMARY_KEY_TYPE)).constant(:CQL_PRIMARY_KEY_TYPE).resolve
+      %}
+      generate_id = {% if pk == UUID %}
                       -> { UUID.random.to_s.as(DB::Any) }
-                    {% elsif T.constant(:CQL_PRIMARY_KEY_TYPE).resolve == String %}
+                    {% elsif pk == String %}
                       -> { CQL::ULIDCompat.generate.as(DB::Any) }
                     {% else %}
                       nil
                     {% end %}
       values = rows.map { |row| T.cql_bindings(row) }
       BulkInsert.new(schema, table, values, generate_id, conflict, primary_key_column, T.name)
+      {% end %}
     end
 
     def touch_all(ids : Array, *fields, time : Time = Time.utc) : Int64
@@ -491,7 +501,7 @@ module CQL::ActiveRecord
       end
 
       def self.on(binding : CQL::Binding?)
-        CQL::ActiveRecord::BoundModel({{@type}}).new(binding)
+        CQL::ActiveRecord::BoundModel(self).new(binding)
       end
 
       def self.insert(target)

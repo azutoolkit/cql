@@ -117,11 +117,17 @@ module CQL
         # User.query.order_by(created_at: :desc, name: :asc)
         # ```
         def order_by(**fields : **N) : self forall N
-          {% for key in N.keys %}
-            {% unless T::Columns.has_method?(key.stringify) %}
-              {% raise "CQL order_by: #{T} has no column `#{key}`. Columns: #{T::Columns.methods.map(&.name).reject { |name| name == "initialize" }.join(", ").id}" %}
-            {% end %}
-          {% end %}
+          {%
+            # `T::Columns` is not found through a model that has subclasses: see `ColumnCheck.associations!`
+            model = T.superclass.subclasses.find { |type| type.stringify == T.stringify }
+            raise "CQL: cannot find the class #{T} names among #{T.superclass}'s subclasses" unless model
+            columns = ([model] + model.ancestors).find(&.constant(:Columns)).constant(:Columns).resolve
+            N.keys.each do |key|
+              unless columns.has_method?(key.stringify)
+                raise "CQL order_by: #{T} has no column `#{key}`. Columns: #{columns.methods.map(&.name).reject { |name| name == "initialize" }.join(", ").id}"
+              end
+            end
+          %}
           clone_builder.tap do |builder|
             fields.each { |name, direction| builder.query.order_by[T.cql_column(name)] = Expression::Ordering.parse(direction.to_s) }
           end

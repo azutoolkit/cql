@@ -133,7 +133,7 @@ module CQL
 
         # As `build`, then yields the record so the block can set what the initializer does not take. A class
         # model only: a struct's block would get a copy.
-        def self.build(**fields, & : {{@type.id}} ->)
+        def self.build(**fields, & : self ->)
           CQL::ActiveRecord::BlockRecord.check!(self)
           record = new(**fields)
           yield record

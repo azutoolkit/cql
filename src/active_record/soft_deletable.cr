@@ -83,7 +83,7 @@ module CQL
 
         # The model's query without the soft-delete filter, its `default_scope` kept.
         def self.query_without_soft_delete_filter
-          default_scoped(QueryBuilder({{@type.id}}).from_model({{@type.id}}))
+          default_scoped(QueryBuilder(self).from_model(self))
         end
 
         # Check if this record is soft deleted
@@ -228,10 +228,10 @@ module CQL
 
         # Force delete records matching specific fields
         def self.force_delete_by!(**fields)
-          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Unjoined)
+          CQL::ActiveRecord::ColumnCheck.keys!(self, fields, CQL::ActiveRecord::ColumnCheck::Unjoined)
           CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
+            .new(self.schema)
+            .from(self.table)
             .where(**fields)
             .commit
         end
@@ -261,8 +261,8 @@ module CQL
         # Force delete all records in the table
         def self.force_delete_all
           CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
+            .new(self.schema)
+            .from(self.table)
             .commit
         end
 

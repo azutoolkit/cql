@@ -37,11 +37,11 @@ module CQL
         # ```
         # user = User.find_or_create_by(name: "Alice", email: "alice@example.com")
         # ```
-        def self.find_or_create_by(**attributes) : {{@type.id}}
+        def self.find_or_create_by(**attributes) : self
           query.find_or_create_by(**attributes)
         end
 
-        def self.find_or_create_by(attributes : Hash(Symbol, DB::Any)) : {{@type.id}}
+        def self.find_or_create_by(attributes : Hash(Symbol, DB::Any)) : self
           query.find_or_create_by(attributes)
         end
 
@@ -88,7 +88,7 @@ module CQL
           {% else %}
             generate_id = nil
           {% end %}
-          CQL::ActiveRecord::BulkInsert.new({{@type.id}}.schema, {{@type.id}}.table, rows, generate_id, conflict, primary_key_column, {{@type.id}}.name)
+          CQL::ActiveRecord::BulkInsert.new(self.schema, self.table, rows, generate_id, conflict, primary_key_column, self.name)
         end
 
         # Create a new record with given attributes and return it as stored, with the values the
@@ -103,10 +103,10 @@ module CQL
         # ```
         # user = User.create!({:name => "Alice", :email => "alice@example.com"} of Symbol => DB::Any)
         # ```
-        def self.create!(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel({{@type.id}})? = nil) : {{@type.id}}
+        def self.create!(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel(self)? = nil) : self
           return _cql_insert_attributes(attrs, context) unless cql_writes_parents?
-          inserted = nil.as({{@type.id}}?)
-          (context || {{@type.id}}).schema.atomically do
+          inserted = nil.as(self?)
+          (context || self).schema.atomically do
             inserted = _cql_insert_attributes(attrs, context).tap(&._cql_write_parents(1_i64))
           end
           inserted || raise CQL::Error.new("#{name}: the insert did not finish")
@@ -114,12 +114,12 @@ module CQL
 
         # :nodoc:
         # The INSERT of `create!(attrs)`; `create!` writes its parents (counter caches, touches) in the same transaction.
-        def self._cql_insert_attributes(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel({{@type.id}})?) : {{@type.id}}
+        def self._cql_insert_attributes(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel(self)?) : self
           # The including model's, which a subclass shares
-          model = context || {{@type.id}}
+          model = context || self
           schema = model.schema
-          table = {{@type.id}}.table
-          table_columns = schema.fetch_table(table, model: {{@type.id}}.name).columns
+          table = self.table
+          table_columns = schema.fetch_table(table, model: self.name).columns
           insertable_attrs = attrs.select { |key, _| key != primary_key_column && table_columns.has_key?(key) }
           fill_secure_tokens(insertable_attrs)
 
@@ -133,7 +133,7 @@ module CQL
           {% end %}
 
           insert = CQL::Insert.new(schema).into(table).values(insertable_attrs)
-          return insert.back(table_columns.keys).get!({{@type.id}}).with_binding(context.try(&.binding)) if static_query? && schema.dialect.supports_returning?
+          return insert.back(table_columns.keys).get!(self).with_binding(context.try(&.binding)) if static_query? && schema.dialect.supports_returning?
 
           {% if Pk == UUID || Pk == String %}
             insert.commit
@@ -162,8 +162,8 @@ module CQL
         # ```
         # user = User.create!(name: "Alice", email: "alice@example.com")
         # ```
-        def self.create!(**fields) : {{@type.id}}
-          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Inserted)
+        def self.create!(**fields) : self
+          CQL::ActiveRecord::ColumnCheck.keys!(self, fields, CQL::ActiveRecord::ColumnCheck::Inserted)
           create!(cql_bindings(fields))
         end
 
@@ -177,9 +177,9 @@ module CQL
         # user = User.new(name: "Alice", email: "alice@example.com")
         # User.create!(user)
         # ```
-        def self.create!(record : {{@type.id}}) : {{@type.id}}
+        def self.create!(record : self) : self
           return _cql_insert_record(record) unless cql_writes_parents?
-          inserted = nil.as({{@type.id}}?)
+          inserted = nil.as(self?)
           record.persistence_schema.atomically do
             inserted = _cql_insert_record(record).tap(&._cql_write_parents(1_i64))
           end
@@ -188,7 +188,7 @@ module CQL
 
         # :nodoc:
         # The INSERT of `create!(record)`; `create!` writes its parents (counter caches, touches) in the same transaction.
-        def self._cql_insert_record(record : {{@type.id}}) : {{@type.id}}
+        def self._cql_insert_record(record : self) : self
           record.check_writable!("create")
           record.fill_secure_tokens!
           undo_insert = record.persistence_snapshot
@@ -198,8 +198,8 @@ module CQL
           attrs.delete(primary_key_column)
 
           # Filter out ignored fields (fields not in the database schema)
-          table = {{@type.id}}.table
-          table_columns = schema.fetch_table(table, model: {{@type.id}}.name).columns.keys
+          table = self.table
+          table_columns = schema.fetch_table(table, model: self.name).columns.keys
           filtered_attrs = attrs.select { |key, _| table_columns.includes?(key) }
 
           {% if Pk == UUID %}
@@ -209,7 +209,7 @@ module CQL
 
             CQL::Insert
               .new(record.persistence_schema)
-              .into({{@type.id}}.table)
+              .into(self.table)
               .values(filtered_attrs)
               .commit
 
@@ -221,7 +221,7 @@ module CQL
 
             CQL::Insert
               .new(record.persistence_schema)
-              .into({{@type.id}}.table)
+              .into(self.table)
               .values(filtered_attrs)
               .commit
 
@@ -230,7 +230,7 @@ module CQL
             # Int32/Int64 - use database auto-increment
             id = CQL::Insert
               .new(record.persistence_schema)
-              .into({{@type.id}}.table)
+              .into(self.table)
               .values(filtered_attrs)
               .last_insert_id(as: Pk)
 
@@ -246,7 +246,7 @@ module CQL
 
           # A rollback deletes the row, so the record becomes unsaved again and a later `save!` inserts it
           schema.on_rollback(&undo_insert)
-          record.as({{@type.id}})
+          record.as(self)
         end
 
         # :nodoc:
@@ -272,7 +272,7 @@ module CQL
           fill_secure_tokens!
           validate!(:create)
 
-          saving_changes { self.id = {{@type.id}}.create!(self).id! }
+          saving_changes { self.id = self.class.create!(self).id! }
           self
         end
       end

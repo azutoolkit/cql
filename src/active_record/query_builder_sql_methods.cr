@@ -15,10 +15,14 @@ module CQL
 
         # Select only these columns; the result rows (`to_a`, `first`, ...) are
         # `Model::Row` records whose unselected columns are nil.
-        def select(*columns : Symbol) : PartialBuilder(T, T::Row)
+        #
+        # Returns a `PartialBuilder(T, T::Row)`. The row type is named from `T` by a macro: Crystal finds no `T::Row` through a model that has subclasses.
+        def select(*columns : Symbol)
           query = @query.clone
           columns.each { |column| query.columns << T.cql_column(column) }
-          PartialBuilder(T, T::Row).new(query, @model_class, @preload_specs.dup)
+          {% begin %}
+            PartialBuilder(T, {{ T }}::Row).new(query, @model_class, @preload_specs.dup)
+          {% end %}
         end
 
         # Add columns to select with hash syntax

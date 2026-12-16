@@ -583,6 +583,46 @@ describe "CQL compile-time safety" do
         success.should be_false
         error.should contain("Did you mean :posts?")
       end
+
+      # Crystal finds no `T::Association` through a model that has subclasses, so its class methods check literal
+      # names and its relations take Strings; a subclass's relations take literals.
+      describe "on a model that has subclasses" do
+        subclassed = preamble + "\nclass KeyGuestPost < KeyPost\nend\n"
+
+        it "accepts literal names on its class methods, Strings on its relations and literals on a subclass's" do
+          success, _, error = Snippets.compile(subclassed + <<-CRYSTAL)
+            KeyPost.joins(:author).to_sql
+            KeyPost.left_joins(:author) { author.name == "b" }.preload("author").to_sql
+            KeyPost.preload(:author).to_sql
+            KeyPost.eager_load(:author).order_by(title: :asc).to_sql
+            KeyPost.query.preload("author").where.missing("author").select(:title)
+            KeyPost.on(KeyCheckDB.binding).preload(:author)
+            KeyPost.on(KeyCheckDB.binding).joins(:author)
+            KeyGuestPost.query.joins(:author).preload(:author).where.missing(:author).order_by(title: :asc)
+            CRYSTAL
+          success.should be_true, error
+        end
+
+        it "rejects an undeclared literal name on its class methods" do
+          success, _, error = Snippets.compile(subclassed + "\nKeyPost.preload(:authr)\n")
+          success.should be_false
+          error.should contain("to match a member of enum KeyPost::Association")
+        end
+
+        # Pins the Crystal limitation the String form works around (Crystal 1.22 says `undefined constant
+        # T::Association`): it fails to compile, it does not misbehave. A compiler that lifts it fails this spec,
+        # and the literal form can then be documented.
+        it "does not compile a literal name on its relation" do
+          success, _, _ = Snippets.compile(subclassed + "\nKeyPost.query.preload(:author)\n")
+          success.should be_false
+        end
+
+        it "rejects another model's association member on a bound model" do
+          success, _, error = Snippets.compile(subclassed + "\nKeyPost.on(KeyCheckDB.binding).joins(KeyAuthor::Association::Posts)\n")
+          success.should be_false
+          error.should contain("cql_association_name")
+        end
+      end
     end
   end
   describe "secure attributes" do

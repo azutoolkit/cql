@@ -348,6 +348,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Dog.create!(record)`, `Dog.update!(record)` and `Dog.update_with_lock!(record)` on a model subclass take only a
+  `Dog`: a parent record passed to them no longer compiles.
 - A model property named like a `has_many`'s count (`comments_count` beside `has_many :comments`) is now read by
   `post.comments_count` instead of a `COUNT` query, and is a typed column (`where(comments_count: 2)` compiles); it
   was left out of the model's columns before.
@@ -451,6 +453,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A model subclass queries as its own class: `Dog.query`, `where`, `first!`, `find!`, `create!`, `find_or_create_by`,
+  `page`, `build`, `update!` and inherited scopes read and return `Dog` records (they built the parent's relation and
+  returned parent instances), and so do `Dog.on(binding)`, the block forms (`each`, `find_each`, `find_in_batches`,
+  `first_or_create`, ...) and the writes `DirtyTracking` and `OptimisticLocking` replace; a bulk `delete_all` through
+  them runs the subclass's callbacks, and `dog.create!` writes through `Dog`. A model that has
+  subclasses compiles with association names on its class methods (`Animal.preload(:owner)`, `joins`, `left_joins`,
+  `eager_load`, `Animal.on(binding)...`), `order_by`, `select(:col)`, `where.missing` and bulk inserts: each failed with
+  `undefined constant T::Association` (or `T::Row`), as Crystal finds no constant through a class that has
+  subclasses. On a relation of such a model a literal name still does not compile; pass a String
+  (`Animal.where(...).preload("owner")`) or put the name on the class method first.
 - A struct model with `DirtyTracking` is clean after the instance `create!` (`record.create!`); only the copy the
   insert used was before, so its next `save` sent every column again.
 - A typed join block through a bound model (`User.on(binding).joins(:posts) { posts.title == "x" }`, and `left_joins`)

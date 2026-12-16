@@ -61,7 +61,13 @@ module CQL
       # association of *model*. The names below the keys are checked when the call runs.
       def self.associations!(model : M.class, nested : N) : Nil forall M, N
         {%
-          members = M.constant(:Association).resolve.constants.map(&.stringify)
+          # A model that has subclasses stands for itself and them here, and has no constants: its own class is
+          # found among its superclass's subclasses. A subclass finds the enum on the ancestor that declares it.
+          # (Two file-private classes of one name under one superclass would be confused; none is a CQL model.)
+          model = M.superclass.subclasses.find { |type| type.stringify == M.stringify }
+          raise "CQL: cannot find the class #{M} names among #{M.superclass}'s subclasses" unless model
+          model = ([model] + model.ancestors).find(&.constant(:Association))
+          members = model.constant(:Association).resolve.constants.map(&.stringify)
           N.keys.each do |key|
             unless members.includes?(key.stringify.camelcase)
               names = members.reject { |member| member == "CqlNone" }.map(&.underscore)

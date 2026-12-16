@@ -57,7 +57,7 @@ module CQL
         class_getter version_column : Symbol = {{version_column}}
 
         # Update a record using optimistic locking
-        def self.update_with_lock!(record : {{@type.id}})
+        def self.update_with_lock!(record : self)
           record.check_writable!("update")
           raise CQL::Error.new("Record must be persisted for optimistic locking") if record.new_record?
           if record.responds_to?(:stamp_deferred_update)
