@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Signed ids: `record.signed_id(expires_in:, expires_at:, purpose:)` returns an HMAC-SHA256-signed token naming the
+  record, and `Model.find_signed(token, purpose:)` returns it (nil for a changed, foreign, expired or wrong-purpose
+  token); `find_signed!` raises the new `CQL::InvalidSignature`. Signed with `CQL.config.signed_id_secret` (at least
+  32 bytes) or a model's own `self.signed_id_secret`.
 - `store_accessor :settings, theme : String = "light", font_size : Int32?`: typed getters and setters over keys of a
   `JSON::Any` property. A missing, null or mistyped key reads as the default; setting nil removes the key; a setter
   assigns a new document through the property's setter, so dirty tracking and `normalizes` see it.

@@ -85,6 +85,11 @@ module CQL
   class RecordNotFound < Error
   end
 
+  # Raised by `find_signed!` for a signed id that was not signed with the model's secret, names another table or
+  # purpose, or has expired.
+  class InvalidSignature < Error
+  end
+
   # Error raised when a record is not found with enhanced context
   class RecordNotFoundError < Error
     getter model_class : String

@@ -1297,8 +1297,12 @@
 - id: core.signed-ids-signed-id-find-signed
   area: Core persistence & attributes
   feature: Signed IDs (signed_id / find_signed)
-  status: missing
-  gap: No signed_id / find_signed.
+  status: done
+  evidence:
+  - spec/patterns/active_record/signed_id_spec.cr
+  source:
+  - src/active_record/signed_id.cr
+  gap: Tokens are signed (HMAC-SHA256), not encrypted, and are bound to the schema and table rather than the class.
   phase: Phase 6 (persistence and associations)
 - id: core.readonly-attributes-readonly-records-attr-readonly-readonly
   area: Core persistence & attributes

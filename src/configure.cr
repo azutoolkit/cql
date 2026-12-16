@@ -120,6 +120,10 @@ module CQL
       # Enable performance monitoring and tracking
       property monitor_performance : Bool = false
 
+      # The secret models sign `signed_id` tokens with (at least 32 bytes). Read it from the environment, never from
+      # the source: anyone who has it can make a token for any record.
+      property signed_id_secret : String? = nil
+
       # What a strict record does when it reads an association that was not preloaded: raise
       # `CQL::StrictLoadingViolationError` (the default), or log a warning on "cql.strict_loading" and read it.
       property strict_loading_violation : StrictLoadingViolation = StrictLoadingViolation::Raise

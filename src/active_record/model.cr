@@ -32,6 +32,7 @@ require "./strict_loading"
 require "./single_table_inheritance"
 require "./normalization"
 require "./store"
+require "./signed_id"
 
 module CQL
   alias Model = CQL::ActiveRecord::Model
@@ -99,6 +100,7 @@ module CQL
         include CQL::ActiveRecord::SingleTableInheritance
         include CQL::ActiveRecord::Normalization
         include CQL::ActiveRecord::Store
+        include CQL::ActiveRecord::SignedId
       end
 
       macro finished

@@ -75,6 +75,7 @@ end
 | `sql_logging_colorize` | `Bool` | `true` | Passed as `enable_sql_logging(colorize:)`. |
 | `pool_size` | `Int32` | `10`, then 5 / 1 / 25 by environment | Writes `pool.size` too, and lowers `pool.initial_size` and `pool.max_idle_size` to at most the new size. Must be positive. |
 | `monitor_performance` | `Bool` | `false` | `CQL.configure` turns the global performance monitor on. One-way: `false` never turns it off. |
+| `signed_id_secret` | `String?` | `nil` | The secret `signed_id` tokens are signed with, at least 32 bytes; read it from the environment. See [Sign Record Ids](../how-to/models/signed-ids.md). |
 | `strict_loading_violation` | `CQL::Configure::StrictLoadingViolation` | `:raise` | What a strict record does when it reads an association that was not preloaded: `:raise` raises `CQL::StrictLoadingViolationError`, `:log` warns on the `cql.strict_loading` log source and reads it. See [Refuse Lazy Loads With Strict Loading](../how-to/performance/strict-loading.md). |
 
 Predicates: `auto_load?`, `auto_sync?`, `bootstrap?`, `verify_schema?`, `sql_logging?`, `monitor_performance?`. Read-only blocks: `pool`, `ssl`, `postgres`, `mysql`, `sqlite`, `cache`; set their properties (`c.pool.checkout_timeout = 5.seconds`).
