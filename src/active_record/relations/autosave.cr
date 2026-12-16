@@ -1,15 +1,15 @@
 module CQL::ActiveRecord::Relations
-  # `autosave: true` on `belongs_to` and `has_one`: saving a record also saves the associated record it holds, in
-  # the same transaction, so a new record and its new parent or child are saved with one `save`.
+  # `autosave: true` on `belongs_to`, `has_one` and `has_many`: saving a record also saves the associated records it
+  # holds, in the same transaction, so a new record and its new parents or children are saved with one `save`.
   #
-  # Saved: the associated record the reader or the writer holds (one assigned, built or already read), when it is new
-  # or when it has unsaved changes (a model without `DirtyTracking` has no way to say, so a held record of it is
-  # saved every time). A `belongs_to` parent is saved before the record, so its new id is the foreign key written; a
-  # `has_one` child after it, pointed at the record's id. Each is saved with `save`, its callbacks and validations
-  # included; one that is not saved stops the save (`save` is false, `save!` raises `RecordNotSaved`) with an error
-  # on the association (`post is invalid: title must be present`), its own errors staying on it, and the save's
-  # transaction is rolled back, with the records saved before. Only `save` and `save!` autosave: `create!` and
-  # `update!` run no callbacks.
+  # Saved: the associated records the reader, the writer or the collection holds (assigned, built or already read),
+  # each when it is new or when it has unsaved changes (a model without `DirtyTracking` has no way to say, so a held
+  # record of it is saved every time). A `belongs_to` parent is saved before the record, so its new id is the
+  # foreign key written; a `has_one` child, or a `has_many` collection's built then loaded records, after it,
+  # pointed at the record's id. Each is saved with `save`, its callbacks and validations included; one that is not
+  # saved stops the save (`save` is false, `save!` raises `RecordNotSaved`) with an error on the association (`post
+  # is invalid: title must be present`), its own errors staying on it, and the save's transaction is rolled back,
+  # with the records saved before. Only `save` and `save!` autosave: `create!` and `update!` run no callbacks.
   #
   # Two class records that autosave each other are saved once each: a record does not save the one that is saving
   # it.
@@ -131,6 +131,23 @@ module CQL::ActiveRecord::Relations
         attached = _inverse_{{name.id}}(_attach_{{name.id}}(record, id!))
         saved = !CQL::ActiveRecord::Relations::Autosave.pending?(attached) || cql_autosave(attached, {{name}})
         @_cached_{{name.id}} = attached
+        raise DB::Rollback.new unless saved
+      end
+    end
+
+    # :nodoc:
+    macro cql_autosave_has_many(name)
+      after_save :_cql_autosave_{{name.id}}
+
+      # The records built on the collection, then the loaded ones that changed, after this record and pointed at its
+      # id. One that is not saved rolls this record's write back.
+      private def _cql_autosave_{{name.id}} : Nil
+        collection = @{{name.id}}
+        return unless collection
+        saved = collection._autosave(persistence_schema, id!) do |record|
+          next {true, record} unless CQL::ActiveRecord::Relations::Autosave.pending?(record)
+          {cql_autosave(record, {{name}}), record}
+        end
         raise DB::Rollback.new unless saved
       end
     end

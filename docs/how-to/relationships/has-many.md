@@ -116,6 +116,38 @@ user.insert_posts_all([{title: "Fourth"}, {title: "Fifth"}])  # => 2
 
 `insert_posts_all` sets `user_id` on every row, replacing any value a row gives, and takes hashes or named tuples and `batch_size:` as `insert_all` does; the foreign key counts toward the bind-parameter limit.
 
+## Save Posts With a New User
+
+With `autosave: true`, `build` works on a new user, and `save` saves the posts built after the user, pointed at its
+new id, in the same transaction, with the loaded posts that changed:
+
+```crystal
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  has_many :posts, Post, autosave: true
+end
+
+user = User.new("Ada")
+user.posts.build(title: "Draft")   # held in user.posts.built; user may be new
+user.posts.to_a                    # => [] without a query: a new user has no posts
+user.save!                         # INSERT the user, then the post with its user_id
+
+user.posts.first.title = "Edited"
+user.save!                         # also saves the loaded post that changed
+```
+
+`each`, `size`, `count`, `empty?`, `find`, `find_by` and `posts_count` answer as for no posts; `create`, `<<`,
+`where` and the other query methods still need a saved user (`UnsavedRecord`). A post built waits in
+`user.posts.built`, not in `each` or `size`, until the user's save commits; `reload_posts`, `clear_posts_cache` and
+`reload!` drop it. A struct `Post` is held as a copy: give `build` every attribute, and neither change nor save what
+it returns.
+
+A post that is not saved rolls the user's write back: `save` returns false with `user.errors[:posts]` (`posts is
+invalid: title must be present`), `save!` raises `CQL::RecordNotSaved`, and the posts stay built for the next save
+(on a bare `DB::Connection` outside a transaction `save` raises `DB::Rollback` and the user stays written). Changed
+posts are found with [DirtyTracking](../models/dirty-tracking.md); without it every loaded post is saved with the
+user. Only `save` and `save!` autosave, and two class records that autosave each other are saved once each.
+
 ## Remove Posts
 
 ```crystal

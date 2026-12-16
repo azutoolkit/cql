@@ -931,12 +931,15 @@ describe "CQL compile-time safety" do
       CRYSTAL
 
     {
-      {"has_one :asc_child, AscChild, autosave: true", ""}                     => "",
-      {"", "belongs_to :asc_parent, AscParent, autosave: true"}                => "",
-      {"has_one :asc_child, AscChild, autosave: :yes", ""}                     => "`autosave:` for `asc_child` is true or false",
-      {"has_one :asc_child, AscChild, autosave: true, cache: false", ""}       => "needs `cache: true`",
-      {"", "belongs_to :asc_parent, AscParent, autosave: true, cache: false"}  => "needs `cache: true`",
-      {"", "belongs_to :asc_parent, polymorphic: [AscParent], autosave: true"} => "does not autosave",
+      {"has_one :asc_child, AscChild, autosave: true", ""}                      => "",
+      {"", "belongs_to :asc_parent, AscParent, autosave: true"}                 => "",
+      {"has_one :asc_child, AscChild, autosave: :yes", ""}                      => "`autosave:` for `asc_child` is true or false",
+      {"has_one :asc_child, AscChild, autosave: true, cache: false", ""}        => "needs `cache: true`",
+      {"", "belongs_to :asc_parent, AscParent, autosave: true, cache: false"}   => "needs `cache: true`",
+      {"", "belongs_to :asc_parent, polymorphic: [AscParent], autosave: true"}  => "does not autosave",
+      {"has_many :asc_children, AscChild, autosave: true", ""}                  => "",
+      {"has_many :asc_children, AscChild, autosave: :yes", ""}                  => "`autosave:` for `asc_children` is true or false",
+      {"has_many :asc_children, AscChild, through: :links, autosave: true", ""} => "takes only `source:`",
     }.each do |(parent_body, child_body), message|
       it(message.empty? ? "accepts #{parent_body}#{child_body}" : "rejects #{parent_body}#{child_body}") do
         success, _, error = Snippets.compile(preamble + <<-CRYSTAL)

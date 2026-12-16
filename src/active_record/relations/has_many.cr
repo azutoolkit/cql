@@ -23,6 +23,8 @@ module CQL::ActiveRecord::Relations
     # - **param** : as (Symbol) - The target's polymorphic `belongs_to` this association is the other side of:
     #   `has_many :comments, Comment, as: :commentable` reads the comments whose `commentable_id` and
     #   `commentable_type` name this record (`foreign_key:` and `foreign_type:` name other columns)
+    # - **param** : autosave (Bool) - `build` works on a new record, and its `save` saves the records built and the
+    #   loaded ones that changed (see `Autosave`); `reload_*`, `clear_*_cache` and `reload!` drop the records built
     #
     # **Example**
     # ```
@@ -40,9 +42,9 @@ module CQL::ActiveRecord::Relations
     #   has_many :articles, Article, foreign_key: :author_id, dependent: :destroy
     # end
     # ```
-    macro has_many(name, type, foreign_key = nil, dependent = nil, inverse_of = nil, scope = nil, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil)
+    macro has_many(name, type, foreign_key = nil, dependent = nil, inverse_of = nil, scope = nil, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil, autosave = false)
       {% if through %}
-        {% if foreign_key || dependent || inverse_of != nil || scope || polymorphic_as || foreign_type %}
+        {% if foreign_key || dependent || inverse_of != nil || scope || polymorphic_as || foreign_type || autosave != false %}
           {{ raise "CQL has_many error in #{@type}: `#{name.id}` goes through `#{through.id}`, so it takes only `source:` besides the name and type." }}
         {% end %}
         cql_has_through {{name}}, {{type}}, {{through}}, {{source}}, false
@@ -64,6 +66,9 @@ module CQL::ActiveRecord::Relations
         {{ raise "CQL has_many error in #{@type}: unsupported dependent option `#{dependent}`. Supported options: #{valid_dependents.join(", ")}." }}
       {% end %}
       {% strategy = dependent || :nullify %}
+      {% unless autosave == true || autosave == false %}
+        {{ raise "CQL has_many error in #{@type}: `autosave:` for `#{name.id}` is true or false, got #{autosave}." }}
+      {% end %}
 
       {% if dependent == :restrict_with_error %}
         restrict_delete_by {{name}}
@@ -87,6 +92,9 @@ module CQL::ActiveRecord::Relations
       end
 
       cql_inverse_method {{name}}, {{type}}, {{fk}}, {{polymorphic_as}}, {{inverse_of}}
+      {% if autosave %}
+        cql_autosave_has_many {{name}}
+      {% end %}
 
       {% if !polymorphic_as && (target_model = type.resolve?) %}
         {% parent_id_getter = @type.methods.find { |method| method.name == "id!" && method.args.empty? } %}
@@ -111,9 +119,16 @@ module CQL::ActiveRecord::Relations
       # Enhanced getter that memoizes the collection with proper error handling
       @[DB::Field(ignore: true)]
       def {{name.id}} : CQL::ActiveRecord::Relations::Collection({{type.id}}, Pk)
-        return @{{name.id}}.not_nil! if @{{name.id}}
+        {% if autosave %}
+          if collection = @{{name.id}}
+            return collection._adopt(id)
+          end
+        {% else %}
+          return @{{name.id}}.not_nil! if @{{name.id}}
+        {% end %}
 
-        parent_id = safe_id(self, Pk)
+        # With autosave a new owner gets a collection too, which only builds until the owner is saved
+        parent_id = {% if autosave %}id{% else %}safe_id(self, Pk){% end %}
 
         # Build base query; the collection scopes it to the parent
         base_query = safe_db_operation do
@@ -132,7 +147,8 @@ module CQL::ActiveRecord::Relations
           auto_load: false,
           binding: binding,
           polymorphic: {% if ft %}{ :{{ft}}, {{@type}}.polymorphic_name }{% else %}nil{% end %},
-          inverse: ->(record : {{type.id}}) { _inverse_{{name.id}}(record) }
+          inverse: ->(record : {{type.id}}) { _inverse_{{name.id}}(record) },
+          autosave: {{autosave}}
         )
       end
 
@@ -172,7 +188,8 @@ module CQL::ActiveRecord::Relations
           auto_load: false,
           binding: binding,
           polymorphic: {% if ft %}{ :{{ft}}, {{@type}}.polymorphic_name }{% else %}nil{% end %},
-          inverse: ->(record : {{type.id}}) { _inverse_{{name.id}}(record) }
+          inverse: ->(record : {{type.id}}) { _inverse_{{name.id}}(record) },
+          autosave: {{autosave}}
         )
         @{{name.id}}.not_nil!._inject_preloaded(records)
       end
@@ -229,6 +246,7 @@ module CQL::ActiveRecord::Relations
       # Count associated records without loading them
       def {{name.id}}_count : Int64
         return @{{name.id}}.not_nil!.size.to_i64 if @{{name.id}} && @{{name.id}}.not_nil!.loaded?
+        {% if autosave %}return 0_i64 if id.nil?{% end %}
 
         parent_id = safe_id(self, Pk)
 
@@ -260,8 +278,8 @@ module CQL::ActiveRecord::Relations
             end
           end
 
-          # Clear cache to ensure fresh data on next access
-          @{{name.id}} = nil
+          # Read again on next access; the records built stay built
+          @{{name.id}}.try(&._forget_loaded)
 
           created_records
         end
@@ -273,7 +291,7 @@ module CQL::ActiveRecord::Relations
       def insert_{{name.id}}_all(rows : Array(Hash(Symbol, DB::Any)), batch_size : Int32? = nil) : Int64
         owner = { :{{fk}} => CQL::ActiveRecord::IdChunks.bound(safe_id(self, Pk)){% if ft %}, :{{ft}} => {{@type}}.polymorphic_name.as(DB::Any){% end %} }
         inserted = {{type.id}}.on(binding).insert_all(rows.map(&.merge(owner)), batch_size)
-        @{{name.id}} = nil
+        @{{name.id}}.try(&._forget_loaded)
         inserted
       end
 

@@ -30,6 +30,8 @@ module CQL::ActiveRecord::Relations
     @target_table : Symbol
     @loaded : Bool = false
     @dependent : Symbol = :nullify
+    # Records `build` made, kept for the owner's save to save (`autosave: true` only)
+    @built : Array(Target) = [] of Target
 
     # Initialize the collection class for a one-to-many relationship
     # - **param** : key (Symbol) - The foreign key in the target table (e.g., :user_id)
@@ -42,6 +44,9 @@ module CQL::ActiveRecord::Relations
     #   naming the parent's model in it: the collection reads, writes and clears both columns
     # - **param** : inverse (Proc(Target, Target)) - Sets the owner on each record the collection loads or builds (the
     #   inverse association), returning the record
+    # - **param** : autosave (Bool) - Keep what `build` makes in `built`, for the owner's save to save. With it, *id* may
+    #   be nil (an owner not saved yet): the collection is then empty and only builds; what needs the owner's id raises
+    #   `UnsavedRecord`
     # - **return** : Collection(Target, Pk)
     #
     # **Example**
@@ -56,7 +61,7 @@ module CQL::ActiveRecord::Relations
     # ```
     def initialize(
       @key : Symbol,                         # foreign key (e.g., user_id)
-      @id : Pk,                              # parent id value
+      @id : Pk?,                             # parent id value; nil for an owner not saved yet (autosave)
       @cascade : Bool = false,               # delete associated records (deprecated)
       query @base_query : CQL::Query? = nil, # base query; scoped to the parent on first use
       auto_load : Bool = false,              # automatically load records
@@ -64,6 +69,7 @@ module CQL::ActiveRecord::Relations
       @binding : CQL::Binding? = nil,
       @polymorphic : {Symbol, String}? = nil, # the type column and this owner's name in it (`has_many ..., as:`)
       @inverse : Proc(Target, Target)? = nil, # gives a loaded or built record its association back to the owner
+      @autosave : Bool = false,               # keep built records for the owner's save
     )
       @binding ||= @base_query.try(&.schema.binding)
       @target_table = Target.table
@@ -125,7 +131,8 @@ module CQL::ActiveRecord::Relations
     # user.posts.reload
     # ```
     def reload
-      @records = safe_db_operation do
+      # An owner not saved yet has none
+      @records = @id.nil? ? [] of Target : safe_db_operation do
         query_copy.all(Target).map { |record| with_inverse(record) }
       end
       @loaded = true
@@ -195,6 +202,7 @@ module CQL::ActiveRecord::Relations
     # ```
     def empty?
       return @records.empty? if @loaded
+      return true if @id.nil?
 
       safe_db_operation { !query_builder(query_copy).exists? }
     end
@@ -204,6 +212,7 @@ module CQL::ActiveRecord::Relations
     # - **return** : Bool
     def exists?(**attributes)
       return !empty? if attributes.empty?
+      return false if @id.nil?
 
       safe_db_operation { query_builder(query_copy).exists?(**attributes) }
     end
@@ -257,6 +266,7 @@ module CQL::ActiveRecord::Relations
     # - **return** : Int64
     def count : Int64
       return @records.size.to_i64 if @loaded
+      return 0_i64 if @id.nil?
 
       safe_db_operation do
         query_copy.count.get(Int64?) || 0_i64
@@ -274,6 +284,7 @@ module CQL::ActiveRecord::Relations
     # ```
     def find(**attributes)
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
+      return [] of Target if @id.nil?
       safe_db_operation do
         query_copy.where(**attributes).all(Target).map { |record| with_inverse(record) }
       end
@@ -284,6 +295,7 @@ module CQL::ActiveRecord::Relations
     # - **return** : Target?
     def find_by(**attributes)
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
+      return if @id.nil?
       safe_db_operation do
         query_copy.where(**attributes).first(Target).try { |record| with_inverse(record) }
       rescue DB::NoResultsError
@@ -302,10 +314,61 @@ module CQL::ActiveRecord::Relations
     # post.save! # => true
     # ```
     def build(**attributes)
-      safe_db_operation do
-        record = Target.new(**attributes).with_binding(binding)
-        with_inverse(with_owner(record))
+      record = new_target(attributes)
+      @built << record if @autosave
+      record
+    end
+
+    # The records `build` made that the owner's next save saves (`has_many ..., autosave: true`), in the order they
+    # were built; empty without autosave. Once that save commits they are among the loaded records, if the collection
+    # was loaded, and no longer here. A struct record here is a copy of the one `build` returned: what is set on that
+    # one after `build` is not saved. A copy of the list.
+    def built : Array(Target)
+      @built.dup
+    end
+
+    # :nodoc:
+    # Drops the loaded records, read again on next access; the records built stay built.
+    def _forget_loaded : Nil
+      @loaded = false
+      @records = [] of Target
+    end
+
+    # :nodoc:
+    # Points a collection made for a new owner at the owner's id, once the owner has one without the save that would
+    # have done it (`create!` runs no callbacks). The records still built stay built.
+    def _adopt(owner_id : Pk?) : self
+      if @id.nil? && owner_id
+        @id = owner_id
+        @scoped_query = nil
+        @loaded = false
       end
+      self
+    end
+
+    # :nodoc:
+    # The owner's save: points the collection at *owner_id* and yields each built record, then each loaded one, with
+    # the owner's key set; the block saves it if it must and answers whether that worked and the record. Stops at the
+    # first that did not. When *schema*'s transaction commits, the built records join the loaded ones; when it rolls
+    # back, the collection is put back as it was.
+    def _autosave(schema : CQL::Schema, saved_id : Pk, & : Target -> {Bool, Target}) : Bool
+      return true if @id == saved_id && @built.empty? && @records.empty?
+      before = {@id, @scoped_query, @built.dup, @records.dup}
+      schema.on_rollback { @id, @scoped_query, @built, @records = before }
+      @id = saved_id
+      @scoped_query = nil
+      {@built, @records}.each do |records|
+        records.each_with_index do |record, index|
+          saved, records[index] = yield with_inverse(with_owner(record))
+          return false unless saved
+        end
+      end
+      schema.on_commit do
+        # A record saved and loaded meanwhile is listed once
+        @built.each { |record| @records << record unless @records.any? { |loaded| loaded.id == record.id } } if @loaded
+        @built = [] of Target
+      end
+      true
     end
 
     # Creates a new record with the given attributes and saves it
@@ -319,7 +382,7 @@ module CQL::ActiveRecord::Relations
     # user.posts.create(title: "Hello World")
     # ```
     def create(**attributes)
-      record = build(**attributes)
+      record = new_target(attributes, saved_owner: true)
       safe_db_operation do
         record.create!
         # Add to internal array if loaded
@@ -334,7 +397,7 @@ module CQL::ActiveRecord::Relations
     # - **return** : Target
     # - **raise** : RelationError, or CQL::RecordInvalid when a saved record fails its validations
     def create(record : Target)
-      record = with_inverse(with_owner(record.with_binding(binding)))
+      record = with_inverse(with_owner(record.with_binding(binding), saved_owner: true))
       safe_db_operation do
         if record.new_record?
           record = with_inverse(Target.on(binding).create!(record))
@@ -647,7 +710,7 @@ module CQL::ActiveRecord::Relations
       records.each do |record|
         record = record.with_binding(binding)
         next if includes?(record)
-        record = with_inverse(with_owner(record))
+        record = with_inverse(with_owner(record, saved_owner: true))
         safe_db_operation { record.save! }
         @records << record if record.persisted? # a reload hides a soft-deleted record
       end
@@ -689,16 +752,30 @@ module CQL::ActiveRecord::Relations
       query.clone.where(owner_values)
     end
 
+    # The owner's id; `UnsavedRecord` while the owner is not saved.
+    protected def owner_id : Pk
+      @id || raise UnsavedRecord.new("The owner of this #{Target} collection is not saved: only build is available until it is")
+    end
+
     # The columns that name the parent: the foreign key, and the type column of a polymorphic association.
     private def owner_values : Hash(Symbol, DB::Any)
-      values = {@key => bound_id(@id)} of Symbol => DB::Any
+      values = {@key => bound_id(owner_id)} of Symbol => DB::Any
       @polymorphic.try { |(column, name)| values[column] = name }
       values
     end
 
+    # A new target built from *attributes*, pointed at the parent and with its inverse set.
+    private def new_target(attributes : NamedTuple, saved_owner : Bool = false) : Target
+      safe_db_operation do
+        with_inverse(with_owner(Target.new(**attributes).with_binding(binding), saved_owner))
+      end
+    end
+
     # *record* pointed at the parent: its foreign key, and its type column for a polymorphic association. Returned,
-    # since a struct record is passed as a copy.
-    private def with_owner(record : Target) : Target
+    # since a struct record is passed as a copy. *saved_owner*: the record is written now, so the owner must have an
+    # id (`UnsavedRecord` otherwise).
+    private def with_owner(record : Target, saved_owner : Bool = false) : Target
+      owner_id if saved_owner
       record.attributes({@key => @id})
       if polymorphic = @polymorphic
         record.attributes({polymorphic[0] => polymorphic[1].as(DB::Any)})

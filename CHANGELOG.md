@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   save back (`save` is false, `save!` raises `RecordNotSaved`) with an error on the association, and two class records
   that autosave each other are saved once each. A `has_one` writer and `create_` no longer detach and save a held
   record that was never saved, and a struct parent whose save is rolled back is put back as it was.
+- `has_many ..., autosave: true`: `build` works on a new owner, whose collection reads as empty without a query, and
+  the owner's `save` saves the records built (listed in `collection.built` until the save commits) after the owner,
+  pointed at its id, and the loaded records that changed, in its transaction. A record that is not saved rolls the
+  save back with an error on the association and stays built. `create`, `<<` and `create_` still need a saved owner.
 - `belongs_to :post, Post, touch: true` (or `touch: :last_comment_at`) sets the parent's `updated_at` (or the column
   named) to the current time when a child is inserted, updated or destroyed, through the same writes a counter cache
   counts; an update that changes the foreign key touches the old parent and the new one. Each touch is one `UPDATE`

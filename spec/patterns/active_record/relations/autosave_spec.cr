@@ -33,6 +33,29 @@ AutosaveDB = CQL::Schema.define(:autosave_db, adapter: CQL::Adapter::SQLite, uri
     text :bio
     bigint :as_user_id, null: true
   end
+
+  table :as_libraries do
+    primary :id, Int64, auto_increment: true
+    text :name
+  end
+
+  table :as_volumes do
+    primary :id, Int64, auto_increment: true
+    text :title
+    bigint :as_library_id, null: true
+  end
+
+  table :as_labels do
+    primary :id, Int64, auto_increment: true
+    text :text
+    bigint :as_library_id, null: true
+  end
+
+  table :as_notes do
+    primary :id, Int64, auto_increment: true
+    text :body
+    references :notable, polymorphic: true, null: true
+  end
 end
 
 class AsAuthor
@@ -109,15 +132,68 @@ class AsProfile
   end
 end
 
+class AsLibrary
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: AutosaveDB, table: :as_libraries
+
+  property name : String = ""
+  has_many :as_volumes, AsVolume, autosave: true
+  has_many :as_labels, AsLabel, autosave: true
+  has_many :as_notes, AsNote, as: :notable, autosave: true
+
+  def initialize(@name = "")
+  end
+end
+
+class AsVolume
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::DirtyTracking
+  db_context schema: AutosaveDB, table: :as_volumes
+
+  property title : String = ""
+  property as_library_id : Int64? = nil
+  validate :title, presence: true
+  belongs_to :as_library, AsLibrary, autosave: true
+
+  def initialize(@title = "")
+  end
+end
+
+struct AsLabel
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: AutosaveDB, table: :as_labels
+
+  property text : String = ""
+  property as_library_id : Int64? = nil
+
+  def initialize(@text = "")
+  end
+end
+
+class AsNote
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: AutosaveDB, table: :as_notes
+
+  property body : String = ""
+  property notable_id : Int64? = nil
+  property notable_type : String? = nil
+  belongs_to :notable, polymorphic: [AsLibrary]
+
+  def initialize(@body = "")
+  end
+end
+
+AUTOSAVE_TABLES = %w[as_authors as_books as_shelves as_editions as_users as_profiles as_libraries as_volumes as_labels as_notes]
+
 describe "autosave" do
   before_each do
-    {% for table in %w[as_authors as_books as_shelves as_editions as_users as_profiles] %}
+    {% for table in AUTOSAVE_TABLES %}
       AutosaveDB.{{ table.id }}.create!
     {% end %}
   end
 
   after_each do
-    {% for table in %w[as_authors as_books as_shelves as_editions as_users as_profiles] %}
+    {% for table in AUTOSAVE_TABLES %}
       AutosaveDB.{{ table.id }}.drop!
     {% end %}
   end
@@ -339,6 +415,194 @@ describe "autosave" do
       other.as_user = AsUser.new("bob")
       other.save!
       AsUser.find_by!(name: "bob").id.should eq other.as_user_id
+    end
+  end
+
+  describe "has_many" do
+    it "saves the records built on a new owner after the owner" do
+      library = AsLibrary.new("city")
+      first = library.as_volumes.build(title: "Dune")
+      library.as_volumes.build(title: "Emma")
+      first.as_library_id.should be_nil
+      library.as_volumes.built.size.should eq 2
+      library.save!
+
+      AsVolume.all.map { |volume| {volume.title, volume.as_library_id} }.sort_by!(&.[0]).should eq [{"Dune", library.id}, {"Emma", library.id}]
+      first.persisted?.should be_true
+      first.as_library_id.should eq library.id
+      library.as_volumes.built.should be_empty
+      library.as_volumes.map(&.title).sort!.should eq ["Dune", "Emma"]
+    end
+
+    it "reads nothing and writes nothing through the collection of a new owner" do
+      library = AsLibrary.new("city")
+      queries = count_queries do
+        library.as_volumes.empty?.should be_true
+        library.as_volumes.count.should eq 0
+        library.as_volumes.exists?(title: "Dune").should be_false
+        library.as_volumes.find(title: "Dune").should be_empty
+        library.as_volumes.find_by(title: "Dune").should be_nil
+        library.as_volumes.to_a.should be_empty
+      end
+      queries.should be_empty
+      expect_raises(CQL::ActiveRecord::Relations::BaseRelation::UnsavedRecord) { library.as_volumes.create(title: "Dune") }
+      expect_raises(CQL::ActiveRecord::Relations::BaseRelation::UnsavedRecord) { library.as_volumes << AsVolume.new("Dune") }
+      AsVolume.count.should eq 0
+    end
+
+    it "reads the owner's records once the owner is saved without callbacks" do
+      library = AsLibrary.new("city")
+      library.as_volumes.to_a.should be_empty
+      library.create!
+      AsVolume.new("Dune").tap(&.as_library_id=(library.id)).save!
+      library.as_volumes.map(&.title).should eq ["Dune"]
+    end
+
+    it "saves the records built on a saved owner when the owner is saved" do
+      library = AsLibrary.new("city").tap(&.save!)
+      library.as_volumes.build(title: "Dune")
+      AsVolume.count.should eq 0
+      library.save!
+      AsVolume.find_by!(title: "Dune").as_library_id.should eq library.id
+    end
+
+    it "saves the loaded records that changed, and only those" do
+      library = AsLibrary.new("city").tap(&.save!)
+      {"Dune", "Emma"}.each { |title| AsVolume.new(title).tap(&.as_library_id=(library.id)).save! }
+      loaded = AsLibrary.find!(library.id!)
+      volumes = loaded.as_volumes.to_a
+
+      count_queries(:update) { loaded.save! }.size.should eq 1
+      volumes.first.title = "Dune Messiah"
+      count_queries(:update) { loaded.save! }.size.should eq 2
+      AsVolume.find!(volumes.first.id!).title.should eq "Dune Messiah"
+    end
+
+    it "stops the save when a built record is not valid, and keeps it built" do
+      library = AsLibrary.new("city")
+      library.as_volumes.build(title: "Dune")
+      bad = library.as_volumes.build(title: "")
+      library.save.should be_false
+
+      library.errors[:as_volumes].should eq ["as_volumes is invalid: title must be present"]
+      library.new_record?.should be_true
+      AsLibrary.count.should eq 0
+      AsVolume.count.should eq 0
+      library.as_volumes.built.size.should eq 2
+      library.as_volumes.built.all?(&.new_record?).should be_true
+
+      bad.title = "Emma"
+      library.save!
+      AsVolume.all.map(&.title).sort!.should eq ["Dune", "Emma"]
+    end
+
+    it "keeps the built records when an outer transaction rolls back" do
+      library = AsLibrary.new("city")
+      library.as_volumes.build(title: "Dune")
+      AutosaveDB.transaction do
+        library.save!
+        raise DB::Rollback.new
+      end
+
+      AsVolume.count.should eq 0
+      library.as_volumes.built.map(&.title).should eq ["Dune"]
+      library.as_volumes.to_a.should be_empty
+      library.save!
+      AsVolume.find_by!(title: "Dune").as_library_id.should eq library.id
+    end
+
+    it "saves built struct records and keeps their ids" do
+      library = AsLibrary.new("city")
+      library.as_labels.build(text: "new")
+      library.save!
+
+      AsLabel.find_by!(text: "new").as_library_id.should eq library.id
+      library.as_labels.map(&.id).should eq [AsLabel.find_by!(text: "new").id]
+      library.as_labels.first.persisted?.should be_true
+    end
+
+    it "keeps a built struct record unsaved when an outer transaction rolls back" do
+      library = AsLibrary.new("city")
+      library.as_labels.build(text: "new")
+      AutosaveDB.transaction do
+        library.save!
+        raise DB::Rollback.new
+      end
+
+      library.as_labels.built.map(&.new_record?).should eq [true]
+      library.save!
+      AsLabel.find_by!(text: "new").as_library_id.should eq library.id
+    end
+
+    it "writes the type column of a polymorphic collection" do
+      library = AsLibrary.new("city")
+      library.as_notes.build(body: "hello")
+      library.save!
+
+      note = AsNote.find_by!(body: "hello")
+      {note.notable_id, note.notable_type}.should eq({library.id, "AsLibrary"})
+    end
+
+    it "saves a changed record of a preloaded collection" do
+      library = AsLibrary.new("city").tap(&.save!)
+      AsVolume.new("Dune").tap(&.as_library_id=(library.id)).save!
+      loaded = AsLibrary.query.preload(:as_volumes).to_a.first
+      loaded.as_volumes.first.title = "Emma"
+      loaded.save!
+      AsVolume.all.map(&.title).should eq ["Emma"]
+    end
+
+    it "saves the owner once when the records built autosave it back" do
+      library = AsLibrary.new("city")
+      volume = library.as_volumes.build(title: "Dune")
+      volume.as_library.should be library
+
+      count_queries(:insert) { library.save! }.size.should eq 2
+      AsLibrary.count.should eq 1
+      AsVolume.find_by!(title: "Dune").as_library_id.should eq library.id
+    end
+
+    it "saves the records built before the owner was created without callbacks" do
+      library = AsLibrary.new("city")
+      library.as_volumes.build(title: "Dune")
+      library.create!
+      library.as_volumes.built.size.should eq 1
+      library.save!
+      AsVolume.find_by!(title: "Dune").as_library_id.should eq library.id
+    end
+
+    it "lists a record built once after two saves in one transaction" do
+      library = AsLibrary.new("city")
+      library.as_volumes.to_a
+      library.as_volumes.build(title: "Dune")
+      AutosaveDB.transaction do
+        library.save!
+        library.save!
+      end
+      AsVolume.count.should eq 1
+      library.as_volumes.map(&.title).should eq ["Dune"]
+    end
+
+    it "lists once a built record saved and loaded before the owner's save" do
+      library = AsLibrary.new("city").tap(&.save!)
+      note = library.as_notes.build(body: "hello")
+      note.save!
+      library.as_notes.to_a.size.should eq 1
+      library.save!
+      library.as_notes.size.should eq 1
+    end
+
+    it "keeps the records built across create_ and insert_all" do
+      library = AsLibrary.new("city").tap(&.save!)
+      library.as_volumes.build(title: "Dune")
+      library.create_as_volumes([AsVolume.new("Emma")])
+      library.insert_as_volumes_all([{title: "Odyssey"}])
+      library.save!
+      AsVolume.all.map(&.title).sort!.should eq ["Dune", "Emma", "Odyssey"]
+    end
+
+    it "counts no records for a new owner" do
+      AsLibrary.new("city").as_volumes_count.should eq 0
     end
   end
 end

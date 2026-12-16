@@ -677,7 +677,7 @@
   source:
   - src/active_record/relations/autosave.cr
   - src/active_record/relations/many_to_many.cr
-  gap: 'belongs_to and has_one autosave; has_many has none, and many_to_many accepts autosave: but never reads it. No marked_for_destruction.'
+  gap: 'belongs_to, has_one and has_many autosave; many_to_many accepts autosave: but never reads it. No marked_for_destruction.'
   phase: Phase 6 (persistence and associations)
 - id: associations.counter-cache
   area: Associations

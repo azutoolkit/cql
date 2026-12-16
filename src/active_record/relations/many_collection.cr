@@ -53,7 +53,6 @@ module CQL
       @through_table : Symbol
       @dependent : Symbol = :nullify
       @validate : Bool = true
-      @autosave : Bool = false
 
       # Initialize the many-to-many association collection class
       # - **param** : key (Symbol) - The key for the parent record
@@ -67,7 +66,7 @@ module CQL
       # - **return** : ManyCollection
       def initialize(
         @key : Symbol,                  # movie_id
-        @id : Pk,                       # movie id value
+        id : Pk,                        # movie id value
         @target_key : Symbol,           # actor_id
         @cascade : Bool = false,        # delete associated records (deprecated)
         query : CQL::Query? = nil,      # base query; scoped through the join table on first use
@@ -84,7 +83,7 @@ module CQL
 
         # Initialize parent with auto_load: false to prevent loading in base initializer
         # The cascade flag was handled above; passing it on would log the warning a second time
-        super(@key, @id, false, query, auto_load: false, dependent: @dependent, binding: binding)
+        super(@key, id, false, query, auto_load: false, dependent: @dependent, binding: binding, autosave: @autosave)
         @through_table = Through.table
         @records = [] of Target
       end
@@ -109,7 +108,7 @@ module CQL
 
         # Create join table record to establish association
         safe_db_operation do
-          Through.on(binding).find_or_create_by({@key => bound_id(@id), @target_key => bound_id(target_id)})
+          Through.on(binding).find_or_create_by({@key => bound_id(owner_id), @target_key => bound_id(target_id)})
         end
 
         # Add to the loaded records unless a reload would hide it (a soft-deleted record)
@@ -144,7 +143,7 @@ module CQL
 
         # Create the association in the join table
         safe_db_operation do
-          Through.on(binding).find_or_create_by({@key => bound_id(@id), @target_key => bound_id(target_id)})
+          Through.on(binding).find_or_create_by({@key => bound_id(owner_id), @target_key => bound_id(target_id)})
         end
 
         # Add to the loaded records unless a reload would hide it (a soft-deleted record)
@@ -187,7 +186,7 @@ module CQL
           CQL::Delete
             .new(Through.on(binding).schema)
             .from(@through_table)
-            .where({@key => bound_id(@id), @target_key => bound_id(id)})
+            .where({@key => bound_id(owner_id), @target_key => bound_id(id)})
             .commit
             .rows_affected
         end
@@ -311,7 +310,7 @@ module CQL
           CQL::Delete
             .new(Through.on(binding).schema)
             .from(@through_table)
-            .where({@key => bound_id(@id)})
+            .where({@key => bound_id(owner_id)})
             .commit
             .rows_affected
         end
@@ -352,7 +351,7 @@ module CQL
             result = CQL::Query
               .new(Through.on(binding).schema)
               .from(@through_table)
-              .where({@key => bound_id(@id), @target_key => bound_id(record_id)})
+              .where({@key => bound_id(owner_id), @target_key => bound_id(record_id)})
               .limit(1)
               .first(Through)
             !result.nil?
@@ -380,7 +379,7 @@ module CQL
       private def link(ids : Array) : Nil
         chunk_size = Through.on(binding).adapter.dialect.max_bind_params // 2
         CQL::ActiveRecord::IdChunks.each(ids, chunk_size) do |chunk|
-          values = chunk.map { |id| {@key => bound_id(@id), @target_key => id} }
+          values = chunk.map { |id| {@key => bound_id(owner_id), @target_key => id} }
           safe_db_operation do
             CQL::Insert.new(Through.on(binding).schema).into(@through_table).values(values).commit
           end
@@ -396,7 +395,7 @@ module CQL
             through_records = CQL::Query
               .new(Through.on(binding).schema)
               .from(@through_table)
-              .where({@key => bound_id(@id)})
+              .where({@key => bound_id(owner_id)})
               .all(Through)
 
             through_records.compact_map { |record| Target.id_from(record.attributes[@target_key]?) }
@@ -443,7 +442,7 @@ module CQL
 
       # `<target pk> IN (SELECT <target_key> FROM <through> WHERE <key> = ?)`: the parent's targets.
       private def associated_targets
-        associated_ids = CQL::Query.new(Through.on(binding).schema).from(@through_table).select(@target_key).where({@key => bound_id(@id)})
+        associated_ids = CQL::Query.new(Through.on(binding).schema).from(@through_table).select(@target_key).where({@key => bound_id(owner_id)})
         Target.table_column(Target.primary_key_column).in(associated_ids)
       end
     end
