@@ -194,6 +194,18 @@ module CQL::ActiveRecord::Relations
         @{{name.id}}.not_nil!._inject_preloaded(records)
       end
 
+      # :nodoc:
+      # Preloads `{{name.id}}`, then *rest* on the records it read (see `Preloading`).
+      def self._preload_tree_{{name.id}}(records : Array(self), rest : Array(Array(Symbol))) : Nil
+        _preload_{{name.id}}(records)
+        CQL::ActiveRecord::Preloading.nested(rest.empty? ? [] of {{type.id}} : records.flat_map(&.{{name.id}}.to_a), rest)
+      end
+
+      # :nodoc:
+      def self._preload_path_{{name.id}}(rest : Array(Symbol)) : Array(Symbol)
+        CQL::ActiveRecord::Preloading.nested_path(self, :{{name.id}}, {{type.id}}, rest)
+      end
+
       # Class method to preload this association for a collection of parent records.
       # Fetches the related records with one query per *chunk_size* parent ids (the dialect's
       # bind-parameter limit by default) and distributes them.

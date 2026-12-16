@@ -248,9 +248,21 @@ module CQL::ActiveRecord::Relations
       end
 
       {% if cache %}
+        # :nodoc:
+        # Preloads `{{assoc.id}}`, then *rest* on the records it read (see `Preloading`).
+        def self._preload_tree_{{assoc.id}}(records : Array(self), rest : Array(Array(Symbol))) : Nil
+          targets = _preload_{{assoc.id}}(records)
+          CQL::ActiveRecord::Preloading.nested(targets, rest)
+        end
+
+        # :nodoc:
+        def self._preload_path_{{assoc.id}}(rest : Array(Symbol)) : Array(Symbol)
+          CQL::ActiveRecord::Preloading.nested_path(self, :{{assoc.id}}, {{klass.id}}, rest)
+        end
+
         # Loads this association for *records* with one query per *chunk_size* distinct foreign
-        # keys (the dialect's bind-parameter limit by default).
-        def self._preload_{{assoc.id}}(records : Array(self), chunk_size : Int32 = {{klass.id}}.adapter.dialect.max_bind_params - 1) : Nil
+        # keys (the dialect's bind-parameter limit by default), and returns the distinct targets found.
+        def self._preload_{{assoc.id}}(records : Array(self), chunk_size : Int32 = {{klass.id}}.adapter.dialect.max_bind_params - 1) : Array({{klass.id}})
           binding = preload_binding(records)
           keys = records.compact_map(&.{{foreign_key.id}}).reject(&.==(0))
           found = {} of typeof(keys.first) => {{klass.id}}
@@ -262,6 +274,7 @@ module CQL::ActiveRecord::Relations
             record._set_preloaded_{{assoc.id}}(target)
             record
           end
+          found.values
         end
 
         def _set_preloaded_{{assoc.id}}(record : {{klass.id}}?) : Nil

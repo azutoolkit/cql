@@ -316,6 +316,23 @@ module CQL::ActiveRecord::Relations
       {% end %}
 
       # :nodoc:
+      # Preloads `{{name.id}}`, then *rest* on the records it read (see `Preloading`).
+      def self._preload_tree_{{name.id}}(records : Array(self), rest : Array(Array(Symbol))) : Nil
+        _preload_{{name.id}}(records)
+        return if rest.empty?
+        {% if one %}
+          CQL::ActiveRecord::Preloading.nested(records.compact_map(&.{{name.id}}), rest)
+        {% else %}
+          CQL::ActiveRecord::Preloading.nested(records.flat_map(&.{{name.id}}.to_a), rest)
+        {% end %}
+      end
+
+      # :nodoc:
+      def self._preload_path_{{name.id}}(rest : Array(Symbol)) : Array(Symbol)
+        CQL::ActiveRecord::Preloading.nested_path(self, :{{name.id}}, {{type}}, rest)
+      end
+
+      # :nodoc:
       # Preloads `{{name.id}}` for *records*: one statement for the through rows and one for the targets per chunk.
       def self._preload_{{name.id}}(records : Array(self), chunk_size : Int32 = {{type}}.adapter.dialect.max_bind_params - 1) : Nil
         return if records.empty?

@@ -49,7 +49,7 @@ module CQL
         # The conditions `where` with no arguments offers; each returns a new relation of type *B*. It keeps the
         # relation's parts, not the relation: an instance variable of a class type would widen *B* to its subclasses.
         struct WhereChain(T, B)
-          def initialize(@query : CQL::Query, @preload_specs : Array(Symbol))
+          def initialize(@query : CQL::Query, @preload_specs : Array(Array(Symbol)))
           end
 
           # Leaves out the rows matching all of *fields*: `where.not(role: "guest", active: false)` is

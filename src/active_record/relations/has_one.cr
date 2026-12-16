@@ -196,6 +196,20 @@ module CQL::ActiveRecord::Relations
       end
 
       {% if cache %}
+        # :nodoc:
+        # Preloads `{{name.id}}`, then *rest* on the records it read (see `Preloading`).
+        def self._preload_tree_{{name.id}}(records : Array(self), rest : Array(Array(Symbol))) : Nil
+          _preload_{{name.id}}(records)
+          \{% if {{kind.id}}.has_method?({{fk.stringify}}) %}
+            CQL::ActiveRecord::Preloading.nested(rest.empty? ? [] of {{kind.id}} : records.compact_map(&.{{name.id}}), rest)
+          \{% end %}
+        end
+
+        # :nodoc:
+        def self._preload_path_{{name.id}}(rest : Array(Symbol)) : Array(Symbol)
+          CQL::ActiveRecord::Preloading.nested_path(self, :{{name.id}}, {{kind.id}}, rest)
+        end
+
         # Loads this association for *records* with one query per *chunk_size* parent ids (the
         # dialect's bind-parameter limit by default). Like the lazy reader, a parent with several
         # children gets an arbitrary one. Keys are compared as strings, so the child's foreign key

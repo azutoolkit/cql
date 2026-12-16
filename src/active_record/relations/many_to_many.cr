@@ -105,6 +105,18 @@ module CQL::ActiveRecord::Relations
         )
       end
 
+      # :nodoc:
+      # Preloads `{{name.id}}`, then *rest* on the records it read (see `Preloading`).
+      def self._preload_tree_{{name.id}}(records : Array(self), rest : Array(Array(Symbol))) : Nil
+        _preload_{{name.id}}(records)
+        CQL::ActiveRecord::Preloading.nested(rest.empty? ? [] of {{klass.id}} : records.flat_map(&.{{name.id}}.to_a), rest)
+      end
+
+      # :nodoc:
+      def self._preload_path_{{name.id}}(rest : Array(Symbol)) : Array(Symbol)
+        CQL::ActiveRecord::Preloading.nested_path(self, :{{name.id}}, {{klass.id}}, rest)
+      end
+
       # Batch the join rows and targets on the same binding, replacing struct
       # parents after injecting their collections.
       def self._preload_{{name.id}}(records : Array(self), chunk_size : Int32 = {{klass.id}}.adapter.dialect.max_bind_params - 1) : Nil

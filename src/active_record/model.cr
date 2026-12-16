@@ -26,6 +26,7 @@ require "./pagination"
 require "./in_place_updates"
 require "./secure_token"
 require "./secure_password"
+require "./preloading"
 
 module CQL
   alias Model = CQL::ActiveRecord::Model
@@ -75,6 +76,7 @@ module CQL
         include CQL::ActiveRecord::Callbacks
         include CQL::ActiveRecord::Validations
         include CQL::ActiveRecord::Queryable
+        include CQL::ActiveRecord::Preloading
         include CQL::ActiveRecord::Insertable
         include CQL::ActiveRecord::Updateable
         include CQL::ActiveRecord::Deleteable

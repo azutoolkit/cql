@@ -9,7 +9,7 @@ module CQL
 
         @query : CQL::Query
         @model_class : T.class
-        @preload_specs : Array(Symbol) = [] of Symbol
+        @preload_specs : Array(Array(Symbol)) = [] of Array(Symbol)
         # The records once read by `load` or a first iteration; chain calls build a new, unloaded builder.
         @records : Array(T)? = nil
 
@@ -20,7 +20,7 @@ module CQL
         end
 
         # Initialize with preload specs (used internally for cloning)
-        protected def initialize(@query : CQL::Query, @model_class : T.class, @preload_specs : Array(Symbol))
+        protected def initialize(@query : CQL::Query, @model_class : T.class, @preload_specs : Array(Array(Symbol)))
         end
 
         # :nodoc:
@@ -498,30 +498,41 @@ module CQL
         # User.where(active: true).preload(:posts).all # Chain with where
         # ```
         #
-        # A literal name is checked when the program compiles; a String is checked when the call runs, before any
-        # query. A declared association that cannot be preloaded (`cache: false`) is skipped.
-        def preload(association : T::Association, *associations : T::Association) : self
-          preloading({association} + associations)
+        # Nested associations are named as in `joins`: `preload(posts: :comments)` preloads the posts, then their
+        # comments; `preload(:author, posts: [:comments, {tags: :owner}])` several at each level. Each level runs
+        # its own queries, on the records the level above read.
+        #
+        # A literal name and the keys of *nested* are checked when the program compiles; a String and the names below
+        # the keys when the call runs, before any query. A declared association that cannot be preloaded
+        # (`cache: false`) is skipped; nothing can be preloaded below one, below a polymorphic `belongs_to`, or below
+        # an association of struct records (`ArgumentError`).
+        def preload(**nested) : self
+          ColumnCheck.associations!(T, nested)
+          preloading([] of Symbol, nested)
         end
 
-        # :ditto:
-        def preload(association : String, *associations : String) : self
-          preloading({association} + associations)
-        end
+        {% for kind in %w[T::Association String] %}
+          # :ditto:
+          def preload(association : {{ kind.id }}, **nested) : self
+            ColumnCheck.associations!(T, nested)
+            preloading([T.cql_association_name(association)], nested)
+          end
 
-        # :ditto:
-        def preload(association : T::Association) : self
-          preloading({association})
-        end
+          # :ditto:
+          def preload(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested) : self
+            ColumnCheck.associations!(T, nested)
+            preloading(association_names(association, associations), nested)
+          end
+        {% end %}
 
-        # :ditto:
-        def preload(association : String) : self
-          preloading({association})
-        end
-
-        private def preloading(associations) : self
-          names = associations.map { |association| T.cql_association_name(association) }
-          clone_builder.tap { |builder| names.each { |name| builder.@preload_specs << name } }
+        private def preloading(associations : Array(Symbol), nested) : self
+          paths = associations.map { |association| [association] }
+          collect_join_paths(nested, [] of Symbol, paths)
+          raise ArgumentError.new("preload needs at least one association") if paths.empty?
+          checked = paths.map { |path| T.cql_preload_path(path) }
+          clone_builder.tap do |builder|
+            checked.each { |path| builder.@preload_specs << path unless builder.@preload_specs.includes?(path) }
+          end
         end
 
         # Execute the query and return all results
@@ -648,19 +659,7 @@ module CQL
         private def apply_preloads(records : Array(T)) : Nil
           return if records.empty?
 
-          # For each association, call the `_preload_<name>` class method its macro generated
-          @preload_specs.each do |assoc_name|
-            {% begin %}
-              case assoc_name
-              {% for method in @type.type_vars[0].class.methods %}
-                {% if method.name.starts_with?("_preload_") %}
-                  when {{method.name.stringify.gsub(/^_preload_/, "").id.symbolize}}
-                    T.{{method.name}}(records)
-                {% end %}
-              {% end %}
-              end
-            {% end %}
-          end
+          T.cql_preload(records, @preload_specs)
         end
 
         # Execute the query and return the first result

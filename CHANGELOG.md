@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Nested preload: `User.preload(posts: :comments)`, `preload(:profile, posts: [:author, {comments: :votes}])`, also
+  with String names and on a bound model (`Model.on(binding)`). Each level is one query (two for a `through:` or
+  `many_to_many` association) over the records the level above read, and a first name repeated across paths is read once. The
+  first level's names are checked at compile time as before; names below it are checked when `preload` is called,
+  before any query (`ArgumentError` naming the model). Nothing can be preloaded below a polymorphic `belongs_to` or
+  below an association whose records are structs (`ArgumentError`).
 - Writers on `has_many ..., through:` over a join model (`through:` a `has_many`, source a `belongs_to`):
   `post.add_tags(tag)` or `add_tags([...])` saves new targets with `save!` and saves a join row for each with
   `save!` (validations, callbacks, timestamps, counter caches) unless one in the join model's default scope links

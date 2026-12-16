@@ -551,6 +551,8 @@ describe "CQL compile-time safety" do
           KeyAuthor.joins("posts").preload("posts").where.missing("posts")
           KeyAuthor.joins(KeyAuthor::Association::Posts)
           KeyAuthor.on(KeyCheckDB.binding).joins(:posts).preload(:posts)
+          KeyAuthor.preload(posts: :author).preload("posts", posts: [:author]).to_sql
+          KeyAuthor.on(KeyCheckDB.binding).preload(:posts, posts: {author: :posts})
           CRYSTAL
         success.should be_true, error
       end
@@ -562,6 +564,7 @@ describe "CQL compile-time safety" do
         "KeyAuthor.query.where.missing(:postz)"          => "to match a member of enum KeyAuthor::Association",
         "KeyAuthor.query.where.associated(:postz)"       => "to match a member of enum KeyAuthor::Association",
         "KeyAuthor.joins(postz: :author)"                => "CQL: KeyAuthor has no association `postz`. Its associations: posts.",
+        "KeyAuthor.preload(postz: :author)"              => "CQL: KeyAuthor has no association `postz`. Its associations: posts.",
         "KeyBadge.joins(:posts)"                         => "to match a member of enum KeyBadge::Association",
       }.each do |call, message|
         it "rejects #{call} when compiled" do

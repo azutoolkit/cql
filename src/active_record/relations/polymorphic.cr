@@ -143,6 +143,12 @@ module CQL::ActiveRecord::Relations
                                      "the models `{{assoc.id}}` lists: {{types.map(&.stringify).join(", ").id}}")
       end
 
+      # :nodoc:
+      # Preloads `{{assoc.id}}`; its records are of several models, so nothing is preloaded below it.
+      def self._preload_tree_{{assoc.id}}(records : Array(self), rest : Array(Array(Symbol))) : Nil
+        _preload_{{assoc.id}}(records)
+      end
+
       # Loads `{{assoc.id}}` for *records*: one statement per listed model that some record names, per *chunk_size*
       # keys.
       def self._preload_{{assoc.id}}(records : Array(self), chunk_size : Int32 = {{types[0]}}.adapter.dialect.max_bind_params - 1) : Nil

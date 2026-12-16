@@ -456,14 +456,19 @@ module CQL
         # User.preload(:posts).all                     # Preload an association
         # User.where(active: true).preload(:posts).all # Chain with where
         # ```
+        def self.preload(**nested)
+          query.preload(**nested)
+        end
+
         {% for kind in %w[Association String] %}
-          def self.preload(association : {{ kind.id }})
-            query.preload(association)
+          # :ditto:
+          def self.preload(association : {{ kind.id }}, **nested)
+            query.preload(association, **nested)
           end
 
           # :ditto:
-          def self.preload(association : {{ kind.id }}, *associations : {{ kind.id }})
-            query.preload(association, *associations)
+          def self.preload(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
+            query.preload(association, *associations, **nested)
           end
         {% end %}
 
