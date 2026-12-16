@@ -308,6 +308,11 @@ module CQL
           query.readonly(value)
         end
 
+        # The model's query, its records strict (see `QueryBuilder#strict_loading`): `Post.strict_loading.all`.
+        def self.strict_loading(value : Bool = true)
+          query.strict_loading(value)
+        end
+
         # Create a QueryBuilder and execute where on it
         # - **@param** conditions [Hash] The conditions to filter by
         # - **@return** [QueryBuilder(T)] The query builder instance

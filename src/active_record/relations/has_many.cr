@@ -119,6 +119,12 @@ module CQL::ActiveRecord::Relations
       # Enhanced getter that memoizes the collection with proper error handling
       @[DB::Field(ignore: true)]
       def {{name.id}} : CQL::ActiveRecord::Relations::Collection({{type.id}}, Pk)
+        collection = _cql_{{name.id}}_collection
+        collection._strict_reads = strict_loading? ? {self.class.name, {{name.id.stringify}}} : nil
+        collection
+      end
+
+      private def _cql_{{name.id}}_collection : CQL::ActiveRecord::Relations::Collection({{type.id}}, Pk)
         {% if autosave %}
           if collection = @{{name.id}}
             return collection._adopt(id)
@@ -214,12 +220,13 @@ module CQL::ActiveRecord::Relations
       # - **return** : Nil
       def self._preload_{{name.id}}(records : Array(self), chunk_size : Int32 = {{type.id}}.adapter.dialect.max_bind_params - 1) : Nil
         binding = preload_binding(records)
+        strict = records.any?(&.strict_loading?) || nil
         parent_ids = records.compact_map(&.id)
         return if parent_ids.empty?
 
         grouped = {} of Pk => Array({{type.id}})
         CQL::ActiveRecord::IdChunks.each(parent_ids, chunk_size) do |ids|
-          {{type.id}}.on(binding).where({ :{{fk}} => ids{% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %} }).all.each do |record|
+          {{type.id}}.on(binding).strict_loading(strict).where({ :{{fk}} => ids{% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %} }).all.each do |record|
             fk_value = record.{{fk}}
             next if fk_value.nil?
             (grouped[fk_value.as(Pk)] ||= [] of {{type.id}}) << record

@@ -29,6 +29,7 @@ module CQL
       merge_distinct
       merge_locking
       @current_query.readonly = @current_query.readonly? || @other_query.readonly?
+      @current_query.strict_loading = Query.combined_strict_loading(@current_query.strict_loading, @other_query.strict_loading)
       merge_create_with
       merge_ctes
       merge_collections

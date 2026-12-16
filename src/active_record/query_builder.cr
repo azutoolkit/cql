@@ -12,6 +12,9 @@ module CQL
         @preload_specs : Array(Array(Symbol)) = [] of Array(Symbol)
         # The records once read by `load` or a first iteration; chain calls build a new, unloaded builder.
         @records : Array(T)? = nil
+        # The owner's model and association name when this relation is a strict owner's association (see
+        # `StrictLoading`): its first read is refused. Chain calls build a builder without it.
+        @strict_reads : {String, String}? = nil
 
         # Initialize a new QueryBuilder with the given query
         # - **@param** query [CQL::Query] The underlying query object
@@ -30,6 +33,8 @@ module CQL
 
         private def bind_record(record : T) : T
           record.with_binding(@query.schema.binding)
+          strict = @query.strict_loading
+          record = record.strict_loading!(strict) unless strict.nil?
           @query.readonly? ? record.readonly! : record
         end
 
@@ -592,14 +597,21 @@ module CQL
           !memo.nil?
         end
 
-        # Forgets the records read and reads them again.
+        # Forgets the records read and reads them again (an explicit read: a strict owner's association allows it).
         def reload : self
-          @records = nil
-          load
+          @records = all
+          self
         end
 
         private def loaded_records : Array(T)
-          @records ||= all
+          @records ||= begin
+            @strict_reads.try { |model, association| StrictLoading.violation(model, association) }
+            all
+          end
+        end
+
+        # :nodoc:
+        def _strict_reads=(@strict_reads : {String, String}?) : {String, String}?
         end
 
         # The records read, of either builder's row type, for the methods that answer from them when loaded.
@@ -1093,6 +1105,19 @@ module CQL
           @query.readonly?
         end
 
+        # Records read through the relation are strict (`CQL::ActiveRecord::StrictLoading`): reading an association
+        # that was not preloaded raises `CQL::StrictLoadingViolationError`, as do the records `preload` reads for
+        # them. `Post.strict_loading.preload(:user)`; `strict_loading(false)` reads them lifted, also on a model
+        # that is `strict_loading_by_default`; chain calls keep it.
+        def strict_loading(value : Bool = true) : self
+          clone_builder.tap(&.query.strict_loading = value)
+        end
+
+        # Whether the relation is `strict_loading`.
+        def strict_loading? : Bool
+          @query.strict_loading?
+        end
+
         private def check_writable!(action : String) : Nil
           raise CQL::ReadOnlyRecord.new("This #{T.name} relation is read-only: cannot #{action}") if readonly?
         end
@@ -1173,6 +1198,7 @@ module CQL
           # Never true, whatever the primary key's type
           none_query.where("1 = 0")
           none_query.readonly = readonly?
+          none_query.strict_loading = @query.strict_loading
           none_query.create_with = @query.create_with.dup
           none_query.group_by.concat(@query.group_by) if @query.group_by? # so grouped aggregates answer {}
           QueryBuilder(T).new(none_query, @model_class)

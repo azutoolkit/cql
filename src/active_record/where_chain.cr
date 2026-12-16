@@ -38,6 +38,7 @@ module CQL
             builder.query.where = new_where.try { |condition| Expression::Where.new(condition) }
             builder.query.having = new_having.try { |condition| Expression::Having.new(condition) }
             builder.query.readonly = readonly? || other.readonly?
+            builder.query.strict_loading = CQL::Query.combined_strict_loading(query.strict_loading, other.query.strict_loading)
           end
         end
 

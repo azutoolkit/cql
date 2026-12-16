@@ -186,6 +186,7 @@ module CQL::ActiveRecord::Relations
           end
         {% end %}
 
+        CQL::ActiveRecord::StrictLoading.check(self, {{assoc.id.stringify}})
         # Safely fetch the associated record
         fk_value = @{{foreign_key.id}}.not_nil!
 
@@ -264,10 +265,11 @@ module CQL::ActiveRecord::Relations
         # keys (the dialect's bind-parameter limit by default), and returns the distinct targets found.
         def self._preload_{{assoc.id}}(records : Array(self), chunk_size : Int32 = {{klass.id}}.adapter.dialect.max_bind_params - 1) : Array({{klass.id}})
           binding = preload_binding(records)
+          strict = records.any?(&.strict_loading?) || nil
           keys = records.compact_map(&.{{foreign_key.id}}).reject(&.==(0))
           found = {} of typeof(keys.first) => {{klass.id}}
           CQL::ActiveRecord::IdChunks.each(keys, chunk_size) do |chunk|
-            {{klass.id}}.on(binding).query.where_primary_key(chunk).all.each { |target| found[target.id!] = target }
+            {{klass.id}}.on(binding).strict_loading(strict).query.where_primary_key(chunk).all.each { |target| found[target.id!] = target }
           end
           records.map! do |record|
             target = record.{{foreign_key.id}}.try { |key| found[key]? }

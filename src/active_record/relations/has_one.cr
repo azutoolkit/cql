@@ -121,6 +121,7 @@ module CQL::ActiveRecord::Relations
         # Ensure we have a valid ID
         return nil if id.nil?
 
+        CQL::ActiveRecord::StrictLoading.check(self, {{name.id.stringify}})
         parent_id = safe_id(self, Pk)
 
         result = safe_db_operation do
@@ -216,10 +217,11 @@ module CQL::ActiveRecord::Relations
         # type need not match the parent's primary key type.
         def self._preload_{{name.id}}(records : Array(self), chunk_size : Int32 = {{kind.id}}.adapter.dialect.max_bind_params - 1) : Nil
           binding = preload_binding(records)
+          strict = records.any?(&.strict_loading?) || nil
           \{% if {{kind.id}}.has_method?({{fk.stringify}}) %}
             found = {} of String => {{kind.id}}
             CQL::ActiveRecord::IdChunks.each(records.compact_map(&.id), chunk_size) do |ids|
-              {{kind.id}}.on(binding).where({:{{fk}} => ids{% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %}}).all.each do |child|
+              {{kind.id}}.on(binding).strict_loading(strict).where({:{{fk}} => ids{% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %}}).all.each do |child|
                 child.{{fk}}.try { |key| found[key.to_s] ||= child }
               end
             end

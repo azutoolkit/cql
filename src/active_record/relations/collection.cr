@@ -32,6 +32,7 @@ module CQL::ActiveRecord::Relations
     @dependent : Symbol = :nullify
     # Records `build` made, kept for the owner's save to save (`autosave: true` only)
     @built : Array(Target) = [] of Target
+    @strict_reads : {String, String}? = nil
 
     # Initialize the collection class for a one-to-many relationship
     # - **param** : key (Symbol) - The foreign key in the target table (e.g., :user_id)
@@ -148,7 +149,16 @@ module CQL::ActiveRecord::Relations
     # Loads records if they haven't been loaded yet
     # - **return** : Array(Target)
     private def load_records
-      reload unless @loaded
+      return if @loaded
+      # An owner not saved yet reads nothing, so it has nothing to refuse
+      @strict_reads.try { |model, association| CQL::ActiveRecord::StrictLoading.violation(model, association) } unless @id.nil?
+      reload
+    end
+
+    # :nodoc:
+    # The owner's model and this association's name while the owner is strict loading (its lazy read is refused),
+    # else nil. The owner's getter sets it each time it hands the collection out.
+    def _strict_reads=(@strict_reads : {String, String}?) : {String, String}?
     end
 
     # Inject preloaded records without database query

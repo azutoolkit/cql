@@ -144,7 +144,7 @@ module CQL
       end
 
       private def assign_attribute(key : Symbol, value, *, with_primary_key : Bool) : Nil
-        {% for ivar in @type.instance_vars.reject { |var| var.name.stringify == "cql_readonly" } %}
+        {% for ivar in @type.instance_vars.reject { |var| %w[cql_readonly cql_strict_loading].includes?(var.name.stringify) } %}
           {% primary_key_storage = ivar.name.stringify == "id" || ivar.name.stringify == "_id_storage" %}
           if key == attribute_key({{ivar.id}}){% if primary_key_storage %} && with_primary_key{% end %}
             {% if ivar.name.stringify == "_id_storage" %}

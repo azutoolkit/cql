@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Strict loading: records read through `Model.strict_loading` (or `relation.strict_loading`, `Model.on(binding).strict_loading`),
+  records of a model that says `strict_loading_by_default` (subclasses too), and records marked with
+  `strict_loading!` raise `CQL::StrictLoadingViolationError` (`model`, `association`) when code reads an association
+  that was not preloaded: iterating a `has_many` or `many_to_many` collection, a `belongs_to`, `has_one`, `through:`
+  or polymorphic association. Records `preload` reads for a strict record are strict too. Queries written on the
+  association (`count`, `exists?`, `where`, an explicit `reload`; `first` and `all` on a `through:` has_many) still
+  run, and so do `delete!` and its `dependent:` strategies. `strict_loading!(false)` lifts it on a record and
+  `strict_loading(false)` on a relation (also for a strict-by-default model; records it preloads follow their own
+  model); `CQL.config.strict_loading_violation =
+  :log` warns on `cql.strict_loading` and reads instead of raising.
 - Nested preload: `User.preload(posts: :comments)`, `preload(:profile, posts: [:author, {comments: :votes}])`, also
   with String names and on a bound model (`Model.on(binding)`). Each level is one query (two for a `through:` or
   `many_to_many` association) over the records the level above read, and a first name repeated across paths is read once. The

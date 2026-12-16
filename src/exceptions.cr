@@ -44,6 +44,18 @@ module CQL
   class ReadOnlyRecord < Error
   end
 
+  # Raised when a strict record (`strict_loading`, `strict_loading_by_default`, `strict_loading!`) reads an
+  # association that was not preloaded. `model` and `association` name it.
+  class StrictLoadingViolationError < Error
+    getter model : String
+    getter association : String
+
+    def initialize(@model : String, @association : String)
+      super("#{@model} is strict loading, so its :#{@association} association must be preloaded " \
+            "(preload(:#{@association})) or the record lifted with strict_loading!(false)")
+    end
+  end
+
   # Raised when a record deleted with `delete!` (its id cleared) is saved, updated or touched: a save would insert
   # the row again. A soft-deleted record keeps its id and is not refused.
   class DestroyedRecord < Error

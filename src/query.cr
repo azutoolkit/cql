@@ -103,6 +103,22 @@ module CQL
     # Whether the records a model relation reads from this query are read-only (`QueryBuilder#readonly`).
     # It renders nothing and outlives `unscope` and `only`.
     property? readonly : Bool = false
+    # Whether the records a model relation reads from this query are strict (`QueryBuilder#strict_loading`): nil
+    # leaves them as their model says. Like `readonly`, it renders nothing and outlives `unscope` and `only`.
+    property strict_loading : Bool? = nil
+
+    # Whether the records read are made strict.
+    def strict_loading? : Bool
+      @strict_loading == true
+    end
+
+    # The strict loading of two queries combined (`merge`, `or`, `and`): strict when either is, lifted when either
+    # lifts it and neither is strict, else as the model says.
+    def self.combined_strict_loading(left : Bool?, right : Bool?) : Bool?
+      return true if left || right
+      left.nil? && right.nil? ? nil : false
+    end
+
     # Attributes a model relation gives the records it builds or creates (`QueryBuilder#create_with`). It
     # renders nothing.
     property create_with : Hash(Symbol, DB::Any)? = nil
@@ -156,6 +172,7 @@ module CQL
       new_query.annotation_texts.concat(annotation_texts) if annotation_texts?
       new_query.optimizer_hint_texts.concat(optimizer_hint_texts) if optimizer_hint_texts?
       new_query.readonly = @readonly
+      new_query.strict_loading = @strict_loading
       new_query.create_with = @create_with.dup
       new_query.executor = @executor
       new_query.copy_lazy_collections(self)

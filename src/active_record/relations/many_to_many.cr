@@ -84,6 +84,12 @@ module CQL::ActiveRecord::Relations
       # Enhanced getter with caching and proper error handling
       @[DB::Field(ignore: true)]
       def {{name.id}} : CQL::ActiveRecord::Relations::ManyCollection({{klass.id}}, {{join_class}}, Pk)
+        collection = _cql_{{name.id}}_collection
+        collection._strict_reads = strict_loading? ? {self.class.name, {{name.id.stringify}}} : nil
+        collection
+      end
+
+      private def _cql_{{name.id}}_collection : CQL::ActiveRecord::Relations::ManyCollection({{klass.id}}, {{join_class}}, Pk)
         return @_{{name.id}}.not_nil! if @_{{name.id}}
 
         parent_id = safe_id(self, Pk)
@@ -121,6 +127,7 @@ module CQL::ActiveRecord::Relations
       # parents after injecting their collections.
       def self._preload_{{name.id}}(records : Array(self), chunk_size : Int32 = {{klass.id}}.adapter.dialect.max_bind_params - 1) : Nil
         binding = preload_binding(records)
+        strict = records.any?(&.strict_loading?) || nil
         links = [] of Tuple(String, String)
         CQL::ActiveRecord::IdChunks.each(records.compact_map(&.id), chunk_size) do |ids|
           joins = CQL::Query.new({{join_class}}.on(binding).schema).from({{join_class}}.table)
@@ -131,7 +138,7 @@ module CQL::ActiveRecord::Relations
         end
         targets = {} of String => {{klass.id}}
         CQL::ActiveRecord::IdChunks.each(links.map(&.[1]).uniq!, chunk_size) do |ids|
-          {{klass.id}}.on(binding).query.where_primary_key(ids).all.each do |target|
+          {{klass.id}}.on(binding).strict_loading(strict).query.where_primary_key(ids).all.each do |target|
             targets[target.id!.to_s] = target
           end
         end

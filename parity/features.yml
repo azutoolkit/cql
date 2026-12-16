@@ -727,8 +727,13 @@
 - id: associations.n-1-prevention-strict-loading
   area: Associations
   feature: N+1 prevention / strict_loading
-  status: missing
-  gap: No strict_loading (record, relation or association level).
+  status: partial
+  evidence:
+  - spec/patterns/active_record/strict_loading_spec.cr
+  source:
+  - src/active_record/strict_loading.cr
+  - src/active_record/query_builder.cr
+  gap: 'strict_loading on records, relations and models (strict_loading_by_default), raise or log; no per-association strict_loading: option and no n_plus_one_only mode.'
   phase: Phase 6 (persistence and associations)
 - id: associations.nested-attributes-accepts-nested-attributes-for
   area: Associations

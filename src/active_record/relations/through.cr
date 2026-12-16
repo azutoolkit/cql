@@ -191,6 +191,7 @@ module CQL::ActiveRecord::Relations
           plan = self.class.cql_through_{{name.id}}_plan
           value = plan[:owner_value].call(self)
           return if value.nil?
+          ::CQL::ActiveRecord::StrictLoading.check(self, {{name.id.stringify}})
           @{{name.id}} = ::CQL::ActiveRecord::Relations::Through.scope(plan, binding, value).first
           @{{name.id}}_loaded = true
           @{{name.id}}
@@ -228,12 +229,17 @@ module CQL::ActiveRecord::Relations
         # (the records are read once and kept), or count it. An unsaved owner has none, and nothing is kept for it.
         def {{name.id}} : ::CQL::ActiveRecord::Queryable::QueryBuilder({{type}})
           if kept = @{{name.id}}
+            kept._strict_reads = strict_loading? ? {self.class.name, {{name.id.stringify}}} : nil
             return kept
           end
           plan = self.class.cql_through_{{name.id}}_plan
           value = plan[:owner_value].call(self)
           relation = ::CQL::ActiveRecord::Relations::Through.scope(plan, binding, value)
-          @{{name.id}} = relation unless value.nil?
+          # An owner not saved yet reads nothing, so it has nothing to refuse
+          unless value.nil?
+            relation._strict_reads = strict_loading? ? {self.class.name, {{name.id.stringify}}} : nil
+            @{{name.id}} = relation
+          end
           relation
         end
 
@@ -337,7 +343,7 @@ module CQL::ActiveRecord::Relations
       def self._preload_{{name.id}}(records : Array(self), chunk_size : Int32 = {{type}}.adapter.dialect.max_bind_params - 1) : Nil
         return if records.empty?
         plan = cql_through_{{name.id}}_plan
-        grouped = ::CQL::ActiveRecord::Relations::Through.grouped(plan, records, preload_binding(records), chunk_size, {{type}})
+        grouped = ::CQL::ActiveRecord::Relations::Through.grouped(plan, records, preload_binding(records), chunk_size, {{type}}, records.any?(&.strict_loading?) || nil)
         records.each do |record|
           value = plan[:owner_value].call(record)
           record._set_preloaded_{{name.id}}(value.nil? ? [] of {{type}} : (grouped[value.to_s]? || [] of {{type}}))
@@ -394,7 +400,7 @@ module CQL::ActiveRecord::Relations
     # for the through rows and one for the targets per *chunk_size* values. Each owner gets each target once; within
     # a chunk in the order the target query reads them (its default scope's order), chunks in the order their values
     # were first met, so with more than one chunk the order can differ from the reader's.
-    def self.grouped(plan, owners : Array, binding, chunk_size : Int32, target : T.class) : Hash(String, Array(T)) forall T
+    def self.grouped(plan, owners : Array, binding, chunk_size : Int32, target : T.class, strict : Bool? = nil) : Hash(String, Array(T)) forall T
       owner_values = owners.compact_map { |owner| plan[:owner_value].call(owner) }.uniq!
       owners_of = {} of String => Set(String)
       selected_values = [] of DB::Any
@@ -412,7 +418,7 @@ module CQL::ActiveRecord::Relations
       grouped = {} of String => Array(T)
       CQL::ActiveRecord::IdChunks.each(selected_values, chunk_size) do |values|
         condition = target.table_column(plan[:target_column]).in(values)
-        target.on(binding).query.where { condition }.all.each do |record|
+        target.on(binding).strict_loading(strict).query.where { condition }.all.each do |record|
           value = plan[:target_value].call(record)
           next if value.nil?
           owners_of[value.to_s]?.try &.each { |owner_value| (grouped[owner_value] ||= [] of T) << record }

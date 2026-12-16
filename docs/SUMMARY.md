@@ -117,6 +117,7 @@
 
 - [Optimizing Queries in CQL](how-to/performance/optimize-queries.md)
 - [Avoid N+1 Queries](how-to/performance/n-plus-one.md)
+- [Refuse Lazy Loads With Strict Loading](how-to/performance/strict-loading.md)
 
 ### Observability
 

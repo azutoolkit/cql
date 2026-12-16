@@ -38,6 +38,12 @@ module CQL
     @@config_mutex = CQL::Compat::Mutex.new
     @@config_instance : Config? = nil
 
+    # See `Config#strict_loading_violation`.
+    enum StrictLoadingViolation
+      Raise
+      Log
+    end
+
     # The settings `CQL.configure` yields. Read them back with `CQL.config`.
     class Config
       # Primary database connection URL
@@ -113,6 +119,10 @@ module CQL
 
       # Enable performance monitoring and tracking
       property monitor_performance : Bool = false
+
+      # What a strict record does when it reads an association that was not preloaded: raise
+      # `CQL::StrictLoadingViolationError` (the default), or log a warning on "cql.strict_loading" and read it.
+      property strict_loading_violation : StrictLoadingViolation = StrictLoadingViolation::Raise
 
       # Centralized cache configuration (use config.cache.* to configure)
       getter cache : CacheConfig = CacheConfig.new

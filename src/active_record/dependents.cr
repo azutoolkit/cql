@@ -41,9 +41,11 @@ module CQL
           \{% for index in (1..chain.size) %}
             \{% names = names + chain[chain.size - index].constant(:RESTRICTING_ASSOCIATIONS) %}
           \{% end %}
-          \{% for name in names.uniq %}
-            handle_\{{name.id}}_dependency
-          \{% end %}
+          without_strict_loading do
+            \{% for name in names.uniq %}
+              handle_\{{name.id}}_dependency
+            \{% end %}
+          end
           \{% end %}
         end
 
@@ -61,9 +63,11 @@ module CQL
           \{% else %}
             deleted = false
             persistence_schema.transaction do
-              \{% for name in names.uniq %}
-                handle_\{{name.id}}_dependency
-              \{% end %}
+              without_strict_loading do
+                \{% for name in names.uniq %}
+                  handle_\{{name.id}}_dependency
+                \{% end %}
+              end
               deleted = yield
             end
             deleted

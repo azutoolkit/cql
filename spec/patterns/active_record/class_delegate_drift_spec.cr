@@ -17,10 +17,11 @@ private RELATION_METHODS = {{ CQL::ActiveRecord::Queryable::QueryBuilder.methods
                                 .uniq.sort }}
 private MODEL_CLASS_METHODS = {{ DriftProbe.class.methods.select { |method| method.visibility == :public }.map(&.name.stringify).uniq.sort }}
 
-# Relation methods that are not meant to be called on the model class (`_inject_loaded` is internal to preloading;
+# Relation methods that are not meant to be called on the model class (`_inject_loaded` and `_strict_reads=` are internal to
+# preloading and strict loading;
 # `get` reads a scalar after a `select`; a relation's loaded records are kept on the relation, so `load`, `loaded?`,
 # `reload` and `includes?` need one).
-private RELATION_ONLY = %w[_inject_loaded and count_query get grouped_average grouped_count grouped_maximum grouped_minimum grouped_sum includes? load loaded? merge model_class or readonly? rebind reload source_query to_a to_sql to_sql_with_params using with_query]
+private RELATION_ONLY = %w[_inject_loaded _strict_reads= and count_query get grouped_average grouped_count grouped_maximum grouped_minimum grouped_sum includes? load loaded? merge model_class or readonly? rebind reload source_query strict_loading? to_a to_sql to_sql_with_params using with_query]
 
 # Relation methods whose block is evaluated in a scope of their own (`with <scope> yield`). A forward
 # written as a plain `yield` (as `method_missing` makes) loses that scope, so each needs a hand-written forward.

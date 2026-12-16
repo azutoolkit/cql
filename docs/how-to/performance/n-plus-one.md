@@ -151,6 +151,7 @@ Without `preload(:user)` the block runs 4 queries (the posts, then one per post)
 ## See Also
 
 - [Optimize Queries](optimize-queries.md)
+- [Refuse Lazy Loads With Strict Loading](strict-loading.md)
 - [Profile Queries and Detect N+1](../observability/query-profiler.md)
 - [Telemetry](../observability/telemetry.md)
 - [Set Up Has Many](../relationships/has-many.md)

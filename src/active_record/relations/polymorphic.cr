@@ -75,6 +75,7 @@ module CQL::ActiveRecord::Relations
         record = if type_name.nil? || id.nil?
                    nil
                  else
+                   CQL::ActiveRecord::StrictLoading.check(self, {{assoc.id.stringify}})
                    safe_db_operation { self.class._find_{{assoc.id}}(type_name, id, binding) }
                  end
         _set_preloaded_{{assoc.id}}(record)
@@ -153,6 +154,7 @@ module CQL::ActiveRecord::Relations
       # keys.
       def self._preload_{{assoc.id}}(records : Array(self), chunk_size : Int32 = {{types[0]}}.adapter.dialect.max_bind_params - 1) : Nil
         binding = preload_binding(records)
+        strict = records.any?(&.strict_loading?) || nil
         known = [{% for type in types %}{{type}}.polymorphic_name, {% end %}] of String
         records.each do |record|
           type_name = record.{{foreign_type.id}}
@@ -163,7 +165,7 @@ module CQL::ActiveRecord::Relations
         {% for type in types %}
           keys = records.compact_map { |record| record.{{foreign_key.id}} if record.{{foreign_type.id}} == {{type}}.polymorphic_name }.uniq!
           CQL::ActiveRecord::IdChunks.each(keys, chunk_size) do |chunk|
-            {{type}}.on(binding).query.where_primary_key(chunk).all.each do |target|
+            {{type}}.on(binding).strict_loading(strict).query.where_primary_key(chunk).all.each do |target|
               found["#{{{type}}.polymorphic_name}:#{target.id}"] = target
             end
           end

@@ -29,21 +29,36 @@ module CQL::ActiveRecord
       schema.adapter
     end
 
+    @strict_loading : Bool? = nil
+
     def query
       original = T.query
-      @binding ? original.rebind(schema) : original
+      with_strict_loading(@binding ? original.rebind(schema) : original)
+    end
+
+    # This handle with its queries `strict_loading(value)` (see `QueryBuilder#strict_loading`); nil leaves them as
+    # the model says.
+    def strict_loading(value : Bool? = true) : BoundModel(T)
+      BoundModel(T).new(@binding).tap(&.strict_loading = value)
+    end
+
+    protected setter strict_loading : Bool?
+
+    private def with_strict_loading(relation)
+      strict = @strict_loading
+      strict.nil? ? relation : relation.strict_loading(strict)
     end
 
     def with_deleted
-      T.with_deleted.rebind(schema)
+      with_strict_loading(T.with_deleted.rebind(schema))
     end
 
     def unscoped
-      T.unscoped.rebind(schema)
+      with_strict_loading(T.unscoped.rebind(schema))
     end
 
     def only_deleted
-      T.only_deleted.rebind(schema)
+      with_strict_loading(T.only_deleted.rebind(schema))
     end
 
     def where
