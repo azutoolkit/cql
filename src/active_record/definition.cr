@@ -126,9 +126,10 @@ module CQL
         end
 
         # :nodoc:
-        # The values of *fields* as an insert or update binds them: enum members as their column stores them.
+        # The values of *fields* as an insert or update binds them: normalized (`normalizes`), enum members as their
+        # column stores them.
         def self.cql_bindings(fields) : Hash(Symbol, DB::Any)
-          CQL::EnumStorage.bindings(fields, schema.tables[table]?)
+          CQL::EnumStorage.bindings(cql_normalized(fields), schema.tables[table]?)
         end
 
         # As `build`, then yields the record so the block can set what the initializer does not take. A class

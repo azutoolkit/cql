@@ -92,7 +92,7 @@ module CQL
             end
           end
 
-          cql_update_writing_parents(nil, id, cql_bindings(attrs)) { update_row!(id, &.set(**attrs)) }
+          cql_update_writing_parents(nil, id, cql_bindings(attrs)) { update_row!(id, &.set(**cql_normalized(attrs))) }
         end
 
         # Write every column of a saved record to its row, without validations or callbacks
@@ -191,7 +191,7 @@ module CQL
           check_writable!("update")
           saving_changes do
             updated = persistence_model.update!(self)
-            self.attributes(updated.attributes)
+            cql_assign_stored(updated.attributes)
           end
           self
         end

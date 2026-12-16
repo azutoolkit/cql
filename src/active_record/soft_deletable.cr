@@ -230,7 +230,7 @@ module CQL
         def self.force_delete_by!(**fields)
           CQL::ActiveRecord::ColumnCheck.keys!(self, fields, CQL::ActiveRecord::ColumnCheck::Unjoined)
           cql_sti_scoped(CQL::Delete.new(schema).from(table))
-            .where(**fields)
+            .where(**cql_normalized(fields))
             .commit
         end
 

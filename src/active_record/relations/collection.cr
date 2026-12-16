@@ -296,7 +296,7 @@ module CQL::ActiveRecord::Relations
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       return [] of Target if @id.nil?
       safe_db_operation do
-        query_builder(query_copy.where(**attributes)).all.map { |record| with_inverse(record) }
+        query_builder(query_copy.where(**Target.cql_normalized(attributes))).all.map { |record| with_inverse(record) }
       end
     end
 
@@ -307,7 +307,7 @@ module CQL::ActiveRecord::Relations
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       return if @id.nil?
       safe_db_operation do
-        query_builder(query_copy.where(**attributes)).first.try { |record| with_inverse(record) }
+        query_builder(query_copy.where(**Target.cql_normalized(attributes))).first.try { |record| with_inverse(record) }
       rescue DB::NoResultsError
         nil
       end

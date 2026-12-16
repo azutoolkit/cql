@@ -100,7 +100,7 @@ module CQL
           check_writable!("update")
           saving_changes do
             updated = persistence_model.update_with_lock!(self)
-            self.attributes(updated.attributes)
+            cql_assign_stored(updated.attributes)
           end
           self
         end

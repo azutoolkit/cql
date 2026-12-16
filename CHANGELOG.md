@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `normalizes :email, with: ->(value : String) { value.strip.downcase }` (several attributes, `apply_to_nil: true`):
+  the value is rewritten when the property is assigned (setter, `attributes`, `update_column(s)`), before a new record
+  is validated or inserted (a saved row keeps its stored spelling until assigned), in keyword writes
+  (`create!`, `update!`, `insert_all`, `upsert_all`, `update_all`) and in keyword finders (`where`, `find_by`,
+  `exists?`, `where.not`, `rewhere`, `delete_by!`, an association's `find` and `find_by`). `Model.normalize_value_for`
+  and `record.normalize_attribute` normalize on request; a subclass inherits and may replace normalizers.
 - Single-table inheritance: subclasses of a model that calls `single_table_inheritance` (column `type`, or
   `single_table_inheritance :kind`) share its table. A subclass stores its `sti_name` (its class name, overridable)
   when it is created or bulk inserted, unless the record or row names a class. Every read through the hierarchy

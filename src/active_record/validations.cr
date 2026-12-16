@@ -3,6 +3,11 @@ require "../exceptions"
 module CQL
   module ActiveRecord
     module Validations
+      # :nodoc:
+      # Normalizes the record's attributes before its rules run; a model's `Normalization` replaces this.
+      def cql_normalize_attributes! : Nil
+      end
+
       alias AllNumbers = Int32 | Int64 | UInt32 | UInt64 | Float32 | Float64?
 
       # One failed rule: the field, the message and, for the built-in predicates, the rule's name (`:presence`,
@@ -608,6 +613,7 @@ module CQL
         # Runs the rules into new errors (*fresh*) or into those `reset_errors` started, as `save` does so that
         # errors its `before_validation` callbacks added are kept.
         private def run_validations(context : Symbol?, fresh : Bool) : ::CQL::Errors
+          cql_normalize_attributes!
           errors = (fresh ? nil : @cql_errors) || reset_errors
           context ||= default_validation_context
           conditions = cql_rule_conditions(context)

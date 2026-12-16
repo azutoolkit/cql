@@ -37,6 +37,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Store Enums](models/enums.md)
 - [Store Passwords and Secure Tokens](models/secure-passwords-and-tokens.md)
 - [Use Single-Table Inheritance](models/single-table-inheritance.md)
+- [Normalize Attributes](models/normalize-attributes.md)
 
 ## Relationships
 

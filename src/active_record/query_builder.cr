@@ -103,7 +103,7 @@ module CQL
         # - **@return** [QueryBuilder(T)] Self for chaining
         def where(**fields)
           ColumnCheck.keys!(T, fields)
-          clone_builder.tap(&.query.where(**fields))
+          clone_builder.tap(&.query.where(**T.cql_normalized(fields)))
         end
 
         # Add where conditions with block
@@ -1274,7 +1274,7 @@ module CQL
         # groups stay.
         def rewhere(**fields) : self
           ColumnCheck.keys!(T, fields)
-          clone_builder.tap(&.query.rewhere(**fields))
+          clone_builder.tap(&.query.rewhere(**T.cql_normalized(fields)))
         end
 
         # :ditto:

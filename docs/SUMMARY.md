@@ -38,6 +38,7 @@
 - [Store Enums](how-to/models/enums.md)
 - [Store Passwords and Secure Tokens](how-to/models/secure-passwords-and-tokens.md)
 - [Use Single-Table Inheritance](how-to/models/single-table-inheritance.md)
+- [Normalize Attributes](how-to/models/normalize-attributes.md)
 
 ### Relationships
 

@@ -30,6 +30,7 @@ require "./preloading"
 require "./eager_loading"
 require "./strict_loading"
 require "./single_table_inheritance"
+require "./normalization"
 
 module CQL
   alias Model = CQL::ActiveRecord::Model
@@ -95,6 +96,7 @@ module CQL
         include CQL::ActiveRecord::SecureToken
         include CQL::ActiveRecord::SecurePassword
         include CQL::ActiveRecord::SingleTableInheritance
+        include CQL::ActiveRecord::Normalization
       end
 
       macro finished

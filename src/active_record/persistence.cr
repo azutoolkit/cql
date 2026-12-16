@@ -15,7 +15,7 @@ module CQL
         # ```
         def reload!
           record = CQL::ActiveRecord::DefaultScope.skip { persistence_model.find!(id!) }
-          self.attributes(record.attributes)
+          cql_assign_stored(record.attributes)
           clear_association_caches
           self
         end
@@ -210,6 +210,7 @@ module CQL
         # validator stops the save as a failed rule does.
         private def save_record(strict : Bool) : Bool
           check_writable!("save")
+          cql_normalize_attributes!
           # Set timestamps before running callbacks
           set_timestamps!
 

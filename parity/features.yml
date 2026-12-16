@@ -1249,12 +1249,14 @@
 - id: core.normalization-normalizes-macro-before-validation-hook
   area: Core persistence & attributes
   feature: Normalization (normalizes macro, before_validation hook)
-  status: partial
+  status: done
   evidence:
+  - spec/patterns/active_record/normalization_spec.cr
   - spec/patterns/active_record/callbacks_spec.cr
   source:
+  - src/active_record/normalization.cr
   - src/active_record/callbacks.cr
-  gap: before_validation callbacks exist; no `normalizes` macro (and no normalization applied to finder arguments).
+  gap: Hash arguments, typed where blocks and qualified keys are not normalized; a keyword create! leaves out keys it is not given.
   phase: Phase 6 (persistence and associations)
 - id: core.serialization-serialized-column-json-yaml-serialized-columns
   area: Core persistence & attributes
@@ -3852,8 +3854,11 @@
 - id: validations.normalization-normalizes-macro-runs-before-validation
   area: Validations & callbacks
   feature: Normalization (normalizes macro, runs before validation)
-  status: missing
-  gap: No normalizes macro (use a before_validation callback).
+  status: done
+  evidence:
+  - spec/patterns/active_record/normalization_spec.cr
+  source:
+  - src/active_record/normalization.cr
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.skip-validation-option-on-save-validate-false
   area: Validations & callbacks
@@ -4010,6 +4015,10 @@
 - id: validations.model-normalize-value-for-and-normalization-on-query-conditi
   area: Validations & callbacks
   feature: Model.normalize_value_for and normalization on query conditions
-  status: missing
-  gap: No normalization, so no normalize_value_for or normalized query conditions.
+  status: done
+  evidence:
+  - spec/patterns/active_record/normalization_spec.cr
+  source:
+  - src/active_record/normalization.cr
+  gap: Hash arguments, typed where blocks and qualified keys are not normalized.
   phase: Phase 1 (callbacks, validations, errors)

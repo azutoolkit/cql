@@ -272,13 +272,13 @@ module CQL::ActiveRecord
         end
         DB::ExecResult.new(rows_affected: affected, last_insert_id: 0_i64)
       {% else %}
-        delete.where(**fields).commit
+        delete.where(**T.cql_normalized(fields)).commit
       {% end %}
     end
 
     def force_delete_by!(**fields)
       ColumnCheck.keys!(T, fields, ColumnCheck::Unjoined)
-      delete.where(**fields).commit
+      delete.where(**T.cql_normalized(fields)).commit
     end
 
     def force_delete_all

@@ -108,6 +108,13 @@ module CQL
         attrs.each { |key, value| assign_attribute(key, value, with_primary_key: false) }
       end
 
+      # :nodoc:
+      # Puts back values the record's row holds (after a write, `reload!`, `restore_attributes`): unlike `attributes`,
+      # it does not run normalizers, so a row stored before one existed keeps its spelling in memory too.
+      def cql_assign_stored(attrs : Hash(Symbol, DB::Any)) : Nil
+        attrs.each { |key, value| assign_attribute(key, value, with_primary_key: false, normalize: false) }
+      end
+
       # Sets attributes including the primary key, for `from_hash` on trusted data.
       protected def _assign_attributes_with_primary_key(attrs : Hash(Symbol, DB::Any)) : Nil
         attrs.each { |key, value| assign_attribute(key, value, with_primary_key: true) }
@@ -143,7 +150,7 @@ module CQL
         {% end %}
       end
 
-      private def assign_attribute(key : Symbol, value, *, with_primary_key : Bool) : Nil
+      private def assign_attribute(key : Symbol, value, *, with_primary_key : Bool, normalize : Bool = true) : Nil
         {% for ivar in @type.instance_vars.reject { |var| %w[cql_readonly cql_strict_loading].includes?(var.name.stringify) } %}
           {% primary_key_storage = ivar.name.stringify == "id" || ivar.name.stringify == "_id_storage" %}
           if key == attribute_key({{ivar.id}}){% if primary_key_storage %} && with_primary_key{% end %}
@@ -172,6 +179,7 @@ module CQL
             {% end %}
           end
         {% end %}
+        cql_normalize_assigned(key) if normalize
       end
 
       # Uses `UUID.new` because `UUID.parse?` is newer than the oldest Crystal this shard supports.

@@ -193,6 +193,7 @@ module CQL
         # The INSERT of `create!(record)`; `create!` writes its parents (counter caches, touches) in the same transaction.
         def self._cql_insert_record(record : self) : self
           record.check_writable!("create")
+          record.cql_normalize_attributes!
           record.fill_secure_tokens!
           undo_insert = record.persistence_snapshot
           record.cql_stamp_inheritance!

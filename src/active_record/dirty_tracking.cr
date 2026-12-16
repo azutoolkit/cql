@@ -265,7 +265,7 @@ module CQL
 
       private def restore_attributes_from(saved : Hash(Symbol, DB::Any), names : Enumerable(Symbol)?) : Nil
         restored = names ? saved.select(names.to_a) : saved
-        attributes(restored.transform_values { |value| value.is_a?(Bytes) ? value.dup : value })
+        cql_assign_stored(restored.transform_values { |value| value.is_a?(Bytes) ? value.dup : value })
       end
 
       private def check_attribute_name!(name : Symbol) : Nil
