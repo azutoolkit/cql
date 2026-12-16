@@ -253,10 +253,12 @@ jobs:
         run: script/release "$VERSION"
   # Publishes the API reference (crystal docs) for the release to GitHub Pages: https://azutoolkit.github.io/cql/
   # Needs Settings > Pages > Source set to "GitHub Actions" once; a workflow token cannot turn Pages on.
+  # Both jobs need a status function in `if`: without one, a job is skipped when any job earlier in its chain was
+  # skipped, and a release that changed only code skips `docs`, which `release` needs.
   api-docs:
     runs-on: ubuntu-latest
     needs: release
-    if: ${{ needs.release.outputs.released == 'true' }}
+    if: ${{ !cancelled() && needs.release.outputs.released == 'true' }}
     container:
       image: crystallang/crystal:1.22.1
     steps:
@@ -275,6 +277,7 @@ jobs:
   deploy-api-docs:
     runs-on: ubuntu-latest
     needs: api-docs
+    if: ${{ !cancelled() && needs.api-docs.result == 'success' }}
     permissions:
       pages: write
       id-token: write
