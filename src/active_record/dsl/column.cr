@@ -242,3 +242,16 @@ module CQL
     end
   end
 end
+
+# crystal-db reads a model's `JSON::Any` property with `rs.read(JSON::Any)`, which only crystal-pg answers (for json
+# and jsonb columns). The other engines read the column's text, or the native PostgreSQL engine's document, the way
+# `CQL::DSL.read` does.
+abstract class DB::ResultSet
+  def read(type : JSON::Any.class) : JSON::Any
+    CQL::DSL.read(self, JSON::Any)
+  end
+
+  def read(type : JSON::Any?.class) : JSON::Any?
+    CQL::DSL.read(self, JSON::Any?)
+  end
+end

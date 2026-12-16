@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A model property typed `JSON::Any` or `JSON::Any?` maps a `json` column with no converter annotation: written as
+  JSON text by `save`, keyword writes and `update_all`, and read back as a document (tested on SQLite and on
+  PostgreSQL jsonb through the pg shard and CQL's native engine; MySQL reads the same text, untested live).
+  `DB::ResultSet#read(JSON::Any)` now answers on every driver: it parses a text column instead of raising.
 - `normalizes :email, with: ->(value : String) { value.strip.downcase }` (several attributes, `apply_to_nil: true`):
   the value is rewritten when the property is assigned (setter, `attributes`, `update_column(s)`), before a new record
   is validated or inserted (a saved row keeps its stored spelling until assigned), in keyword writes

@@ -1262,10 +1262,13 @@
   area: Core persistence & attributes
   feature: Serialization / serialized_column (JSON/YAML serialized columns)
   status: partial
+  evidence:
+  - spec/patterns/active_record/json_attributes_spec.cr
+  - spec/postgres/json_attributes_live_spec.cr
   source:
+  - src/active_record/attributes.cr
   - src/converters/jsonb_converter.cr
-  - src/active_record/typed_columns.cr
-  gap: Only JSON::Any columns through CQL::JSONBConverter; no serialized-column macro with a typed coder or YAML; no model-level spec found.
+  gap: JSON::Any properties map json columns with no annotation; no serialized-column macro with a typed coder, and no YAML.
   phase: Phase 6 (persistence and associations)
 - id: core.store-accessors-store-accessor-for-json-column-sub-keys
   area: Core persistence & attributes

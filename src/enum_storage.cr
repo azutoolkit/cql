@@ -33,6 +33,11 @@ module CQL
       value(value, column)
     end
 
+    # A document is bound as its JSON text.
+    private def self.binding(value : JSON::Any, column : BaseColumn?) : DB::Any
+      value.to_json
+    end
+
     private def self.binding(value, column : BaseColumn?) : DB::Any
       value.as(DB::Any)
     end

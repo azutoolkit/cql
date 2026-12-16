@@ -35,7 +35,12 @@ module CQL
             {% is_uuid = ivar_type == UUID || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type == UUID }) %}
             {% is_decimal = ivar_type.stringify == "BigDecimal" || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type.stringify == "BigDecimal" }) %}
             {% is_enum = ivar_type < Enum || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type < Enum }) %}
-            {% if is_enum %}
+            {% is_json = ivar_type == JSON::Any || (ivar_type.union? && ivar_type.union_types.any? { |union_type| union_type == JSON::Any }) %}
+            {% if is_json %}
+              # A document is written as its JSON text
+              _val = @{{ ivar.id }}
+              hash[attribute_key({{ ivar.id }})] = _val.nil? ? nil : _val.to_json
+            {% elsif is_enum %}
               # A member's name in a text column, its number otherwise (`CQL::EnumStorage`)
               _val = @{{ ivar.id }}
               hash[attribute_key({{ ivar.id }})] = _val.nil? ? nil : CQL::EnumStorage.value(_val, persistence_table.try(&.columns[attribute_key({{ ivar.id }})]?))
@@ -144,6 +149,14 @@ module CQL
         {% elsif kind == UUID %}
           # A UUID as a key binds it: text
           value.as?(String).try { |text| canonical_uuid?(text) }.try { |text| @{{ivar}} = UUID.new(text) }
+        {% elsif kind == JSON::Any %}
+          # A document's stored text; text that is not JSON is dropped, as a value of another type is
+          if value.is_a?(String)
+            begin
+              @{{ivar}} = JSON.parse(value)
+            rescue JSON::ParseException
+            end
+          end
         {% elsif kind < Enum %}
           # A stored name or number; one the enum does not have is dropped, as a value of another type is
           CQL::EnumStorage.member?({{kind}}, value).try { |member| @{{ivar}} = member }
