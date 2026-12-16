@@ -1273,8 +1273,13 @@
 - id: core.store-accessors-store-accessor-for-json-column-sub-keys
   area: Core persistence & attributes
   feature: Store accessors (store_accessor for JSON column sub-keys)
-  status: missing
-  gap: No store_accessor for JSON sub-keys.
+  status: done
+  evidence:
+  - spec/patterns/active_record/store_accessor_spec.cr
+  - spec/postgres/json_attributes_live_spec.cr
+  source:
+  - src/active_record/store.cr
+  gap: Accessors are typed (String, Int32, Int64, Float64, Bool, JSON::Any) and set through their setters only; keyword writes and finders do not take them.
   phase: Phase 6 (persistence and associations)
 - id: core.secure-tokens-has-secure-token
   area: Core persistence & attributes

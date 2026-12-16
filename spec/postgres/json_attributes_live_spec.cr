@@ -23,6 +23,8 @@ class JsonLiveDoc
   property title : String = ""
   property settings : JSON::Any?
 
+  store_accessor :settings, theme : String = "light", size : Int32?
+
   def initialize(@title = "")
   end
 end
@@ -41,8 +43,14 @@ describe "JSON attributes on a live PostgreSQL" do
       JsonLiveDoc.update!(doc.id!, settings: JSON.parse(%({"theme": "light"})))
       JsonLiveDoc.find!(doc.id!).settings.try(&.["theme"]).should eq("light")
 
+      typed = JsonLiveDoc.find!(doc.id!)
+      typed.size = 3
+      typed.save!
+      JsonLiveDoc.find!(doc.id!).size.should eq(3)
+
       open_native(postgres_database_url) do |native|
-        JsonLiveDoc.on(native).find!(doc.id!).settings.try(&.["theme"]).should eq("light")
+        JsonLiveDoc.on(native).find!(doc.id!).theme.should eq("light")
+        JsonLiveDoc.on(native).find!(doc.id!).size.should eq(3)
         created = JsonLiveDoc.on(native).create!(title: "c", settings: JSON.parse(%({"n": 2})))
         JsonLiveDoc.on(native).find!(created.id!).settings.try(&.["n"]).should eq(2)
       end

@@ -1,5 +1,5 @@
 ---
-description: "Give a model a JSON::Any property for a json or jsonb column: written as JSON text, read back as a document."
+description: "Give a model a JSON::Any property for a json or jsonb column, and typed accessors for its keys with store_accessor."
 ---
 
 # Store JSON Documents
@@ -44,6 +44,40 @@ Profile.update!(profile.id.not_nil!, tags: JSON.parse(%(["admin"])))
 `json` is `JSONB` on PostgreSQL and CockroachDB, `JSON` on MySQL and `TEXT` on SQLite. The document is stored as its
 compact JSON text everywhere; PostgreSQL keeps it as a document. It is tested on SQLite and on PostgreSQL with both
 drivers (the pg shard and CQL's native engine); MySQL goes through the same text path but has no live test.
+
+## Read and Write Keys with `store_accessor`
+
+`store_accessor` gives a document property typed accessors for some of its keys. Declare it after the property.
+
+```crystal
+class Preference
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :profiles
+
+  property name : String = ""
+  property settings : JSON::Any?
+  property tags : JSON::Any = JSON.parse("[]")
+
+  store_accessor :settings, theme : String = "light", font_size : Int32?, beta : Bool = false
+
+  def initialize(@name = "")
+  end
+end
+
+record = Preference.new("ada")
+record.theme           # => "light" (no "theme" key yet)
+record.font_size = 14  # settings is now {"font_size": 14}
+record.font_size = nil # removes the key; a NULL document stays NULL
+record.save!
+```
+
+- Types: `String`, `Int32`, `Int64`, `Float64`, `Bool` and `JSON::Any`, each optionally nilable. A non-nilable
+  accessor needs a default. An accessor may not reuse the name of a method or of another accessor.
+- A key that is missing, `null` or holds another type reads as the default, or nil without one. Other keys of the
+  document are kept; a document that is not an object is read as empty and replaced by an object on the first write.
+- A setter assigns a new document through the property's setter, so dirty tracking and `normalizes` see it.
+- Accessors are not columns: set them on a record, not in keyword writes such as `create!(theme: ...)`, and query
+  inside the document with [JSON predicates](../advanced-sql/json-and-geo-predicates.md).
 
 ## What to Know
 

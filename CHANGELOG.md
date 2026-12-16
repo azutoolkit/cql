@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `store_accessor :settings, theme : String = "light", font_size : Int32?`: typed getters and setters over keys of a
+  `JSON::Any` property. A missing, null or mistyped key reads as the default; setting nil removes the key; a setter
+  assigns a new document through the property's setter, so dirty tracking and `normalizes` see it.
 - A model property typed `JSON::Any` or `JSON::Any?` maps a `json` column with no converter annotation: written as
   JSON text by `save`, keyword writes and `update_all`, and read back as a document (tested on SQLite and on
   PostgreSQL jsonb through the pg shard and CQL's native engine; MySQL reads the same text, untested live).
