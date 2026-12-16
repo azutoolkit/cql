@@ -37,6 +37,7 @@
 - [Store Exact Decimals](how-to/models/decimals.md)
 - [Store Enums](how-to/models/enums.md)
 - [Store Passwords and Secure Tokens](how-to/models/secure-passwords-and-tokens.md)
+- [Use Single-Table Inheritance](how-to/models/single-table-inheritance.md)
 
 ### Relationships
 

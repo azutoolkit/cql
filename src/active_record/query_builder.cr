@@ -58,6 +58,10 @@ module CQL
           schema = model_class.schema
           table = model_class.table
           query = CQL::Query.new(schema).from(table)
+          # A subclass of a single-table inheritance hierarchy reads the rows of its class and its subclasses
+          if condition = model_class.cql_sti_condition
+            query.where(condition)
+          end
           new(query, model_class)
         end
 
@@ -640,15 +644,20 @@ module CQL
           keys
         end
 
-        # Appends association *name*'s marker (its join column) and its table's columns to *selected*; returns the
-        # names of the table's columns.
-        private def eager_columns(query : Query, name : Symbol, selected : Array(CQL::BaseColumn)) : Array(String)
-          table, key, _on = T.cql_association(name)
+        # Appends *step*'s marker (the association's join column), the class marker when its model has single-table
+        # inheritance, and its table's columns to *selected*; returns the names the target model reads.
+        private def eager_columns(query : Query, step : EagerLoading::Step(T), selected : Array(EagerLoading::Selected)) : Array(String)
+          table, key, _on = T.cql_association(step.name)
           target = query.schema.fetch_table(table)
           selected << target.fetch_column(key)
+          names = [] of String
+          if column = step.inheritance_column
+            selected << {target.fetch_column(column), :cql_sti_type}
+            names << SingleTableInheritance::MARKER
+          end
           columns = target.columns.values
           selected.concat(columns)
-          columns.map(&.name.to_s)
+          names.concat(columns.map(&.name.to_s))
         end
 
         # Execute the query and return all results
@@ -663,7 +672,23 @@ module CQL
         # The records of this relation, bound, with their eager loads attached and nothing preloaded.
         protected def read_records : Array(T)
           return eager_records unless @query.eager_loads.empty?
-          row_query(T).all(T).map { |record| bind_record(record) }
+          classed(row_query(T)).all(T).map { |record| bind_record(record) }
+        end
+
+        # *query*, reading first the column that names each row's class when `T` has single-table inheritance (see
+        # `SingleTableInheritance::MARKER`). A query that selects aggregates or expressions is left as it is, and so is
+        # one that picks its own columns and groups or is DISTINCT (another selected column would change which rows it
+        # returns): their rows build `T` itself. A whole row already holds the column, so the marker changes nothing.
+        private def classed(query : Query) : Query
+          column = T.inheritance_column
+          return query if column.nil? || query.select_expressions?
+          reshaped = query.group_by? || query.having || query.distinct? || query.distinct_on?
+          return query if reshaped && !@query.columns.empty?
+          table = query.schema.fetch_table(T.table, model: T.name)
+          query.clone.tap do |classed|
+            columns = classed.columns.empty? ? table.columns.values : classed.columns.dup
+            classed.select_in_order([{table.fetch_column(column), :cql_sti_type}] + columns.map(&.as(CQL::BaseColumn | {CQL::BaseColumn, Symbol})))
+          end
         end
 
         # One query: the owner's columns, then each eager load's marker and columns (see `EagerLoading`).
@@ -672,11 +697,16 @@ module CQL
           return windowed_eager_records if (@query.limit || @query.offset) && steps.any?(&.collection?)
           refuse_eager_select_expressions
           query = @query.columns.empty? ? row_query(T) : @query.clone
-          selected = query.columns.dup
+          owner_columns = query.columns.dup
           owner_key = query.schema.fetch_table(T.table).primary_key
-          selected.unshift(owner_key) if owner_key && selected.none?(&.same?(owner_key))
-          owner_names = selected.map(&.name.to_s)
-          target_names = steps.map { |step| eager_columns(query, step.name, selected).as(Array(String)) }
+          owner_columns.unshift(owner_key) if owner_key && owner_columns.none?(&.same?(owner_key))
+          selected = owner_columns.map(&.as(EagerLoading::Selected))
+          owner_names = owner_columns.map(&.name.to_s)
+          if column = T.inheritance_column
+            selected.unshift({query.schema.fetch_table(T.table).fetch_column(column), :cql_sti_type})
+            owner_names.unshift(SingleTableInheritance::MARKER)
+          end
+          target_names = steps.map { |step| eager_columns(query, step, selected).as(Array(String)) }
           query.select_in_order(selected)
           strict = @query.strict_loading.nil? ? T.strict_loading_by_default? : @query.strict_loading == true
           binding = @query.schema.binding
@@ -812,7 +842,7 @@ module CQL
         # - **@param** as_kind [Class] The type to deserialize results as
         # - **@return** [Array] Array of instances of the specified type
         def all(as as_kind)
-          row_query(as_kind).all(as_kind).map { |record| bind_record(record) }
+          marked_for(as_kind, row_query(as_kind)).all(as_kind).map { |record| bind_record(record) }
         end
 
         # Apply preloads to the fetched records
@@ -830,7 +860,7 @@ module CQL
 
         private def first_row(kind : T.class) : T?
           return limited_to(1).read_records.first? unless @query.eager_loads.empty?
-          bind_record(row_query(kind).first(kind))
+          bind_record(classed(row_query(kind)).first(kind))
         end
 
         private def first_row(kind)
@@ -890,9 +920,17 @@ module CQL
           plain_last_row(query, kind)
         end
 
+        private def marked_for(kind : T.class, query : Query) : Query
+          classed(query)
+        end
+
+        private def marked_for(kind, query : Query) : Query
+          query
+        end
+
         private def plain_last_row(query : Query, kind)
           reversed = reversed_for_last(query) unless reshapes_rows?(query)
-          bind_record(reversed ? reversed.first(kind) : query.all(kind).last?)
+          bind_record(reversed ? marked_for(kind, reversed).first(kind) : marked_for(kind, query).all(kind).last?)
         end
 
         # Paging, grouping, aggregates and DISTINCT decide which rows exist, so the

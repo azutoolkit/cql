@@ -85,7 +85,12 @@ module CQL::ActiveRecord::Relations
     # - **return** : CQL::Query - A configured query builder
     macro build_query(model_class)
       safe_db_operation do
-        CQL::Query.new({{model_class}}.on(binding).schema).from({{model_class}}.table)
+        %query = CQL::Query.new({{model_class}}.on(binding).schema).from({{model_class}}.table)
+        # A subclass of a single-table inheritance hierarchy reads only its own rows
+        if %condition = {{model_class}}.cql_sti_condition
+          %query.where(%condition)
+        end
+        %query
       end
     end
   end

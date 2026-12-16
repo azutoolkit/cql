@@ -1397,8 +1397,12 @@
 - id: core.single-table-inheritance-sti
   area: Core persistence & attributes
   feature: Single-table inheritance (STI)
-  status: missing
-  gap: No STI (no inheritance column / type-based instantiation).
+  status: done
+  evidence:
+  - spec/patterns/active_record/single_table_inheritance_spec.cr
+  source:
+  - src/active_record/single_table_inheritance.cr
+  gap: A relation that selects expressions, and a raw CQL::Query#all, build the base class; no abstract base class (abstract_class).
   phase: Phase 6 (persistence and associations)
 - id: core.attribute-before-type-cast
   area: Core persistence & attributes

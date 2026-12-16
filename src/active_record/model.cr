@@ -29,6 +29,7 @@ require "./secure_password"
 require "./preloading"
 require "./eager_loading"
 require "./strict_loading"
+require "./single_table_inheritance"
 
 module CQL
   alias Model = CQL::ActiveRecord::Model
@@ -93,6 +94,7 @@ module CQL
         include CQL::ActiveRecord::Pagination
         include CQL::ActiveRecord::SecureToken
         include CQL::ActiveRecord::SecurePassword
+        include CQL::ActiveRecord::SingleTableInheritance
       end
 
       macro finished
@@ -104,8 +106,8 @@ module CQL
             {% association = metadata.constant(:ASSOCIATION) %}
             {% foreign_key = metadata.constant(:FOREIGN_KEY) %}
             {% foreign_type = metadata.constant(:FOREIGN_TYPE) %}
-            {% fk_getter = owner.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
-            {% type_getter = owner.methods.find { |method| method.name == foreign_type.id.stringify && method.args.empty? } %}
+            {% fk_getter = ([owner] + owner.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
+            {% type_getter = ([owner] + owner.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == foreign_type.id.stringify && method.args.empty? } %}
             {% unless fk_getter && type_getter %}
               {{ raise "CQL belongs_to error in #{owner}: polymorphic `#{association.id}` needs `#{foreign_key.id}` and `#{foreign_type.id}`. Add them before the association, for example `property #{foreign_key.id} : Int64?` and `property #{foreign_type.id} : String?`." }}
             {% end %}
@@ -124,9 +126,9 @@ module CQL
               {% unless target %}
                 {{ raise "CQL belongs_to error in #{owner}: polymorphic `#{association.id}` lists #{target_path}, but that model type was not found." }}
               {% end %}
-              {% target_id_getter = target.methods.find { |method| method.name == "id!" && method.args.empty? } %}
+              {% target_id_getter = ([target] + target.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == "id!" && method.args.empty? } %}
               {% if target_id_getter %}
-                {% pk_type = (target.constant(:CQL_PRIMARY_KEY_TYPE) || target_id_getter.return_type).stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
+                {% pk_type = (([target] + target.ancestors.reject(&.module?)).map(&.constant(:CQL_PRIMARY_KEY_TYPE)).find { |key_type| key_type } || target_id_getter.return_type).stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
                 {% unless fk_type == pk_type %}
                   {{ raise "CQL belongs_to error in #{owner}: `#{foreign_key.id}` of polymorphic `#{association.id}` is " + fk_type + ", but #{target}'s primary key is " + pk_type + ". Every model it lists needs the key type of `#{foreign_key.id}`." }}
                 {% end %}
@@ -200,7 +202,7 @@ module CQL
 
           {% if kind == :belongs_to && metadata.constant(:COUNTER_CACHE) %}
             {% counter = metadata.constant(:COUNTER_CACHE) %}
-            {% counter_getter = target.methods.find { |method| method.name == counter.id.stringify && method.args.empty? } %}
+            {% counter_getter = ([target] + target.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == counter.id.stringify && method.args.empty? } %}
             {% unless counter_getter && ["Int32", "Int64", "::Int32", "::Int64"].includes?(counter_getter.return_type.stringify) %}
               {{ raise "CQL belongs_to error in #{owner}: `#{association.id}` keeps its count in #{target}'s `#{counter.id}`, which #{target} must declare as a non-nil integer with a default, for example `property #{counter.id} : Int32 = 0`#{counter_getter ? ", not #{counter_getter.return_type}".id : "".id}." }}
             {% end %}
@@ -208,7 +210,7 @@ module CQL
 
           {% if kind == :belongs_to && metadata.constant(:TOUCH) %}
             {% touched = metadata.constant(:TOUCH) %}
-            {% time_getter = target.methods.find { |method| method.name == touched.id.stringify && method.args.empty? } %}
+            {% time_getter = ([target] + target.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == touched.id.stringify && method.args.empty? } %}
             {% time_type = time_getter && time_getter.return_type.stringify.gsub(/\?$/, "").split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" } %}
             {% unless time_type && time_type.size == 1 && ["Time", "::Time"].includes?(time_type.first) %}
               {{ raise "CQL belongs_to error in #{owner}: `#{association.id}` touches #{target}'s `#{touched.id}`, which #{target} must declare as a time, for example `property #{touched.id} : Time?`#{time_getter ? ", not #{time_getter.return_type}".id : "".id}." }}
@@ -216,7 +218,7 @@ module CQL
           {% end %}
 
           {% if kind == :belongs_to %}
-            {% fk_getter = owner.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
+            {% fk_getter = ([owner] + owner.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
             {% unless fk_getter %}
               {% if metadata.constant(:DERIVED_KEY) %}
                 {{ raise "CQL belongs_to error in #{owner}: foreign key `#{foreign_key}`, derived from the association name, is not defined. Add a typed getter/property before the association, for example `property #{foreign_key.id} : #{target}.id_type?`, or name the key the model has: `belongs_to #{metadata.constant(:ASSOCIATION)}, #{target}, :your_key`." }}
@@ -225,23 +227,23 @@ module CQL
               {% end %}
             {% end %}
 
-            {% target_id_getter = target.methods.find { |method| method.name == "id!" && method.args.empty? } %}
+            {% target_id_getter = ([target] + target.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == "id!" && method.args.empty? } %}
             {% if target_id_getter %}
               {% fk_type = fk_getter.return_type.stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
-              {% pk_type = (target.constant(:CQL_PRIMARY_KEY_TYPE) || target_id_getter.return_type).stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
+              {% pk_type = (([target] + target.ancestors.reject(&.module?)).map(&.constant(:CQL_PRIMARY_KEY_TYPE)).find { |key_type| key_type } || target_id_getter.return_type).stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
               {% unless fk_type == pk_type %}
                 {{ raise "CQL belongs_to error in #{owner}: foreign key `#{foreign_key}` type " + fk_type + " does not match #{target}.id! primary key type " + pk_type + ". Change `#{foreign_key}` to " + pk_type + " or update the target model primary key type." }}
               {% end %}
             {% end %}
           {% elsif kind == :has_many %}
-            {% parent_id_getter = owner.methods.find { |method| method.name == "id!" && method.args.empty? } %}
-            {% target_fk_getter = target.methods.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
+            {% parent_id_getter = ([owner] + owner.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == "id!" && method.args.empty? } %}
+            {% target_fk_getter = ([target] + target.ancestors.reject { |ancestor| ancestor.module? || %w[Reference Object Struct Value].includes?(ancestor.name.stringify) }).map(&.methods).reduce { |all, defs| all + defs }.find { |method| method.name == foreign_key.id.stringify && method.args.empty? } %}
             {% unless target_fk_getter %}
               {{ raise "CQL has_many error in #{owner}: target model #{target} does not define foreign key `#{foreign_key}`. Add a typed getter/property to #{target}, for example `property #{foreign_key.id} : #{parent_id_getter ? parent_id_getter.return_type : "ParentPk"}?`." }}
             {% end %}
             {% if parent_id_getter %}
               {% fk_type = target_fk_getter.return_type.stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
-              {% pk_type = (owner.constant(:CQL_PRIMARY_KEY_TYPE) || parent_id_getter.return_type).stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
+              {% pk_type = (([owner] + owner.ancestors.reject(&.module?)).map(&.constant(:CQL_PRIMARY_KEY_TYPE)).find { |key_type| key_type } || parent_id_getter.return_type).stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}
               {% unless fk_type == pk_type %}
                 {{ raise "CQL has_many error in #{owner}: target foreign key #{target}##{foreign_key.id} type " + fk_type + " does not match #{owner}.id! primary key type " + pk_type + ". Change `#{foreign_key}` to " + pk_type + " or update the parent model primary key type." }}
               {% end %}

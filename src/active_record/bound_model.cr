@@ -199,11 +199,11 @@ module CQL::ActiveRecord
     end
 
     def update
-      CQL::Update.new(schema).table(table)
+      T.cql_sti_scoped(CQL::Update.new(schema).table(table))
     end
 
     def delete
-      CQL::Delete.new(schema).from(table)
+      T.cql_sti_scoped(CQL::Delete.new(schema).from(table))
     end
 
     def update_of(id)

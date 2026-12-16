@@ -592,9 +592,13 @@ module CQL
 
     # :nodoc:
     # Selects *columns* in this order, a column named twice selected twice: the row an eager load reads by position.
-    def select_in_order(columns : Array(BaseColumn)) : self
+    # An entry `{column, :name}` selects the column under that name.
+    def select_in_order(columns : Array) : self
       @columns.clear
-      columns.each { |column| select_expressions << Expression::AliasedColumn.new(aliased(column)) }
+      columns.each do |entry|
+        column, name = entry.is_a?(Tuple) ? entry : {entry, nil}
+        select_expressions << Expression::AliasedColumn.new(aliased(column), name)
+      end
       self
     end
 

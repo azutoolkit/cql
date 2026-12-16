@@ -73,7 +73,8 @@ module CQL
         # ```
         def self.upsert_all(rows : Array(Hash(Symbol, DB::Any)), on_conflict : Symbol | Array(Symbol), update : Array(Symbol)? = nil, batch_size : Int32? = nil) : Int64
           target = on_conflict.is_a?(Symbol) ? [on_conflict] : on_conflict
-          _bulk_insert(rows, CQL::ActiveRecord::BulkInsert::Conflict.new(target, update)).call(batch_size)
+          kept = inheritance_column.try { |column| [column] } || [] of Symbol
+          _bulk_insert(rows, CQL::ActiveRecord::BulkInsert::Conflict.new(target, update, kept)).call(batch_size)
         end
 
         def self.upsert_all(rows : Array(NamedTuple), on_conflict : Symbol | Array(Symbol), update : Array(Symbol)? = nil, batch_size : Int32? = nil) : Int64
@@ -88,6 +89,7 @@ module CQL
           {% else %}
             generate_id = nil
           {% end %}
+          rows = rows.map { |row| row.dup.tap { |stamped| cql_stamp_inheritance(stamped) } } if cql_sti_names
           CQL::ActiveRecord::BulkInsert.new(self.schema, self.table, rows, generate_id, conflict, primary_key_column, self.name)
         end
 
@@ -121,6 +123,7 @@ module CQL
           table = self.table
           table_columns = schema.fetch_table(table, model: self.name).columns
           insertable_attrs = attrs.select { |key, _| key != primary_key_column && table_columns.has_key?(key) }
+          cql_stamp_inheritance(insertable_attrs)
           fill_secure_tokens(insertable_attrs)
 
           {% if Pk == UUID %}
@@ -192,6 +195,7 @@ module CQL
           record.check_writable!("create")
           record.fill_secure_tokens!
           undo_insert = record.persistence_snapshot
+          record.cql_stamp_inheritance!
           schema = record.persistence_schema
           record.ensure_exact_decimals!
           attrs = record.writable_attributes

@@ -7,6 +7,10 @@ module CQL::ActiveRecord
   # under the names it reads, so each model is built as any read builds it. Every `belongs_to`, `has_one` and
   # `has_many` that can be preloaded generates `_eager_step_<name>`; `cql_eager_step` finds it by name.
   module EagerLoading
+    # :nodoc:
+    # A column of an eager-loaded row, or a column under another name (a class marker, see `SingleTableInheritance`).
+    alias Selected = CQL::BaseColumn | {CQL::BaseColumn, Symbol}
+
     macro included
       {% verbatim do %}
         # :nodoc:
@@ -52,6 +56,9 @@ module CQL::ActiveRecord
       # The conditions of the target model's own query (its `default_scope`, the soft-delete filter), which the
       # join adds so that the records read are those `preload` would read.
       abstract def target_condition : Expression::Condition?
+
+      # The target model's `inheritance_column`: its rows start with the class marker, which builds each as its class.
+      abstract def inheritance_column : Symbol?
     end
 
     # :nodoc:
@@ -80,6 +87,10 @@ module CQL::ActiveRecord
 
       def attach(owner : Owner, key : String) : Owner
         @assign.call(owner, @found[key]? || [] of Target)
+      end
+
+      def inheritance_column : Symbol?
+        Target.inheritance_column
       end
 
       def target_condition : Expression::Condition?

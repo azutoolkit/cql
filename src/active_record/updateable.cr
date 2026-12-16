@@ -4,7 +4,7 @@ module CQL
       macro included
         # An update of the row whose primary key (`primary_key_column`) is *id*.
         protected def self.update_of(id : Pk) : CQL::Update
-          CQL::Update.new(schema).table(table)
+          cql_sti_scoped(CQL::Update.new(schema).table(table))
             .where({primary_key_column => CQL::ActiveRecord::IdChunks.bound(id)})
         end
 
@@ -12,7 +12,7 @@ module CQL
         # yields them as `DB::Any`, UUIDs as text).
         protected def self.update_of(ids : Array(DB::Any)) : CQL::Update
           key = primary_key_expression
-          CQL::Update.new(schema).table(table).where { key.in(ids) }
+          cql_sti_scoped(CQL::Update.new(schema).table(table)).where { key.in(ids) }
         end
 
         # Commits the update of *id*'s row the block shapes, raising `RecordNotFound` when it matched no row (the
@@ -138,9 +138,7 @@ module CQL
           # Remove the ID from the attributes
           update_attrs.delete(primary_key_column)
 
-          CQL::Update
-            .new(self.schema)
-            .table(self.table)
+          cql_sti_scoped(CQL::Update.new(self.schema).table(self.table))
             .set(update_attrs)
             .where(where_attrs)
             .commit
@@ -176,9 +174,7 @@ module CQL
         # User.update_all({:active => true} of Symbol => DB::Any)
         # ```
         def self.update_all(attrs : Hash(Symbol, DB::Any))
-          CQL::Update
-            .new(self.schema)
-            .table(self.table)
+          cql_sti_scoped(CQL::Update.new(self.schema).table(self.table))
             .set(attrs)
             .commit
         end

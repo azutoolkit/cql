@@ -20,7 +20,7 @@ module CQL
 
         # A delete of the row whose primary key (`primary_key_column`) is *id*.
         protected def self.delete_of(id : Pk) : CQL::Delete
-          CQL::Delete.new(schema).from(table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .where({primary_key_column => CQL::ActiveRecord::IdChunks.bound(id)})
         end
 
@@ -28,7 +28,7 @@ module CQL
         # yields them as `DB::Any`, UUIDs as text).
         protected def self.delete_of(ids : Array(DB::Any)) : CQL::Delete
           key = primary_key_expression
-          CQL::Delete.new(schema).from(table).where { key.in(ids) }
+          cql_sti_scoped(CQL::Delete.new(schema).from(table)).where { key.in(ids) }
         end
 
         # Delete records matching specific fields
@@ -41,9 +41,7 @@ module CQL
         # ```
         def self.delete_by!(**fields)
           CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Unjoined)
-          CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .where(**fields)
             .commit
         end
@@ -57,9 +55,7 @@ module CQL
         # User.delete_by!({:email => "alice@example.com"} of Symbol => DB::Any)
         # ```
         def self.delete_by!(fields : Hash(Symbol, DB::Any))
-          CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .where(fields)
             .commit
         end
@@ -72,9 +68,7 @@ module CQL
         # User.delete_all
         # ```
         def self.delete_all
-          CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .commit
         end
 

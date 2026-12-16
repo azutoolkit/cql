@@ -36,6 +36,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Store Exact Decimals](models/decimals.md)
 - [Store Enums](models/enums.md)
 - [Store Passwords and Secure Tokens](models/secure-passwords-and-tokens.md)
+- [Use Single-Table Inheritance](models/single-table-inheritance.md)
 
 ## Relationships
 

@@ -716,7 +716,8 @@ module CQL
           {% else %}
             key = id
           {% end %}
-          return find_statement.bind(key).get(self) if static_query? && key.is_a?(DB::Any)
+          # A single-table inheritance model reads each row's class first, which the cached statement does not
+          return find_statement.bind(key).get(self) if static_query? && inheritance_column.nil? && key.is_a?(DB::Any)
           query.where_primary_key(key).first
         end
 

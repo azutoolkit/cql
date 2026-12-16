@@ -134,7 +134,7 @@ module CQL::ActiveRecord::Relations
     def reload
       # An owner not saved yet has none
       @records = @id.nil? ? [] of Target : safe_db_operation do
-        query_copy.all(Target).map { |record| with_inverse(record) }
+        query_builder(query_copy).all.map { |record| with_inverse(record) }
       end
       @loaded = true
       @records
@@ -296,7 +296,7 @@ module CQL::ActiveRecord::Relations
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       return [] of Target if @id.nil?
       safe_db_operation do
-        query_copy.where(**attributes).all(Target).map { |record| with_inverse(record) }
+        query_builder(query_copy.where(**attributes)).all.map { |record| with_inverse(record) }
       end
     end
 
@@ -307,7 +307,7 @@ module CQL::ActiveRecord::Relations
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       return if @id.nil?
       safe_db_operation do
-        query_copy.where(**attributes).first(Target).try { |record| with_inverse(record) }
+        query_builder(query_copy.where(**attributes)).first.try { |record| with_inverse(record) }
       rescue DB::NoResultsError
         nil
       end
@@ -472,9 +472,7 @@ module CQL::ActiveRecord::Relations
     # - **return** : Int64 - Number of records updated
     def nullify_all : Int64
       result = safe_db_operation do
-        CQL::Update
-          .new(Target.on(binding).schema)
-          .table(Target.table)
+        Target.cql_sti_scoped(CQL::Update.new(Target.on(binding).schema).table(Target.table))
           .set(cleared_values)
           .where(owner_values)
           .commit
@@ -502,7 +500,7 @@ module CQL::ActiveRecord::Relations
       safe_db_operation do
         target_key = Expression::Column.new(Target.cql_column(Target.primary_key_column))
         CQL::ActiveRecord::IdChunks.each(ids, Target.adapter.dialect.max_bind_params - 1) do |chunk|
-          CQL::Update.new(Target.on(binding).schema).table(Target.table).set(owner_values).where { target_key.in(chunk) }.commit
+          Target.cql_sti_scoped(CQL::Update.new(Target.on(binding).schema).table(Target.table)).set(owner_values).where { target_key.in(chunk) }.commit
         end
         reload
       end
@@ -753,7 +751,7 @@ module CQL::ActiveRecord::Relations
       if Target.responds_to?(:acts_as_paranoid?) || Target.cql_writes_parents?
         CQL::ActiveRecord::DefaultScope.skip { Target.on(binding).query }.where(conditions).delete_all
       else
-        CQL::Delete.new(Target.on(binding).schema).from(Target.table).where(conditions).commit.rows_affected
+        Target.cql_sti_scoped(CQL::Delete.new(Target.on(binding).schema).from(Target.table)).where(conditions).commit.rows_affected
       end
     end
 

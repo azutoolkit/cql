@@ -56,6 +56,22 @@ module CQL
     end
   end
 
+  # Raised when a row of a single-table inheritance hierarchy names a class its relation cannot build: no subclass of
+  # `model` has *value* as its `sti_name`, or the row is not one of the relation's class (a subclass's relation whose
+  # `WHERE` on `column` was unscoped).
+  class SubclassNotFound < Error
+    getter model : String
+    getter column : Symbol
+    getter value : String
+
+    # *outside* is true when *value* names a class of the hierarchy that is not *model* or a subclass of it.
+    def initialize(@model : String, @column : Symbol, @value : String, outside : Bool = false)
+      reason = outside ? "that row's class is not #{@model} or a subclass of it" : "no subclass of #{@model} has that sti_name"
+      shown = @value.empty? ? "empty" : @value.inspect
+      super("#{@model} cannot build a row whose #{@column} is #{shown}: #{reason}")
+    end
+  end
+
   # Raised when a record deleted with `delete!` (its id cleared) is saved, updated or touched: a save would insert
   # the row again. A soft-deleted record keeps its id and is not refused.
   class DestroyedRecord < Error

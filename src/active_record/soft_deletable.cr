@@ -229,9 +229,7 @@ module CQL
         # Force delete records matching specific fields
         def self.force_delete_by!(**fields)
           CQL::ActiveRecord::ColumnCheck.keys!(self, fields, CQL::ActiveRecord::ColumnCheck::Unjoined)
-          CQL::Delete
-            .new(self.schema)
-            .from(self.table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .where(**fields)
             .commit
         end
@@ -247,7 +245,7 @@ module CQL
           keys = primary_key_expression.in(ids)
           deleted_at = ::Expression::Column.new(cql_column(:deleted_at))
           rows = value ? keys & deleted_at.null : keys
-          CQL::Update.new(schema).table(table).set({:deleted_at => value.as(DB::Any)})
+          cql_sti_scoped(CQL::Update.new(schema).table(table)).set({:deleted_at => value.as(DB::Any)})
             .where { rows }
             .commit.rows_affected
         end
@@ -260,9 +258,7 @@ module CQL
 
         # Force delete all records in the table
         def self.force_delete_all
-          CQL::Delete
-            .new(self.schema)
-            .from(self.table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .commit
         end
 

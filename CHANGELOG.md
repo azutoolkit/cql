@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Single-table inheritance: subclasses of a model that calls `single_table_inheritance` (column `type`, or
+  `single_table_inheritance :kind`) share its table. A subclass stores its `sti_name` (its class name, overridable)
+  when it is created or bulk inserted, unless the record or row names a class. Every read through the hierarchy
+  builds each row as its class: `all`, `find`, `find_by`, `first`, `last`, `find_each`, `page`, `has_many`,
+  `preload` and `eager_load`. A subclass reads and writes only its own rows and its subclasses' rows, through
+  relations, associations to it and the class-level `update_all`, `update_by`, `delete!`, `delete_by!` and
+  `delete_all`. A name no class has raises `CQL::SubclassNotFound`.
+  `CQL::Query#select_in_order` takes `{column, alias}` entries. Association checks at compile time now find a key
+  or counter property declared on a parent class, so a model subclass can be an association's owner or target.
 - `eager_load`: `Model.eager_load(:posts, :profile)` (also on a relation and `Model.on(binding)`) reads the records and
   their `belongs_to`, `has_one` and `has_many` associations in one query, each joined with a `LEFT OUTER JOIN`, and
   attaches them as `preload` does (the join carries the associated model's `default_scope` and soft-delete filter); a condition on a joined table (`where { posts.published == true }`) also decides

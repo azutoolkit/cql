@@ -9,7 +9,9 @@ module CQL
 
       # ON CONFLICT for `Model.upsert_all`: *target* columns find the existing row, *update* columns take
       # the incoming value (by default every inserted column but the target, the key and `created_at`).
-      record Conflict, target : Array(Symbol), update : Array(Symbol)? = nil
+      # *kept* columns are left out of the default *update* set (a single-table inheritance column: an existing row
+      # keeps its class).
+      record Conflict, target : Array(Symbol), update : Array(Symbol)? = nil, kept : Array(Symbol) = [] of Symbol
 
       @rows : Array(Row)
       @table_columns : Set(Symbol)
@@ -63,7 +65,7 @@ module CQL
         if @generated_ids && conflict.target.includes?(@primary_key)
           raise ArgumentError.new("on_conflict: :#{@primary_key} never matches a generated id; give every row its id")
         end
-        update = (conflict.update || columns.to_a - conflict.target - [@primary_key, :created_at]).uniq
+        update = (conflict.update || columns.to_a - conflict.target - conflict.kept - [@primary_key, :created_at]).uniq
         require_inserted(update, columns, "update")
         update
       end
