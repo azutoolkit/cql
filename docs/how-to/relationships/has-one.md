@@ -84,6 +84,35 @@ user.delete_profile                      # => Bool, per dependent:
 user.clear_profile                       # => Bool, sets user_id to nil and saves the profile
 ```
 
+## Save the Profile With a New User
+
+`create_profile`, `build_profile` and the writer need a saved user. With `autosave: true` the writer and
+`build_profile` hold the profile instead (`create_profile`, which inserts at once, still raises `UnsavedRecord` on a
+new user), and `save` saves it after the user, in the same transaction, pointed at the user's new id:
+
+```crystal
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  has_one :profile, Profile, autosave: true
+end
+
+user = User.new("Ada")
+user.build_profile(bio: "Hello")   # held, not saved; user may be new
+user.save!                         # INSERT the user, then the profile with its user_id
+
+user.profile.not_nil!.bio = "Edited"
+user.save!                         # also saves the profile it holds
+```
+
+On a new user the writer (`user.profile = Profile.new("Hi")`) only holds the profile; on a saved user it saves it at
+once, as without `autosave`, and not the user, even when `Profile` autosaves its `belongs_to :user`. The profile held is saved with `save` when it is new or has unsaved changes; without
+`DirtyTracking` on `Profile` it is saved with every save of the user. A profile that is not saved rolls the user's
+write back: `save` returns false with `user.errors[:profile]` (`profile is invalid: bio must be present`), and
+`save!` raises `CQL::RecordNotSaved` (on a bare `DB::Connection` outside a transaction, where there is nothing to roll
+back, `save` raises `DB::Rollback` and the user stays written). Only `save` and `save!` autosave. `build_profile` on
+a saved user replaces the profile held, not the one in the
+database: the old row keeps its `user_id` until you clear it.
+
 ## When the Parent Is Deleted
 
 With `dependent:` declared, `user.delete!` reads the profile from the database (not the cache) and disposes of it first:

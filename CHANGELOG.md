@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `autosave: true` on `belongs_to` and `has_one`. A `belongs_to` writer then takes a parent that is not saved, and
+  `save` saves the parent first and writes its new id as the key; a `has_one` holds a record built or assigned on a
+  new owner (`user.build_profile(...)`, `user.profile = ...`) and saves it after the owner, pointed at its id. Either
+  saves the record it holds with `save` when it is new or has unsaved changes (every time for a model without
+  `DirtyTracking`), in the owner's transaction (`save` and `save!` only). A held record that is not saved rolls the
+  save back (`save` is false, `save!` raises `RecordNotSaved`) with an error on the association, and two class records
+  that autosave each other are saved once each. A `has_one` writer and `create_` no longer detach and save a held
+  record that was never saved, and a struct parent whose save is rolled back is put back as it was.
 - `belongs_to :post, Post, touch: true` (or `touch: :last_comment_at`) sets the parent's `updated_at` (or the column
   named) to the current time when a child is inserted, updated or destroyed, through the same writes a counter cache
   counts; an update that changes the foreign key touches the old parent and the new one. Each touch is one `UPDATE`

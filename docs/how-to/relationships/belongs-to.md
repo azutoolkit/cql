@@ -87,6 +87,41 @@ comment.clear_post                     # post_id = nil (InvalidAssociation with 
 
 `build_post` and `create_post` call `Post.new` with the arguments you pass, so `Post` needs a matching `initialize`.
 
+## Save a New Parent With the Record
+
+`autosave: true` lets the writer take a post that is not saved yet; `save` then saves the post first, in the
+comment's transaction, and writes its new id as `post_id`:
+
+```crystal
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+
+  property post_id : Int64?
+  belongs_to :post, Post, autosave: true
+end
+
+comment = Comment.new("First")
+comment.post = Post.new("Hello")   # no UnsavedRecord with autosave
+comment.save!                      # INSERT the post, then the comment with its id
+```
+
+The post the comment holds (assigned, or read once, while `post_id` still names it) is saved with `save`, its own
+callbacks and validations included, when it is new or has unsaved changes; a post model without `DirtyTracking`
+cannot say, so a post it holds is saved with every save of the comment. A `post_id` set by hand after the post was
+assigned wins: that post is then neither saved nor written. A post that is not saved stops the save: `save` returns
+false with `comment.errors[:post]` (`post is invalid: title must be present`), `save!` raises `CQL::RecordNotSaved`,
+and the save's transaction is rolled back, with any other parent saved before it. When the comment's own write
+fails, the post's insert is rolled back too. Both hold when the comment and the post use the same schema (the
+comment's binding is given to a new post). A rolled-back save puts the post the comment held and `post_id` back
+as they were; for a struct comment only when its own save fails, not when an outer transaction rolls back.
+
+Only `save` and `save!` autosave: `comment.create!` and `update!` run no callbacks, so they write `post_id` as it
+is, which is nil for a post not saved yet. The comment's validations run before the post is saved, so a rule that
+requires `post_id` fails for a new post. With a `has_one ... autosave: true` on the other side, two class records
+are saved once each. A record on a bare `DB::Connection` outside a transaction has no transaction to roll back: a
+post that is not saved raises `DB::Rollback` from `save` there. `build_post` does not hold the post it builds: assign
+it. A polymorphic `belongs_to` does not autosave.
+
 ## Keep a Count in the Parent
 
 `counter_cache:` keeps the number of comments in a column of the post, so showing it runs no `COUNT`:

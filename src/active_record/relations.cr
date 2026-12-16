@@ -12,6 +12,7 @@ module CQL
         include CQL::ActiveRecord::Relations::Polymorphic
         include CQL::ActiveRecord::Relations::Inverse
         include CQL::ActiveRecord::Relations::ParentWrites
+        include CQL::ActiveRecord::Relations::Autosave
       end
     end
   end

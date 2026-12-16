@@ -670,11 +670,14 @@
 - id: associations.autosave
   area: Associations
   feature: autosave
-  status: missing
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/autosave_spec.cr
+  - spec/patterns/active_record/compile_time_safety_spec.cr
   source:
+  - src/active_record/relations/autosave.cr
   - src/active_record/relations/many_to_many.cr
-  - src/active_record/relations/many_collection.cr
-  gap: 'many_to_many accepts autosave: but the flag is stored and never read; no autosave on belongs_to/has_one/has_many.'
+  gap: 'belongs_to and has_one autosave; has_many has none, and many_to_many accepts autosave: but never reads it. No marked_for_destruction.'
   phase: Phase 6 (persistence and associations)
 - id: associations.counter-cache
   area: Associations

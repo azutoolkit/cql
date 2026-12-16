@@ -37,9 +37,9 @@ module CQL::ActiveRecord::Relations
     #   has_one :profile, Profile, foreign_key: :account_id, dependent: :destroy
     # end
     # ```
-    macro has_one(name, kind, foreign_key = nil, dependent = nil, cache = true, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil, inverse_of = nil)
+    macro has_one(name, kind, foreign_key = nil, dependent = nil, cache = true, through = nil, source = nil, as polymorphic_as = nil, foreign_type = nil, inverse_of = nil, autosave = false)
       {% if through %}
-        {% if foreign_key || dependent || cache != true || polymorphic_as || foreign_type || inverse_of != nil %}
+        {% if foreign_key || dependent || cache != true || polymorphic_as || foreign_type || inverse_of != nil || autosave != false %}
           {{ raise "CQL has_one error in #{@type}: `#{name.id}` goes through `#{through.id}`, so it takes only `source:` besides the name and type." }}
         {% end %}
         cql_has_through {{name}}, {{kind}}, {{through}}, {{source}}, true
@@ -55,6 +55,12 @@ module CQL::ActiveRecord::Relations
         {{ raise "CQL has_one error in #{@type}: unsupported dependent option `#{dependent}`. Supported options: #{valid_dependents.join(", ")}." }}
       {% end %}
       {% strategy = dependent || :destroy %}
+      {% unless autosave == true || autosave == false %}
+        {{ raise "CQL has_one error in #{@type}: `autosave:` for `#{name.id}` is true or false, got #{autosave}." }}
+      {% end %}
+      {% if autosave && !cache %}
+        {{ raise "CQL has_one error in #{@type}: `#{name.id}` autosaves the record it holds, so it needs `cache: true`." }}
+      {% end %}
 
       {% if dependent %}
         apply_on_delete {{name}}
@@ -76,6 +82,9 @@ module CQL::ActiveRecord::Relations
       end
 
       cql_inverse_method {{name}}, {{kind}}, {{fk}}, {{polymorphic_as}}, {{inverse_of}}
+      {% if autosave %}
+        cql_autosave_has_one {{name}}
+      {% end %}
 
       # :nodoc:
       # *record* pointed at this record (its key, and its type column when polymorphic); returned, since a struct
@@ -132,26 +141,49 @@ module CQL::ActiveRecord::Relations
         if record.nil?
           # Clear existing association
           current = {{name.id}}
-          if current
+          # A record never saved, or held for a new owner (autosave), is only let go
+          if current && !current.new_record?{% if autosave %} && !new_record?{% end %}
             current = _detach_{{name.id}}(current)
             safe_db_operation { current.save! }
           end
+        {% if autosave %}
+        elsif new_record?
+          # Saved after this record, pointed at its new id
+          record = _inverse_{{name.id}}(record.with_binding(binding))
+        {% end %}
         else
           record = record.with_binding(binding)
-          # Don't require the record to be persisted when setting association
-          # ensure_saved(record)
           parent_id = safe_id(self, Pk)
 
           # Clear any existing association first
           existing = {{name.id}}
-          if existing && existing.id != record.id
+          if existing && !existing.new_record? && existing.id != record.id
             existing = _detach_{{name.id}}(existing)
             safe_db_operation { existing.save! }
           end
 
           # Set the new association
           record = _inverse_{{name.id}}(_attach_{{name.id}}(record, parent_id))
-          safe_db_operation { record.save! }
+          {% if autosave %}
+            # Held before it is saved, and this record marked as saving its own, so the save does not come back to
+            # save this record or the record held before
+            held, loaded = @_cached_{{name.id}}, @_{{name.id}}_loaded
+            @_cached_{{name.id}} = record
+            @_{{name.id}}_loaded = true
+            autosaving = @_cql_autosaving
+            @_cql_autosaving = true
+            saved = false
+            begin
+              safe_db_operation { record.save! }
+              saved = true
+            ensure
+              @_cql_autosaving = autosaving
+              # A record that was not saved is not held: the next save would try it again
+              @_cached_{{name.id}}, @_{{name.id}}_loaded = held, loaded unless saved
+            end
+          {% else %}
+            safe_db_operation { record.save! }
+          {% end %}
         end
 
         {% if cache %}
@@ -193,21 +225,32 @@ module CQL::ActiveRecord::Relations
         end
       {% end %}
 
-      # Build a new associated record without saving
+      # Build a new associated record without saving{% if autosave %}: it is held, and saved with this record (which
+      # may be new itself){% end %}
       def build_{{name.id}}(**attributes) : {{kind.id}}
-        parent_id = safe_id(self, Pk)
-
-        safe_db_operation do
+        {% if autosave %}
           record = {{kind.id}}.new(**attributes).with_binding(binding)
-          _inverse_{{name.id}}(_attach_{{name.id}}(record, parent_id))
-        end
+          record = new_record? ? _inverse_{{name.id}}(record) : _inverse_{{name.id}}(_attach_{{name.id}}(record, id!))
+          @_cached_{{name.id}} = record
+          @_{{name.id}}_loaded = true
+          record
+        {% else %}
+          parent_id = safe_id(self, Pk)
+
+          safe_db_operation do
+            record = {{kind.id}}.new(**attributes).with_binding(binding)
+            _inverse_{{name.id}}(_attach_{{name.id}}(record, parent_id))
+          end
+        {% end %}
       end
 
       # Create and associate a new record
       def create_{{name.id}}(**attributes) : {{kind.id}}
-        # Clear existing association first
+        # Inserts at once, so this record must be saved (UnsavedRecord otherwise), with or without autosave
+        safe_id(self, Pk)
+        # Clear existing association first; a record held but never saved is only let go
         existing = {{name.id}}
-        if existing
+        if existing && !existing.new_record?
           case {{strategy}}
           when :destroy
             safe_db_operation { existing.delete! }

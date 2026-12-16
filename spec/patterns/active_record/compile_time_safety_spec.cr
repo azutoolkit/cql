@@ -906,4 +906,58 @@ describe "CQL compile-time safety" do
       end
     end
   end
+
+  describe "autosave" do
+    preamble = <<-CRYSTAL
+      require "./src/cql"
+
+      AutosaveCheckDB = CQL::Schema.define(:autosave_check, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./autosave_check.db") do
+        table :parents do
+          primary :id, Int64, auto_increment: true
+        end
+        table :children do
+          primary :id, Int64, auto_increment: true
+          bigint :asc_parent_id, null: true
+          text :asc_parent_type, null: true
+        end
+      end
+
+      class AscChild
+        include CQL::ActiveRecord::Model(Int64)
+        db_context schema: AutosaveCheckDB, table: :children
+        property asc_parent_id : Int64?
+        property asc_parent_type : String?
+      end
+      CRYSTAL
+
+    {
+      {"has_one :asc_child, AscChild, autosave: true", ""}                     => "",
+      {"", "belongs_to :asc_parent, AscParent, autosave: true"}                => "",
+      {"has_one :asc_child, AscChild, autosave: :yes", ""}                     => "`autosave:` for `asc_child` is true or false",
+      {"has_one :asc_child, AscChild, autosave: true, cache: false", ""}       => "needs `cache: true`",
+      {"", "belongs_to :asc_parent, AscParent, autosave: true, cache: false"}  => "needs `cache: true`",
+      {"", "belongs_to :asc_parent, polymorphic: [AscParent], autosave: true"} => "does not autosave",
+    }.each do |(parent_body, child_body), message|
+      it(message.empty? ? "accepts #{parent_body}#{child_body}" : "rejects #{parent_body}#{child_body}") do
+        success, _, error = Snippets.compile(preamble + <<-CRYSTAL)
+
+          class AscParent
+            include CQL::ActiveRecord::Model(Int64)
+            db_context schema: AutosaveCheckDB, table: :parents
+            #{parent_body}
+          end
+
+          class AscChild
+            #{child_body}
+          end
+          CRYSTAL
+        if message.empty?
+          success.should be_true
+        else
+          success.should be_false
+          error.should contain(message)
+        end
+      end
+    end
+  end
 end

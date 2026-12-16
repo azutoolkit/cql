@@ -22,6 +22,8 @@ module CQL::ActiveRecord::Relations
     # - **param** : touch (Bool | Symbol) - Set a time column of the parent to now whenever one of these records is
     #   created, updated or destroyed: `true` sets `updated_at`, a Symbol names the column. An update that changes the
     #   key touches the old parent and the new one; see `Relations::ParentWrites`.
+    # - **param** : autosave (Bool) - Accept an unsaved parent in the writer and save the parent this record holds
+    #   (new, or with unsaved changes) before the record, in its transaction; see `Relations::Autosave`.
     #
     # **Example**
     # ```
@@ -45,10 +47,10 @@ module CQL::ActiveRecord::Relations
     # property commentable_type : String?
     # belongs_to :commentable, polymorphic: [Post, Photo]
     # ```
-    macro belongs_to(assoc, klass = nil, foreign_key = nil, optional = true, cache = true, polymorphic = nil, foreign_type = nil, counter_cache = nil, touch = nil)
+    macro belongs_to(assoc, klass = nil, foreign_key = nil, optional = true, cache = true, polymorphic = nil, foreign_type = nil, counter_cache = nil, touch = nil, autosave = false)
       {% if polymorphic %}
-        {% unless klass == nil && optional == true && cache == true && counter_cache == nil && touch == nil %}
-          {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` is polymorphic, so it takes the models in `polymorphic:` and only `foreign_key:` and `foreign_type:` besides; it is always optional and cached, and keeps no counter cache and touches no parent." }}
+        {% unless klass == nil && optional == true && cache == true && counter_cache == nil && touch == nil && autosave == false %}
+          {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` is polymorphic, so it takes the models in `polymorphic:` and only `foreign_key:` and `foreign_type:` besides; it is always optional and cached, and keeps no counter cache, touches no parent and does not autosave." }}
         {% end %}
         cql_belongs_to_polymorphic {{assoc}}, {{polymorphic}}, {{foreign_key}}, {{foreign_type}}
       {% elsif foreign_type %}
@@ -70,6 +72,12 @@ module CQL::ActiveRecord::Relations
       {% end %}
       {% unless touch == nil || touch == false || touch == true || touch.is_a?(SymbolLiteral) %}
         {{ raise "CQL belongs_to error in #{@type}: `touch:` for `#{assoc.id}` is true or the parent's time column, such as :edited_at, got #{touch}." }}
+      {% end %}
+      {% unless autosave == true || autosave == false %}
+        {{ raise "CQL belongs_to error in #{@type}: `autosave:` for `#{assoc.id}` is true or false, got #{autosave}." }}
+      {% end %}
+      {% if autosave && !cache %}
+        {{ raise "CQL belongs_to error in #{@type}: `#{assoc.id}` autosaves the parent it holds, so it needs `cache: true`." }}
       {% end %}
       {% if touch == true %}
         {% touch = :updated_at %}
@@ -128,6 +136,9 @@ module CQL::ActiveRecord::Relations
       {% end %}
       {% if touch %}
         cql_touch {{assoc}}, {{klass}}, {{foreign_key}}, {{touch}}
+      {% end %}
+      {% if autosave %}
+        cql_autosave_belongs_to {{assoc}}, {{foreign_key}}, {{!!key_type}}
       {% end %}
 
       # Cache variable for the associated record (if caching enabled)
@@ -203,14 +214,27 @@ module CQL::ActiveRecord::Relations
         {% if optional %}
           if record.nil?
             @{{foreign_key.id}} = nil
+          {% if autosave %}
+          elsif record.new_record?
+            # Saved before this record, which then writes its id
+            @{{foreign_key.id}} = nil
+          {% end %}
           else
             ensure_saved(record)
             @{{foreign_key.id}} = safe_id(record, typeof(record.id!))
           end
         {% else %}
           # For non-optional associations, record cannot be nil
-          ensure_saved(record)
-          @{{foreign_key.id}} = safe_id(record, typeof(record.id!))
+          {% if autosave %}
+            # A new parent is saved before this record, which then writes its id
+            unless record.new_record?
+              ensure_saved(record)
+              @{{foreign_key.id}} = safe_id(record, typeof(record.id!))
+            end
+          {% else %}
+            ensure_saved(record)
+            @{{foreign_key.id}} = safe_id(record, typeof(record.id!))
+          {% end %}
         {% end %}
 
         {% if cache %}
