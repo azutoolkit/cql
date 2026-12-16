@@ -140,15 +140,24 @@ module CQL::ActiveRecord::Relations
       after_save :_cql_autosave_{{name.id}}
 
       # The records built on the collection, then the loaded ones that changed, after this record and pointed at its
-      # id. One that is not saved rolls this record's write back.
+      # id, then the deletions nested attributes asked for. One that is not saved or deleted rolls this record's write
+      # back.
       private def _cql_autosave_{{name.id}} : Nil
         collection = @{{name.id}}
         return unless collection
-        saved = collection._autosave(persistence_schema, id!) do |record|
-          next {true, record} unless CQL::ActiveRecord::Relations::Autosave.pending?(record)
-          {cql_autosave(record, {{name}}), record}
+        saved = begin
+          collection._autosave(persistence_schema, id!) do |record|
+            next {true, record} unless CQL::ActiveRecord::Relations::Autosave.pending?(record)
+            {cql_autosave(record, {{name}}), record}
+          end
+        rescue ex : CQL::ActiveRecord::Relations::NestedAttributes::DeleteRefused
+          errors.add({{name}}, "{{name.id}} could not be deleted: #{ex.message}", :invalid)
+          false
         end
-        raise DB::Rollback.new unless saved
+        return if saved
+        # A failed save already said why; a nested `_destroy` whose delete answered false did not
+        errors.add({{name}}, "{{name.id}} could not be deleted", :invalid) unless errors.include?({{name}})
+        raise DB::Rollback.new
       end
     end
   end

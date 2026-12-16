@@ -32,6 +32,8 @@ module CQL::ActiveRecord::Relations
     @dependent : Symbol = :nullify
     # Records `build` made, kept for the owner's save to save (`autosave: true` only)
     @built : Array(Target) = [] of Target
+    # Loaded records nested attributes marked with `_destroy`, deleted by the owner's save
+    @destroying : Array(Target) = [] of Target
     @strict_reads : {String, String}? = nil
 
     # Initialize the collection class for a one-to-many relationship
@@ -338,6 +340,62 @@ module CQL::ActiveRecord::Relations
     end
 
     # :nodoc:
+    # `accepts_nested_attributes_for`: each row without an `:id` builds a record (unless *reject_if* answers true, or
+    # *allow_destroy* and a true `:_destroy`), each row with one changes the loaded record of that id, or marks it for
+    # deletion when *allow_destroy* and its `:_destroy` is true. Nothing is written: the owner's next save does it.
+    # Every id is checked before any row is applied (`CQL::RecordNotFound` for an id that is not one of the owner's
+    # records, `ArgumentError` for more than *limit* rows or an id in two rows), and a row that raises puts the
+    # collection back as it was.
+    def _assign_nested(rows : Array(Hash(Symbol, DB::Any)), allow_destroy : Bool, limit : Int32?, reject_if : Proc(Hash(Symbol, DB::Any), Bool)?) : Nil
+      if limit && rows.size > limit
+        raise ArgumentError.new("#{Target.name}: at most #{limit} nested records may be given, got #{rows.size}")
+      end
+      keyed = rows.select { |row| nested_key(row) }
+      all unless keyed.empty?
+      keys = keyed.compact_map { |row| nested_key(row) }
+      raise ArgumentError.new("#{Target.name}: a nested id may be given in one row only") unless keys.uniq.size == keys.size
+      keys.each do |key|
+        next if @records.any? { |loaded| loaded.id.to_s == key }
+        raise CQL::RecordNotFound.new("#{Target.name}: a nested row names an id that is not among the records of this association")
+      end
+      before = {@built.dup, @records.dup, @destroying.dup}
+      begin
+        rows.each { |row| assign_nested_row(row, allow_destroy, reject_if) }
+      rescue ex
+        @built, @records, @destroying = before
+        raise ex
+      end
+    end
+
+    private def assign_nested_row(row : Hash(Symbol, DB::Any), allow_destroy : Bool, reject_if : Proc(Hash(Symbol, DB::Any), Bool)?) : Nil
+      destroy = allow_destroy && CQL::ActiveRecord::Relations::NestedAttributes.truthy?(row[:_destroy]?)
+      fields = row.reject(:id, :_destroy)
+      unless key = nested_key(row)
+        @built << with_inverse(with_owner(Target.from_hash(fields).with_binding(binding))) unless destroy || reject_if.try(&.call(fields))
+        return
+      end
+      index = @records.index! { |loaded| loaded.id.to_s == key }
+      if destroy
+        @destroying << @records.delete_at(index)
+      else
+        record = @records[index]
+        record.attributes(fields)
+        @records[index] = record
+      end
+    end
+
+    # A row's `:id` as text, nil when it has none (or a blank one)
+    private def nested_key(row : Hash(Symbol, DB::Any)) : String?
+      key = row[:id]?.to_s.strip
+      key.empty? ? nil : key
+    end
+
+    # The loaded records that `accepts_nested_attributes_for` marked with `_destroy`, deleted by the owner's next save.
+    def marked_for_destruction : Array(Target)
+      @destroying.dup
+    end
+
+    # :nodoc:
     # Drops the loaded records, read again on next access; the records built stay built.
     def _forget_loaded : Nil
       @loaded = false
@@ -357,16 +415,27 @@ module CQL::ActiveRecord::Relations
     end
 
     # :nodoc:
-    # The owner's save: points the collection at *owner_id* and yields each built record, then each loaded one, with
-    # the owner's key set; the block saves it if it must and answers whether that worked and the record. Stops at the
-    # first that did not. When *schema*'s transaction commits, the built records join the loaded ones; when it rolls
-    # back, the collection is put back as it was.
+    # The owner's save: points the collection at *owner_id*, deletes the records nested attributes marked (`delete!`,
+    # with callbacks and `dependent:`), then yields each built record and each loaded one with the owner's key set; the
+    # block saves it if it must and answers whether that worked and the record. Stops at the first that did not. When
+    # *schema*'s transaction commits, the built records join the loaded ones; when it rolls back, the collection is
+    # put back as it was.
     def _autosave(schema : CQL::Schema, saved_id : Pk, & : Target -> {Bool, Target}) : Bool
-      return true if @id == saved_id && @built.empty? && @records.empty?
-      before = {@id, @scoped_query, @built.dup, @records.dup}
-      schema.on_rollback { @id, @scoped_query, @built, @records = before }
+      return true if @id == saved_id && @built.empty? && @records.empty? && @destroying.empty?
+      before = {@id, @scoped_query, @built.dup, @records.dup, @destroying.dup}
+      schema.on_rollback { @id, @scoped_query, @built, @records, @destroying = before }
       @id = saved_id
       @scoped_query = nil
+      # Deletes first, so a replaced row frees its unique values; a deleted record leaves the queue at once
+      while marked = @destroying.first?
+        deleted = begin
+          marked.delete!
+        rescue ex : BaseRelation::RelationError
+          raise NestedAttributes::DeleteRefused.new(ex.message)
+        end
+        return false unless deleted
+        @destroying.shift
+      end
       {@built, @records}.each do |records|
         records.each_with_index do |record, index|
           saved, records[index] = yield with_inverse(with_owner(record))

@@ -13,6 +13,7 @@ module CQL
         include CQL::ActiveRecord::Relations::Inverse
         include CQL::ActiveRecord::Relations::ParentWrites
         include CQL::ActiveRecord::Relations::Autosave
+        include CQL::ActiveRecord::Relations::NestedAttributes
       end
     end
   end

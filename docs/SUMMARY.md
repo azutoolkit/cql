@@ -50,6 +50,7 @@
 - [Set Up Many-to-Many](how-to/relationships/many-to-many.md)
 - [Set Up Through Associations](how-to/relationships/through.md)
 - [Set Up Polymorphic Associations](how-to/relationships/polymorphic.md)
+- [Save Nested Records](how-to/relationships/nested-attributes.md)
 
 ### Querying
 

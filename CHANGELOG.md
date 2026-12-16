@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `accepts_nested_attributes_for :posts, allow_destroy:, reject_if:, limit:` on a `has_many ..., autosave: true`
+  association: `posts_attributes = rows` builds new posts, changes the owner's posts by `:id` and, with
+  `allow_destroy`, marks those with a true `:_destroy` for deletion (`posts.marked_for_destruction`); the owner's
+  `save` deletes them first, then saves the rest, in one transaction, or rolls it all back with an error on the
+  association (also for a `restrict_with_error` refusal). An id that is not the owner's raises `CQL::RecordNotFound`
+  and more rows than `limit` raise `ArgumentError`, before any row is applied.
 - Signed ids: `record.signed_id(expires_in:, expires_at:, purpose:)` returns an HMAC-SHA256-signed token naming the
   record, and `Model.find_signed(token, purpose:)` returns it (nil for a changed, foreign, expired or wrong-purpose
   token); `find_signed!` raises the new `CQL::InvalidSignature`. Signed with `CQL.config.signed_id_secret` (at least

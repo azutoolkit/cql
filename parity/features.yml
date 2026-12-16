@@ -677,7 +677,7 @@
   source:
   - src/active_record/relations/autosave.cr
   - src/active_record/relations/many_to_many.cr
-  gap: 'belongs_to, has_one and has_many autosave; many_to_many accepts autosave: but never reads it. No marked_for_destruction.'
+  gap: 'belongs_to, has_one and has_many autosave; many_to_many accepts autosave: but never reads it. marked_for_destruction on has_many only (nested attributes).'
   phase: Phase 6 (persistence and associations)
 - id: associations.counter-cache
   area: Associations
@@ -741,8 +741,13 @@
 - id: associations.nested-attributes-accepts-nested-attributes-for
   area: Associations
   feature: nested attributes (accepts_nested_attributes_for)
-  status: missing
-  gap: No accepts_nested_attributes_for.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/nested_attributes_spec.cr
+  source:
+  - src/active_record/relations/nested_attributes.cr
+  - src/active_record/relations/collection.cr
+  gap: 'has_many with autosave only (allow_destroy, reject_if as a proc, limit); no has_one or many_to_many, no update_only, no reject_if: :all_blank.'
   phase: Phase 6 (persistence and associations)
 - id: associations.delegated-types
   area: Associations

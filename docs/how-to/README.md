@@ -49,6 +49,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Set Up Many-to-Many](relationships/many-to-many.md)
 - [Set Up Through Associations](relationships/through.md)
 - [Set Up Polymorphic Associations](relationships/polymorphic.md)
+- [Save Nested Records](relationships/nested-attributes.md)
 
 ## Querying
 
