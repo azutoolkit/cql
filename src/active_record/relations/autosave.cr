@@ -160,5 +160,22 @@ module CQL::ActiveRecord::Relations
         raise DB::Rollback.new
       end
     end
+
+    # :nodoc:
+    macro cql_autosave_many_to_many(name)
+      after_save :_cql_autosave_{{name.id}}
+
+      # The records built or added with `<<`, linked to this record once saved, then the loaded ones that changed.
+      # One that is not saved rolls this record's write back.
+      private def _cql_autosave_{{name.id}} : Nil
+        collection = @_{{name.id}}
+        return unless collection
+        saved = collection._autosave(persistence_schema, id!) do |record|
+          next {true, record} unless CQL::ActiveRecord::Relations::Autosave.pending?(record)
+          {cql_autosave(record, {{name}}), record}
+        end
+        raise DB::Rollback.new unless saved
+      end
+    end
   end
 end

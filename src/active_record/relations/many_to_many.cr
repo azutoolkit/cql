@@ -23,7 +23,8 @@ module CQL::ActiveRecord::Relations
     # - **param** : dependent (Symbol) - What happens to the targets when the owner is deleted or the association
     #   cleared (:destroy, :delete_all, :nullify); the join rows are always removed
     # - **param** : validate (Bool) - Whether to validate associated records
-    # - **param** : autosave (Bool) - Whether to automatically save associated records
+    # - **param** : autosave (Bool) - `build` and `<<` work on a new record and `<<` takes a new target; its `save`
+    #   saves what they queued, writes the join rows and saves the loaded targets that changed, in one transaction
     #
     # **Example**
     # ```
@@ -60,6 +61,10 @@ module CQL::ActiveRecord::Relations
         {{ raise "CQL many_to_many error in #{@type}: unsupported dependent option `#{dependent}`. Supported options: #{valid_dependents.join(", ")}." }}
       {% end %}
 
+      {% unless autosave == true || autosave == false %}
+        {{ raise "CQL many_to_many error in #{@type}: `autosave:` for `#{name.id}` is true or false, got #{autosave}." }}
+      {% end %}
+
       apply_on_delete {{name}}
 
       # Determine foreign key names if not provided
@@ -90,9 +95,16 @@ module CQL::ActiveRecord::Relations
       end
 
       private def _cql_{{name.id}}_collection : CQL::ActiveRecord::Relations::ManyCollection({{klass.id}}, {{join_class}}, Pk)
-        return @_{{name.id}}.not_nil! if @_{{name.id}}
+        {% if autosave %}
+          if collection = @_{{name.id}}
+            return collection._adopt(id)
+          end
+        {% else %}
+          return @_{{name.id}}.not_nil! if @_{{name.id}}
+        {% end %}
 
-        parent_id = safe_id(self, Pk)
+        # With autosave a new owner gets a collection too, which only queues records until the owner is saved
+        parent_id = {% if autosave %}id{% else %}safe_id(self, Pk){% end %}
 
         # Build base query; the collection scopes it through the join table
         base_query = safe_db_operation do
@@ -109,6 +121,15 @@ module CQL::ActiveRecord::Relations
           autosave: {{autosave}},
           binding: binding
         )
+      end
+
+      {% if autosave %}
+        cql_autosave_many_to_many {{name}}
+      {% end %}
+
+      # :nodoc:
+      # A many-to-many association: `accepts_nested_attributes_for` refuses it.
+      def self._cql_many_to_many_{{name.id}} : Nil
       end
 
       # :nodoc:
@@ -196,6 +217,7 @@ module CQL::ActiveRecord::Relations
 
       # Count associated records without loading them
       def {{name.id}}_count : Int64
+        {% if autosave %}return 0_i64 if id.nil?{% end %}
         return @_{{name.id}}.not_nil!.size.to_i64 if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
 
         parent_id = safe_id(self, Pk)
@@ -212,6 +234,7 @@ module CQL::ActiveRecord::Relations
 
       # Check if any associated records exist without loading them
       def {{name.id}}_any? : Bool
+        {% if autosave %}return false if id.nil?{% end %}
         return !@_{{name.id}}.not_nil!.empty? if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
 
         parent_id = safe_id(self, Pk)
@@ -233,6 +256,7 @@ module CQL::ActiveRecord::Relations
 
       # Check if a specific record is associated
       def {{name.id}}_include?(record : {{klass.id}}) : Bool
+        {% if autosave %}return false if id.nil?{% end %}
         return {{name.id}}.includes?(record) if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
 
         parent_id = safe_id(self, Pk)
@@ -255,6 +279,7 @@ module CQL::ActiveRecord::Relations
 
       # Get IDs of associated records without loading full records
       def {{name.id}}_ids
+        {% if autosave %}return {{name.id}}.ids if id.nil?{% end %}
         return {{name.id}}.ids if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
 
         parent_id = safe_id(self, Pk)

@@ -241,7 +241,7 @@ The compiler stops with these messages; there is no runtime class.
 | `CQL belongs_to error in Post:` | Name or foreign key not a symbol literal; foreign key getter missing; key type differs from the target primary key type |
 | `CQL has_many error in User:` | Name or `foreign_key` not a symbol literal; unsupported `dependent` (allowed: `destroy delete_all nullify restrict_with_error`); target lacks the key; key type mismatch |
 | `CQL has_one error in User:` | Unsupported `dependent` (allowed: `destroy delete nullify`) |
-| `CQL many_to_many error in Post:` | Unsupported `dependent` (allowed: `destroy delete_all nullify`) |
+| `CQL many_to_many error in Post:` | Unsupported `dependent` (allowed: `destroy delete_all nullify`); `autosave:` other than `true` or `false` |
 | `CQL association error in User:` | The target model type does not exist |
 | `CQL has_many error ...: foreign key ... is the primary key of ...` | Shared primary keys are not supported |
 | `CQL validation error in User:` | Unsupported predicate; `validate` on an unknown attribute; missing `confirmation` target |
@@ -250,7 +250,7 @@ The compiler stops with these messages; there is no runtime class.
 | `CQL: cannot compare a String column with an integer` | A typed `where { }` comparison with the wrong value type |
 | `CQL: Symbol cannot be bound as a SQL parameter` | A raw fragment value that is not a `DB::Any` type, as in `where("name = ?", :admin)` |
 | `CQL store_accessor error in User` | `store_accessor` declared before its property ("has no property yet"), an accessor of an unsupported type, a non-nilable accessor without a default, or an accessor named like a method or another accessor, its parent's included ("is already a method"). Declare the property first; use `String`, `Int32`, `Int64`, `Float64`, `Bool` or `JSON::Any`, optionally nilable; give a default; rename the accessor |
-| `CQL accepts_nested_attributes_for error in User` | The association is not a `has_many ..., autosave: true` declared before it, or `allow_destroy:` is not `true` or `false`. Declare `has_many :posts, Post, autosave: true` above it |
+| `CQL accepts_nested_attributes_for error in User` | The association is not a `has_many ..., autosave: true` declared before it (a `many_to_many` is refused too), or `allow_destroy:` is not `true` or `false`. Declare `has_many :posts, Post, autosave: true` above it |
 | `CQL normalizes error in User` | `normalizes :email` declared before `property email` ("has no setter yet"). Move `normalizes` below the property. "is normalized twice": two `normalizes` for one attribute in a class; keep one |
 | `CQL inheritance_column error in Animal` | A model that calls `single_table_inheritance` declares no property for the column and code saves it. Add `property type : String?` (or the column it names) |
 | `undefined constant T::Association` | A literal association name (`joins`, `left_joins`, `preload`, `eager_load`, `where.missing`, `where.associated`) on a relation of a model that has subclasses, as in `Animal.where(...).preload(:owner)`: Crystal finds no enum through such a model. Put the name on the class method (`Animal.preload(:owner).where(...)`, checked when the program compiles) or pass a String (`preload("owner")`, checked when it runs). A subclass's relations take literals |

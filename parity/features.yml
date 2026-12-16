@@ -674,10 +674,12 @@
   evidence:
   - spec/patterns/active_record/relations/autosave_spec.cr
   - spec/patterns/active_record/compile_time_safety_spec.cr
+  - spec/patterns/active_record/relations/many_to_many_autosave_spec.cr
   source:
   - src/active_record/relations/autosave.cr
   - src/active_record/relations/many_to_many.cr
-  gap: 'belongs_to, has_one and has_many autosave; many_to_many accepts autosave: but never reads it. marked_for_destruction on has_many only (nested attributes).'
+  - src/active_record/relations/many_collection.cr
+  gap: Every association kind autosaves; marked_for_destruction is on has_many only (through nested attributes).
   phase: Phase 6 (persistence and associations)
 - id: associations.counter-cache
   area: Associations
@@ -948,7 +950,7 @@
   source:
   - src/active_record/relations/many_to_many.cr
   - src/active_record/relations/many_collection.cr
-  gap: 'many_to_many accepts validate: but never reads it; saving an owner does not validate or save new associated records.'
+  gap: 'many_to_many accepts validate: but never reads it; without autosave: true, saving an owner does not validate or save new associated records.'
   phase: Phase 6 (persistence and associations)
 - id: associations.mark-for-destruction-marked-for-destruction
   area: Associations

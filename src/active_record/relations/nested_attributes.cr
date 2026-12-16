@@ -46,7 +46,7 @@ module CQL::ActiveRecord::Relations
     # user.save!
     # ```
     macro accepts_nested_attributes_for(name, allow_destroy = false, reject_if = nil, limit = nil)
-      {% unless @type.has_method?("_cql_autosave_#{name.id}") && @type.has_method?("#{name.id}_loaded?") %}
+      {% unless @type.has_method?("_cql_autosave_#{name.id}") && @type.has_method?("#{name.id}_loaded?") && !@type.class.has_method?("_cql_many_to_many_#{name.id}") %}
         {% raise "CQL accepts_nested_attributes_for error in #{@type}: `#{name.id}` needs `has_many :#{name.id}, ..., autosave: true` declared before it." %}
       {% end %}
       {% unless allow_destroy == true || allow_destroy == false %}

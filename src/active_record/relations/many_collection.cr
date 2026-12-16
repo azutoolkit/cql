@@ -56,7 +56,7 @@ module CQL
 
       # Initialize the many-to-many association collection class
       # - **param** : key (Symbol) - The key for the parent record
-      # - **param** : id (Pk) - The id value for the parent record
+      # - **param** : id (Pk?) - The id value for the parent record; nil for an owner not saved yet (autosave)
       # - **param** : target_key (Symbol) - The key for the associated record
       # - **param** : cascade (Bool) - Delete associated records (deprecated, use dependent)
       # - **param** : query (CQL::Query) - Query object
@@ -66,7 +66,7 @@ module CQL
       # - **return** : ManyCollection
       def initialize(
         @key : Symbol,                  # movie_id
-        id : Pk,                        # movie id value
+        id : Pk?,                       # movie id value; nil for an owner not saved yet (autosave)
         @target_key : Symbol,           # actor_id
         @cascade : Bool = false,        # delete associated records (deprecated)
         query : CQL::Query? = nil,      # base query; scoped through the join table on first use
@@ -98,11 +98,17 @@ module CQL
 
       # Adds an existing record to the association.
       # Creates the association in the join table.
-      # Raises an error if the target record is a new record.
+      # Raises `UnsavedRecord` for a new record, or a new owner; with `autosave: true` such a record waits in `built`
+      # for the owner's next save instead.
       # - **param** : record (Target)
       # - **return** : self
       def <<(record : Target)
         record = record.with_binding(binding)
+        # With autosave a new owner or a new record is linked by the owner's next save
+        if @autosave && (@id.nil? || record.new_record?)
+          @built << record unless @built.any? { |held| queued_same?(held, record) || ((key = record.id) && held.id == key) }
+          return self
+        end
         ensure_saved(record)
         target_id = target_record_id(record)
 
@@ -124,8 +130,8 @@ module CQL
       # - **return** : Target
       # - **raise** : RelationError on creation failure
       def create(**attributes)
-        record = build(**attributes)
-        create(record)
+        owner_id
+        create(safe_db_operation { Target.new(**attributes).with_binding(binding) })
       end
 
       # Associates an existing or new target record with the parent record.
@@ -136,6 +142,7 @@ module CQL
       # - **raise** : RelationError on creation failure
       def create(record : Target)
         record = record.with_binding(binding)
+        owner_id # a new owner raises before the target is written
         # A soft-deleted record has an id but is not `persisted?`; only a new one is inserted
         safe_db_operation { record.create! } if record.new_record?
 
@@ -159,6 +166,10 @@ module CQL
       # - **param** : record (Target)
       # - **return** : Target? - The record if association was removed, nil otherwise
       def delete(record : Target) : Target?
+        # A record waiting for the owner's save (autosave) is only taken out of the queue
+        if @autosave && (@id.nil? || record.new_record?) && (index = @built.index { |held| queued_same?(held, record) })
+          return @built.delete_at(index)
+        end
         record.check_writable!("delete") if @dependent.in?(:destroy, :delete_all)
         record = record.with_binding(binding)
         record_id = target_record_id(record)
@@ -330,18 +341,67 @@ module CQL
       # - **param** : attributes (Hash | NamedTuple)
       # - **return** : Target
       def build(**attributes) : Target
-        safe_db_operation do
+        record = safe_db_operation do
           Target.new(**attributes).with_binding(binding)
+        end
+        @built << record if @autosave
+        record
+      end
+
+      # :nodoc:
+      # The owner's save (`many_to_many ..., autosave: true`): points the collection at *saved_id*, then yields each
+      # record built or added with `<<` (the block saves it if it must and answers whether that worked and the
+      # record) and links it with a join row, then yields each loaded record. Stops at the first that was not saved.
+      # When *schema*'s transaction commits, the linked records join the loaded ones; when it rolls back, the
+      # collection is put back as it was.
+      def _autosave(schema : CQL::Schema, saved_id : Pk, & : Target -> {Bool, Target}) : Bool
+        return true if @id == saved_id && @built.empty? && @records.empty?
+        before = {@id, @scoped_query, @built.dup, @records.dup}
+        schema.on_rollback { @id, @scoped_query, @built, @records = before }
+        @id = saved_id
+        @scoped_query = nil
+        @built.each_with_index do |record, index|
+          saved, @built[index] = yield record
+          return false unless saved
+          link_record(@built[index])
+        end
+        @records.each_with_index do |record, index|
+          saved, @records[index] = yield record
+          return false unless saved
+        end
+        schema.on_commit do
+          @built.each { |record| @records << record unless @records.any? { |loaded| loaded.id == record.id } } if @loaded
+          @built = [] of Target
+        end
+        true
+      end
+
+      # Whether *held*, waiting in the queue, is *record* itself: a class record only, since a struct is a copy.
+      private def queued_same?(held : Target, record : Target) : Bool
+        {% if Target < Reference %}
+          held.same?(record)
+        {% else %}
+          false
+        {% end %}
+      end
+
+      # A join row from the owner to the saved *record*, unless there is one.
+      private def link_record(record : Target) : Nil
+        target_id = target_record_id(record)
+        safe_db_operation do
+          Through.on(binding).find_or_create_by({@key => bound_id(owner_id), @target_key => bound_id(target_id)})
         end
       end
 
       def exists?(**attributes) : Bool
+        return false if @id.nil?
         return !empty? if attributes.empty?
         safe_db_operation { target_matches(attributes).exists? }
       end
 
       # Check if the collection includes a specific record
       def includes?(record : Target) : Bool
+        return false if @id.nil?
         record = record.with_binding(binding)
         if @loaded
           @records.any? { |local_record| local_record.id == record.id }
@@ -388,6 +448,7 @@ module CQL
 
       # Get associated record IDs
       def ids
+        return @records.compact_map(&.id) if @id.nil? # a new owner: none, typed as the loaded ids
         if @loaded
           @records.compact_map(&.id)
         else
@@ -419,6 +480,7 @@ module CQL
       # - **param** : attributes (NamedTuple | Hash(Symbol, DB::Any))
       # - **return** : Array(Target)
       def find(**attributes)
+        return [] of Target if @id.nil?
         safe_db_operation { target_matches(attributes).all }
       end
 
@@ -426,6 +488,7 @@ module CQL
       # - **param** : attributes (NamedTuple | Hash(Symbol, DB::Any))
       # - **return** : Target?
       def find_by(**attributes)
+        return if @id.nil?
         safe_db_operation { target_matches(attributes).first }
       end
 

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `many_to_many ..., autosave: true` (accepted before but ignored): `build` and `<<` work on a new owner and `<<`
+  takes a new target; the owner's `save` saves what they queued (`collection.built`), writes the join rows and saves
+  the loaded targets that changed, in one transaction, or rolls it all back with an error on the association. A
+  value other than `true` or `false` no longer compiles.
 - `accepts_nested_attributes_for :posts, allow_destroy:, reject_if:, limit:` on a `has_many ..., autosave: true`
   association: `posts_attributes = rows` builds new posts, changes the owner's posts by `:id` and, with
   `allow_destroy`, marks those with a true `:_destroy` for deletion (`posts.marked_for_destruction`); the owner's
