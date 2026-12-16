@@ -477,6 +477,18 @@ module CQL
           end
         {% end %}
 
+        {% for kind in %w[Association String] %}
+          # Reads the associations with the records, in one query that joins them: see `QueryBuilder#eager_load`.
+          def self.eager_load(association : {{ kind.id }})
+            query.eager_load(association)
+          end
+
+          # :ditto:
+          def self.eager_load(association : {{ kind.id }}, *associations : {{ kind.id }})
+            query.eager_load(association, *associations)
+          end
+        {% end %}
+
         # Execute automatic inner join
         # - **@param** table_or_alias [Symbol | Hash] The table or alias mapping
         # - **@return** [QueryBuilder(T)] The query builder instance

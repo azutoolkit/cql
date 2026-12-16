@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `eager_load`: `Model.eager_load(:posts, :profile)` (also on a relation and `Model.on(binding)`) reads the records and
+  their `belongs_to`, `has_one` and `has_many` associations in one query, each joined with a `LEFT OUTER JOIN`, and
+  attaches them as `preload` does (the join carries the associated model's `default_scope` and soft-delete filter); a condition on a joined table (`where { posts.published == true }`) also decides
+  which associated records are loaded. With a `has_many`, a limit or offset (`limit`, `first`, `last`, `find`) counts
+  records, not joined rows: one query reads the keys in the window, a second reads those records. `through:`,
+  `many_to_many`, polymorphic and `cache: false` associations, and a table already in the query, raise
+  `ArgumentError` naming `preload`. `count` on an eager-loaded relation counts records once each. Merging two relations that
+  eager load the same table keeps one join. `Executable#each_row_while` steps through rows until its block returns false.
 - Strict loading: records read through `Model.strict_loading` (or `relation.strict_loading`, `Model.on(binding).strict_loading`),
   records of a model that says `strict_loading_by_default` (subclasses too), and records marked with
   `strict_loading!` raise `CQL::StrictLoadingViolationError` (`model`, `association`) when code reads an association

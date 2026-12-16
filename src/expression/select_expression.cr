@@ -10,11 +10,12 @@ module Expression
     end
   end
 
-  # A column under another name in the select list: `table.column AS alias`.
+  # A column under another name in the select list: `table.column AS alias`. Without a name it is the column itself,
+  # kept where it stands even when it repeats (an eager load's row layout).
   class AliasedColumn < SelectExpression
     getter column : BaseColumn
 
-    def initialize(@column : BaseColumn, as_name : Symbol)
+    def initialize(@column : BaseColumn, as_name : Symbol? = nil)
       super(as_name)
     end
 

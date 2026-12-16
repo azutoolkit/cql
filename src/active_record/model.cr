@@ -27,6 +27,7 @@ require "./in_place_updates"
 require "./secure_token"
 require "./secure_password"
 require "./preloading"
+require "./eager_loading"
 require "./strict_loading"
 
 module CQL
@@ -78,6 +79,7 @@ module CQL
         include CQL::ActiveRecord::Validations
         include CQL::ActiveRecord::Queryable
         include CQL::ActiveRecord::Preloading
+        include CQL::ActiveRecord::EagerLoading
         include CQL::ActiveRecord::StrictLoading
         include CQL::ActiveRecord::Insertable
         include CQL::ActiveRecord::Updateable

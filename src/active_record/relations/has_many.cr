@@ -212,6 +212,15 @@ module CQL::ActiveRecord::Relations
         CQL::ActiveRecord::Preloading.nested_path(self, :{{name.id}}, {{type.id}}, rest)
       end
 
+      # :nodoc:
+      # Reads `{{name.id}}` from the rows of an eager load (see `EagerLoading`).
+      def self._eager_step_{{name.id}} : CQL::ActiveRecord::EagerLoading::Step(self)
+        CQL::ActiveRecord::EagerLoading::Collect(self, {{type.id}}).new(:{{name.id}}, true, ->(owner : self, found : Array({{type.id}})) do
+          owner._set_preloaded_{{name.id}}(found)
+          owner
+        end)
+      end
+
       # Class method to preload this association for a collection of parent records.
       # Fetches the related records with one query per *chunk_size* parent ids (the dialect's
       # bind-parameter limit by default) and distributes them.

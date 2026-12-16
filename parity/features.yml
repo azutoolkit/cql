@@ -718,11 +718,14 @@
   - spec/patterns/active_record/nested_preload_spec.cr
   - spec/patterns/active_record/relations/has_many_spec.cr
   - spec/patterns/active_record/compile_time_safety_spec.cr
+  - spec/patterns/active_record/eager_load_spec.cr
+  - spec/postgres/eager_load_live_spec.cr
   source:
   - src/active_record/query_builder.cr
   - src/active_record/queryable.cr
   - src/active_record/preloading.cr
-  gap: 'preload with separate queries, nested (posts: :comments, one query per level); no includes/eager_load (JOIN loading), and nothing below a polymorphic belongs_to or struct records.'
+  - src/active_record/eager_loading.cr
+  gap: 'preload with separate queries, nested (posts: :comments, one query per level); eager_load joins belongs_to, has_one and has_many one level deep (not through, many_to_many or polymorphic, each table once); no includes choosing between them, and nothing preloaded below a polymorphic belongs_to or struct records.'
   phase: Phase 6 (persistence and associations)
 - id: associations.n-1-prevention-strict-loading
   area: Associations
@@ -3462,7 +3465,7 @@
   area: Query interface
   feature: references
   status: na
-  gap: references exists for includes-with-JOIN eager loading; CQL preloads with separate queries and joins are always explicit.
+  gap: references exists for includes-with-JOIN eager loading; CQL has no includes, so the JOIN is asked for explicitly with eager_load.
 - id: query.with-with-recursive-common-table-expressions
   area: Query interface
   feature: with / with_recursive (common table expressions)

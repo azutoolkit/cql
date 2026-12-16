@@ -137,6 +137,16 @@ module CQL::ActiveRecord
       query.preload(association_text(association), *associations.map { |name| association_text(name) }, **nested)
     end
 
+    # :ditto:
+    def eager_load(association : T::Association | String | Symbol)
+      query.eager_load(association_text(association))
+    end
+
+    # :ditto:
+    def eager_load(association : T::Association | String | Symbol, *associations : T::Association | String | Symbol)
+      query.eager_load(association_text(association), *associations.map { |name| association_text(name) })
+    end
+
     private def association_text(association : T::Association) : String
       T.cql_association_name(association).to_s
     end

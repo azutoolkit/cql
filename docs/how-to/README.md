@@ -116,6 +116,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 
 - [Optimizing Queries in CQL](performance/optimize-queries.md)
 - [Avoid N+1 Queries](performance/n-plus-one.md)
+- [Load Associations in One Query With eager_load](performance/eager-load.md)
 - [Refuse Lazy Loads With Strict Loading](performance/strict-loading.md)
 
 ## Observability

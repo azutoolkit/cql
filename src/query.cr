@@ -106,6 +106,11 @@ module CQL
     # Whether the records a model relation reads from this query are strict (`QueryBuilder#strict_loading`): nil
     # leaves them as their model says. Like `readonly`, it renders nothing and outlives `unscope` and `only`.
     property strict_loading : Bool? = nil
+    # The associations a model relation reads with its rows (`QueryBuilder#eager_load`), each already joined. Like
+    # the joins, `unscope(:joins)` drops them.
+    getter eager_loads : Array(Symbol) = [] of Symbol
+    # The tables those eager loads joined, so that `merge` joins a table two relations eager load once.
+    getter eager_tables : Array(String) = [] of String
 
     # Whether the records read are made strict.
     def strict_loading? : Bool
@@ -173,6 +178,8 @@ module CQL
       new_query.optimizer_hint_texts.concat(optimizer_hint_texts) if optimizer_hint_texts?
       new_query.readonly = @readonly
       new_query.strict_loading = @strict_loading
+      new_query.eager_loads.concat(@eager_loads)
+      new_query.eager_tables.concat(@eager_tables)
       new_query.create_with = @create_with.dup
       new_query.executor = @executor
       new_query.copy_lazy_collections(self)
@@ -580,6 +587,14 @@ module CQL
       unknown = parts.to_a - UNSCOPABLE
       raise ArgumentError.new("Unknown part #{unknown.first.inspect}: use #{UNSCOPABLE.join(", ")}") unless unknown.empty?
       (UNSCOPABLE - parts.to_a).each { |part| unscope(part) }
+      self
+    end
+
+    # :nodoc:
+    # Selects *columns* in this order, a column named twice selected twice: the row an eager load reads by position.
+    def select_in_order(columns : Array(BaseColumn)) : self
+      @columns.clear
+      columns.each { |column| select_expressions << Expression::AliasedColumn.new(aliased(column)) }
       self
     end
 
@@ -1006,6 +1021,8 @@ module CQL
     private def clear_joins : Nil
       @joins.try &.each { |join| join.table.alias_name.try { |name| @query_tables.delete(name) } }
       @joins = nil
+      @eager_loads.clear
+      @eager_tables.clear
     end
 
     # Merges the properties of another Query object into this one.

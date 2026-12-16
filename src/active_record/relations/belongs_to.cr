@@ -261,6 +261,15 @@ module CQL::ActiveRecord::Relations
           CQL::ActiveRecord::Preloading.nested_path(self, :{{assoc.id}}, {{klass.id}}, rest)
         end
 
+        # :nodoc:
+        # Reads `{{assoc.id}}` from the rows of an eager load (see `EagerLoading`).
+        def self._eager_step_{{assoc.id}} : CQL::ActiveRecord::EagerLoading::Step(self)
+          CQL::ActiveRecord::EagerLoading::Collect(self, {{klass.id}}).new(:{{assoc.id}}, false, ->(owner : self, found : Array({{klass.id}})) do
+            owner._set_preloaded_{{assoc.id}}(found.first?)
+            owner
+          end)
+        end
+
         # Loads this association for *records* with one query per *chunk_size* distinct foreign
         # keys (the dialect's bind-parameter limit by default), and returns the distinct targets found.
         def self._preload_{{assoc.id}}(records : Array(self), chunk_size : Int32 = {{klass.id}}.adapter.dialect.max_bind_params - 1) : Array({{klass.id}})

@@ -30,6 +30,7 @@ module CQL
       merge_locking
       @current_query.readonly = @current_query.readonly? || @other_query.readonly?
       @current_query.strict_loading = Query.combined_strict_loading(@current_query.strict_loading, @other_query.strict_loading)
+      @other_query.eager_loads.each { |name| @current_query.eager_loads << name unless @current_query.eager_loads.includes?(name) }
       merge_create_with
       merge_ctes
       merge_collections
@@ -73,9 +74,19 @@ module CQL
       @current_query.columns.concat(@other_query.columns).uniq!(&.object_id)
       @current_query.column_aliases.merge!(@other_query.column_aliases) if @other_query.column_aliases?
       @current_query.select_expressions.concat(@other_query.select_expressions).uniq!(&.object_id) if @other_query.select_expressions?
-      @current_query.joins.concat(@other_query.joins).uniq!(&.object_id) if @other_query.joins?
+      merge_joins
       @current_query.annotation_texts.concat(@other_query.annotation_texts).uniq! if @other_query.annotation_texts?
       @current_query.optimizer_hint_texts.concat(@other_query.optimizer_hint_texts).uniq! if @other_query.optimizer_hint_texts?
+    end
+
+    # Joins concatenated, except one the other query made for an eager load of a table this query eager loads too:
+    # the same association, joined once. Any other repeated table still fails as before.
+    private def merge_joins : Nil
+      return unless @other_query.joins?
+      shared = @other_query.eager_tables & @current_query.eager_tables
+      added = @other_query.joins.reject { |join| shared.includes?(join.table.alias_name || join.table.table.table_name.to_s) }
+      @current_query.joins.concat(added).uniq!(&.object_id)
+      @other_query.eager_tables.each { |table| @current_query.eager_tables << table unless @current_query.eager_tables.includes?(table) }
     end
 
     private def merge_query_tables

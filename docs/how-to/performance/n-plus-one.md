@@ -56,7 +56,8 @@ users.each { |user| user.posts.each { |post| post.comments.each(&.author) } }  #
 posts = Post.query.joins(:user) { user.active == true }.all
 ```
 
-The join filters rows but does not populate `post.user`. Use `left_joins` to keep posts without a match.
+The join filters rows but does not populate `post.user`. Use `left_joins` to keep posts without a match, and
+[`eager_load`](eager-load.md) to filter and load the users in the same query.
 
 ## Load by Hand
 
@@ -155,4 +156,4 @@ Without `preload(:user)` the block runs 4 queries (the posts, then one per post)
 - [Profile Queries and Detect N+1](../observability/query-profiler.md)
 - [Telemetry](../observability/telemetry.md)
 - [Set Up Has Many](../relationships/has-many.md)
-- [Add Columns](../migrations/add-columns.md)
+- [Load Associations in One Query With eager_load](eager-load.md)

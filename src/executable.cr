@@ -90,6 +90,18 @@ module CQL
       execute { |conn, sql, params| conn.query_each(sql, args: params) { |rows| yield rows } }
     end
 
+    # Like `each_row`, until the block returns false: the rows after it are not decoded (a driver may still receive
+    # them), and the statement is still recorded as one that ran.
+    def each_row_while(& : DB::ResultSet -> Bool) : Nil
+      execute do |conn, sql, params|
+        conn.query(sql, args: params) do |rows|
+          while rows.move_next
+            break unless yield rows
+          end
+        end
+      end
+    end
+
     protected def contextualize(record : U) : U forall U
       if record.responds_to?(:with_binding)
         record.with_binding(schema.binding)

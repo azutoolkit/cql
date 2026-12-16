@@ -29,6 +29,9 @@ module CQL
           unless mine == theirs
             raise ArgumentError.new("or/and need relations that differ only in where and having: #{mine[0]} is not #{theirs[0]}")
           end
+          unless @query.eager_loads == other.query.eager_loads
+            raise ArgumentError.new("or/and need relations that differ only in where and having: eager_load #{@query.eager_loads} is not #{other.query.eager_loads}")
+          end
           unless @preload_specs == other.@preload_specs
             raise ArgumentError.new("or/and need relations that differ only in where and having: preload #{@preload_specs} is not #{other.@preload_specs}")
           end

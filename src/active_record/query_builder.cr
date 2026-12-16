@@ -400,6 +400,9 @@ module CQL
 
         private def count_query_for(query : CQL::Query, column : Symbol) : CQL::Query
           windowed = !query.limit.nil? || !query.offset.nil?
+          if column == :* && !query.eager_loads.empty? && !query.group_by? && !query.having && (key = primary_key_column(query))
+            return distinct_count(query, key)
+          end
           query.unscope(:order) if column == :* || !windowed
           return query.count(column) unless windowed
 
@@ -416,6 +419,16 @@ module CQL
           outer.annotation_texts.concat(inner.annotation_texts) if inner.annotation_texts?
           outer.optimizer_hint_texts.concat(inner.optimizer_hint_texts) if inner.optimizer_hint_texts?
           inner.unscope(:annotate, :optimizer_hints)
+        end
+
+        # The records an eager load joins, each counted once however many rows its `has_many` joins make. A limit
+        # and an offset apply after `DISTINCT`, so they window records; the order does not change a count.
+        private def distinct_count(query : CQL::Query, key : String) : CQL::Query
+          query.unscope(:order, :select)
+          query.select(key).distinct = true
+          counted = CQL::Query.new(query.schema)
+          comments_to_outer(query, counted)
+          counted.from(query, as: :counted_rows).count(:*).using(query.executor)
         end
 
         # Narrows an implicit `SELECT *` to the columns the outer count needs.
@@ -540,13 +553,142 @@ module CQL
           end
         end
 
+        # Reads the associations with the records, in the same query: `Author.eager_load(:posts, :profile)` joins
+        # each one with a `LEFT OUTER JOIN` and builds the authors, their posts and their profiles from its rows, so
+        # reading them later runs no query. A condition on a joined table also decides which associated records are
+        # loaded: `Author.eager_load(:posts).where { posts.published == true }` reads the authors with a published
+        # post, each with only those posts.
+        #
+        # Only `belongs_to`, `has_one` and `has_many` associations that cache their records are joined (`preload` the
+        # others), each table once per query (an `ArgumentError` names a table already in the query), one level
+        # deep. With a `has_many`, a limit or an offset (`limit`, `first`, `last`, `find`) counts records: one query
+        # reads the keys of the records in the window and a second reads them with their associations. `count`
+        # counts records; other aggregates see the joined rows. `select` may name owner columns (the primary key is
+        # always read), but no aliases, aggregates or window functions.
+        {% for kind in %w[T::Association String] %}
+          def eager_load(association : {{ kind.id }}) : self
+            eager_loading([T.cql_association_name(association)])
+          end
+
+          # :ditto:
+          def eager_load(association : {{ kind.id }}, *associations : {{ kind.id }}) : self
+            eager_loading(association_names(association, associations))
+          end
+        {% end %}
+
+        private def eager_loading(names : Array(Symbol)) : self
+          clone_builder.tap do |builder|
+            names.each do |name|
+              next if builder.query.eager_loads.includes?(name)
+              scoped = T.cql_eager_step(name).target_condition.try { |condition| Expression::ConditionBuilder.new(condition) }
+              table, _key, on = T.cql_association(name)
+              if builder.query.query_tables.has_key?(table.to_s)
+                raise ArgumentError.new("#{T}.eager_load(#{name.inspect}) joins #{table}, which is already in the query " \
+                                        "(the model's own table, a join or another eager load): preload(#{name.inspect}) instead")
+              end
+              builder.query.join_on(table, Expression::JoinType::LEFT) do |join|
+                condition = on.call(join)
+                scoped ? condition & scoped : condition
+              end
+              builder.query.eager_loads << name
+              builder.query.eager_tables << table.to_s
+            end
+          end
+        end
+
+        # The row layout is the owner's and each association's columns, by position: an aliased column, an aggregate
+        # or a window function would shift it.
+        private def refuse_eager_select_expressions : Nil
+          return unless @query.select_expressions?
+          raise ArgumentError.new("eager_load reads #{T} and its associations by column position, so it cannot be " \
+                                  "combined with aliased columns, aggregates or window functions in select: preload instead")
+        end
+
+        # A limit or an offset counts records, not the rows a `has_many` join multiplies: one query reads the keys of
+        # the records in the window, in the relation's order, and another reads those records with their eager loads.
+        private def windowed_eager_records : Array(T)
+          keys = window_keys
+          unlimited = unscope(:limit).unscope(:offset)
+          found = {} of String => T
+          CQL::ActiveRecord::IdChunks.each(keys, Math.max(1, @query.schema.adapter.dialect.max_bind_params - @query.to_sql[1].size - 1)) do |chunk|
+            unlimited.where_primary_key(chunk).read_records.each { |record| found[record.id.to_s] = record }
+          end
+          keys.compact_map { |key| found[key.to_s]? }
+        end
+
+        # The keys of the owners in the relation's window, each once, in order of their first row; it stops reading
+        # once it has them.
+        private def window_keys : Array(DB::Any)
+          skip, wanted = @query.offset || 0, @query.limit
+          return [] of DB::Any if wanted == 0
+          refuse_eager_select_expressions
+          query = @query.clone.unscope(:limit, :offset)
+          query.select_in_order([query.schema.fetch_table(T.table).primary_key.not_nil!])
+          seen = Set(String).new
+          keys = [] of DB::Any
+          query.each_row_while do |rows|
+            key = CQL::ActiveRecord::IdChunks.bound(rows.read)
+            keys << key if seen.add?(key.to_s) && seen.size > skip
+            wanted.nil? || keys.size < wanted
+          end
+          keys
+        end
+
+        # Appends association *name*'s marker (its join column) and its table's columns to *selected*; returns the
+        # names of the table's columns.
+        private def eager_columns(query : Query, name : Symbol, selected : Array(CQL::BaseColumn)) : Array(String)
+          table, key, _on = T.cql_association(name)
+          target = query.schema.fetch_table(table)
+          selected << target.fetch_column(key)
+          columns = target.columns.values
+          selected.concat(columns)
+          columns.map(&.name.to_s)
+        end
+
         # Execute the query and return all results
         # When preloads are configured, automatically applies them to the results.
         # - **@return** [Array(T)] Array of model instances
         def all
-          records = row_query(T).all(T).map { |record| bind_record(record) }
+          records = read_records
           apply_preloads(records) if @preload_specs.any?
           records
+        end
+
+        # The records of this relation, bound, with their eager loads attached and nothing preloaded.
+        protected def read_records : Array(T)
+          return eager_records unless @query.eager_loads.empty?
+          row_query(T).all(T).map { |record| bind_record(record) }
+        end
+
+        # One query: the owner's columns, then each eager load's marker and columns (see `EagerLoading`).
+        private def eager_records : Array(T)
+          steps = @query.eager_loads.map { |name| T.cql_eager_step(name).as(EagerLoading::Step(T)) }
+          return windowed_eager_records if (@query.limit || @query.offset) && steps.any?(&.collection?)
+          refuse_eager_select_expressions
+          query = @query.columns.empty? ? row_query(T) : @query.clone
+          selected = query.columns.dup
+          owner_key = query.schema.fetch_table(T.table).primary_key
+          selected.unshift(owner_key) if owner_key && selected.none?(&.same?(owner_key))
+          owner_names = selected.map(&.name.to_s)
+          target_names = steps.map { |step| eager_columns(query, step.name, selected).as(Array(String)) }
+          query.select_in_order(selected)
+          strict = @query.strict_loading.nil? ? T.strict_loading_by_default? : @query.strict_loading == true
+          binding = @query.schema.binding
+          owners = {} of String => T
+          query.each_row do |rows|
+            owner = T.new(EagerLoading::SlicedResultSet.new(rows, 0, owner_names))
+            key = owner.id.try(&.to_s) || "row:#{owners.size}"
+            owners[key] ||= bind_record(owner)
+            offset = owner_names.size
+            steps.each_with_index do |step, index|
+              step.read(rows, offset, target_names[index], key, binding, strict)
+              offset += target_names[index].size + 1
+            end
+          end
+          owners.map do |key, owner|
+            steps.each { |step| owner = step.attach(owner, key) }
+            owner
+          end
         end
 
         # Runs this query on an explicit connection (see `Schema#with_connection`).
@@ -677,7 +819,16 @@ module CQL
         # Execute the query and return the first result
         # - **@return** [T?] First model instance or nil
         def first(as as_kind = T)
-          preloaded(bind_record(row_query(as_kind).first(as_kind)))
+          preloaded(first_row(as_kind))
+        end
+
+        private def first_row(kind : T.class) : T?
+          return limited_to(1).read_records.first? unless @query.eager_loads.empty?
+          bind_record(row_query(kind).first(kind))
+        end
+
+        private def first_row(kind)
+          bind_record(row_query(kind).first(kind))
         end
 
         # Execute the query and return the first result, raises if not found
@@ -722,7 +873,18 @@ module CQL
 
         # Fetches one row with the order reversed; queries that reshape their rows
         # still load them all, since reordering them could change the result.
+        private def last_row(query : Query, kind : T.class) : T?
+          return plain_last_row(query, kind) if @query.eager_loads.empty?
+          reversed = reversed_for_last(@query) unless reshapes_rows?(@query)
+          return read_records.last? unless reversed
+          QueryBuilder(T).new(reversed, @model_class, [] of Array(Symbol)).limited_to(1).read_records.first?
+        end
+
         private def last_row(query : Query, kind)
+          plain_last_row(query, kind)
+        end
+
+        private def plain_last_row(query : Query, kind)
           reversed = reversed_for_last(query) unless reshapes_rows?(query)
           bind_record(reversed ? reversed.first(kind) : query.all(kind).last?)
         end
@@ -1275,6 +1437,10 @@ module CQL
 
         def preload(*associations) : self
           raise ArgumentError.new("preload is not supported after a partial select")
+        end
+
+        def eager_load(*associations) : self
+          raise ArgumentError.new("eager_load is not supported after a partial select")
         end
 
         def all
