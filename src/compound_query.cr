@@ -43,6 +43,12 @@ module CQL
       @executor || left.executor
     end
 
+    # :nodoc:
+    # On a sharded schema the compound is routed by every operand's keys; a `using` on an operand is not looked at.
+    def shard_scope : Sharding::Scope?
+      Sharding::Scan.scope(build)
+    end
+
     def build : Expression::SetOperation
       Expression::SetOperation.new(left.build, operator, right.build)
     end

@@ -421,7 +421,7 @@ module CQL
           comments_to_outer(query, counted)
           counted.from(select_for_count(query, column), as: :counted_rows)
             .count(column)
-            .using(query.executor)
+            .pinned_like(query)
         end
 
         # A windowed count's comments and hints go on the outer statement, where MySQL reads hints and a log
@@ -439,7 +439,7 @@ module CQL
           query.select(key).distinct = true
           counted = CQL::Query.new(query.schema)
           comments_to_outer(query, counted)
-          counted.from(query, as: :counted_rows).count(:*).using(query.executor)
+          counted.from(query, as: :counted_rows).count(:*).pinned_like(query)
         end
 
         # Narrows an implicit `SELECT *` to the columns the outer count needs.

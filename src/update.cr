@@ -50,6 +50,11 @@ module CQL
     def initialize(@schema : Schema)
     end
 
+    # :nodoc:
+    def shard_scope : Sharding::Scope?
+      Sharding::Scan.scope(build) if @table
+    end
+
     # Enables optimistic locking for this update: the row must still hold *version*,
     # which is incremented; `commit` raises `CQL::OptimisticLockError` when no row matched.
     # `to_sql` and `commit` add the check and the next version each time, leaving the builder as it was.
@@ -87,7 +92,7 @@ module CQL
     # ```
     def commit
       query, params = to_sql
-      result = CQL::Execution.run(executor, query, params, :update) { |connection| connection.exec(query, args: params) }
+      result = CQL::Execution.run(executor, query, params, :update, shard: shard_target) { |connection| connection.exec(query, args: params) }
 
       if (version = @version_value) && result.rows_affected == 0
         raise CQL::OptimisticLockError.new(expected_version: version)

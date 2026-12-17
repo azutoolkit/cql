@@ -73,7 +73,7 @@
   - src/binding.cr
   - src/active_record/bound_model.cr
   - src/schema.cr
-  gap: 'connected_to(role:) is block-scoped per fiber over a RoutedSource; shard: comes with sharding.'
+  gap: 'connected_to(role:, shard:) is block-scoped per fiber over a RoutedSource and a ShardedSource.'
   phase: Phase 7 (roles and replicas)
 - id: adapters.transactions-basic-rollback-requires-new
   area: Adapters & connections
@@ -179,9 +179,13 @@
 - id: adapters.multiple-databases-connected-to-with-shard
   area: Adapters & connections
   feature: 'Multiple databases / connected_to with shard:'
-  status: missing
-  gap: No shard names or shard switching; the closest is binding a model to a database handle by hand (Model.on).
-  phase: Phase 7 (roles and replicas)
+  status: done
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharded_source.cr
+  - src/sharding/router.cr
+  phase: Phase 9 (sharding)
 - id: adapters.postgres-transaction-atomicity-and-same-connection-writes
   area: Adapters & connections
   feature: Postgres transaction atomicity and same-connection writes
@@ -444,11 +448,11 @@
 - id: adapters.connected-to-predicate
   area: Adapters & connections
   feature: connected_to? predicate
-  status: partial
+  status: done
   evidence:
   - spec/core/routed_source_spec.cr
-  gap: 'CQL.connected_to?(role) and CQL.current_role; no shard: argument yet.'
-  phase: Phase 7 (roles and replicas)
+  - spec/core/sharding_spec.cr
+  phase: Phase 9 (sharding)
 - id: adapters.connected-to-many-connecting-to
   area: Adapters & connections
   feature: connected_to_many / connecting_to
@@ -2481,14 +2485,15 @@
 - id: multiple.connected-to-role-shard-database-block-switching
   area: Multiple databases & sharding
   feature: connected_to (role/shard/database block switching)
-  status: partial
+  status: done
   evidence:
-  - spec/core/explicit_binding_spec.cr
   - spec/core/routed_source_spec.cr
+  - spec/core/sharding_spec.cr
   source:
-  - src/binding.cr
-  - src/active_record/bound_model.cr
-  gap: 'connected_to(role:) switches a RoutedSource schema for a block (fiber-local); no shard: or database: names yet.'
+  - src/context.cr
+  - src/routed_source.cr
+  - src/sharded_source.cr
+  gap: 'connected_to(role:, shard:) per fiber; a database is a Schema, so there is no database: name.'
   phase: Phase 9 (sharding)
 - id: multiple.reading-writing-roles-role-reading-role-writing
   area: Multiple databases & sharding
@@ -2571,56 +2576,87 @@
 - id: multiple.horizontal-sharding-hash-based-shards-by-col-strategy-hash
   area: Multiple databases & sharding
   feature: 'Horizontal sharding — hash-based (shards_by :col, strategy: :hash)'
-  status: missing
-  gap: No shards_by or hash strategy.
+  status: done
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharding/strategy.cr
+  gap: 'shard_by :col, CQL::Sharding::Hash.new(shards) on the table or schema; models get it in the next commit.'
   phase: Phase 9 (sharding)
 - id: multiple.horizontal-sharding-range-based-strategy-range-time-range
   area: Multiple databases & sharding
   feature: 'Horizontal sharding — range-based (strategy: :range / :time_range)'
-  status: missing
-  gap: No range/time-range sharding.
+  status: partial
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharding/strategy.cr
+  gap: CQL::Sharding::Range over integer keys, BETWEEN reads the shards it meets; no time ranges.
   phase: Phase 9 (sharding)
 - id: multiple.horizontal-sharding-geo-region-based-strategy-geo
   area: Multiple databases & sharding
   feature: 'Horizontal sharding — geo/region-based (strategy: :geo)'
-  status: missing
-  gap: No geo/region sharding.
+  status: partial
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharding/strategy.cr
+  gap: No geo strategy; CQL::Sharding::Lookup maps a region key to a shard with a block.
   phase: Phase 9 (sharding)
 - id: multiple.shardmanager-fiber-local-shard-context
   area: Multiple databases & sharding
   feature: ShardManager (fiber-local shard context)
-  status: missing
-  gap: No ShardManager or shard context.
+  status: done
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/context.cr
+  - src/sharded_source.cr
   phase: Phase 9 (sharding)
 - id: multiple.shardedquerybuilder-query-routing-single-scatter-gather-mult
   area: Multiple databases & sharding
   feature: ShardedQueryBuilder + Query routing (single/scatter-gather/multi-shard)
-  status: missing
-  gap: No sharded query builder or routing.
+  status: partial
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharded_source.cr
+  - src/sharding/router.cr
+  gap: Every statement is routed by the shard key in its WHERE or rows; no scatter-gather yet.
   phase: Phase 9 (sharding)
 - id: multiple.sharding-integration-specs-cross-strategy-error-handling-tra
   area: Multiple databases & sharding
   feature: Sharding integration specs (cross-strategy, error handling, transactions, concurrent)
-  status: missing
-  gap: No sharding feature, hence no specs.
+  status: partial
+  evidence:
+  - spec/core/sharding_spec.cr
+  gap: Live over three SQLite files; no concurrent or cross-database-engine specs yet.
   phase: Phase 9 (sharding)
 - id: multiple.distributed-transactions-across-shards
   area: Multiple databases & sharding
   feature: Distributed transactions across shards
-  status: missing
-  gap: No cross-database/two-phase transactions; a transaction is one connection.
-  phase: Phase 9 (sharding)
+  status: na
+  gap: 'Non-goal: a transaction runs on one shard, and a statement for another inside it raises CrossShardError.'
 - id: multiple.shard-key-immutability-enforcement
   area: Multiple databases & sharding
   feature: Shard key immutability enforcement
-  status: missing
-  gap: No shard key concept.
+  status: done
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharded_source.cr
+  - src/sharding/router.cr
+  gap: An UPDATE setting the shard key is refused; the model-level guard comes with model sharding.
   phase: Phase 9 (sharding)
 - id: multiple.cross-shard-join-detection
   area: Multiple databases & sharding
   feature: Cross-shard join detection
-  status: missing
-  gap: No shards; only different Bindings in one statement are rejected.
+  status: done
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharded_source.cr
+  - src/sharding/router.cr
   phase: Phase 9 (sharding)
 - id: multiple.automatic-role-switching-middleware-databaseselector-equival
   area: Multiple databases & sharding
@@ -2631,8 +2667,11 @@
 - id: multiple.lookupresolver-for-custom-shard-mappings
   area: Multiple databases & sharding
   feature: LookupResolver for custom shard mappings
-  status: missing
-  gap: No shard resolver.
+  status: done
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharding/strategy.cr
   phase: Phase 9 (sharding)
 - id: multiple.fiber-local-connection-context-isolation-concurrency-safety
   area: Multiple databases & sharding

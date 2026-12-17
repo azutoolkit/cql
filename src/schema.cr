@@ -13,6 +13,8 @@ require "./cql"
 require "./pool_stats"
 require "./connection_source"
 require "./routed_source"
+require "./sharded_source"
+require "./sharding/router"
 require "./binding"
 require "./rollback_hooks"
 require "./database_objects"
@@ -134,6 +136,9 @@ module CQL
     end
 
     @transaction_state = TransactionState.new
+    # Replaced whole on each `shard_by`, so a statement reads it without a lock.
+    @shard_keys = {} of Symbol => Sharding::Key
+    @shard_keys_mutex = CQL::Compat::Mutex.new
 
     # Mirrors `@transaction_state.fiber_transactions.size`: queries skip the mutex only while no fiber has a transaction open
 
@@ -412,6 +417,39 @@ module CQL
     # :nodoc:
     def database_name : Symbol?
       @name
+    end
+
+    # Declares *table* sharded by *column*: on a `CQL::ShardedSource`, a statement on it runs on the shard *strategy*
+    # gives for the key in its WHERE (or its inserted rows). `Table#shard_by` in a table block says the same.
+    #
+    # ```
+    # AppDB.shard_by :orders, :tenant_id, CQL::Sharding::Hash.new(%i[s0 s1])
+    # ```
+    #
+    # The table and its *column* must be declared (in a table block, `shard_by` goes after the column), and on a
+    # `CQL::ShardedSource` every shard of *strategy* must be one of the source's.
+    def shard_by(table : Symbol, column : Symbol, strategy : Sharding::Strategy) : Nil
+      fetch_table(table).fetch_column(column)
+      register_shard_key(table, column, strategy)
+    end
+
+    # :nodoc:
+    def register_shard_key(table : Symbol, column : Symbol, strategy : Sharding::Strategy) : Nil
+      if source = @source.as?(ShardedSource)
+        unknown = strategy.shards - source.shards
+        raise ArgumentError.new("The strategy for :#{table} names shards the source lacks: #{unknown.join(", ")}") unless unknown.empty?
+      end
+      @shard_keys_mutex.synchronize { @shard_keys = @shard_keys.merge({table => Sharding::Key.new(column, strategy)}) }
+    end
+
+    # The key *table* is sharded by, or nil for a table that is not sharded.
+    def shard_key(table : Symbol) : Sharding::Key?
+      @shard_keys[table]?
+    end
+
+    # :nodoc:
+    def shard_name : Symbol?
+      @source.as?(ShardedSource).try(&.current_shard?)
     end
 
     def exec_query(& : DB::Connection -> _)

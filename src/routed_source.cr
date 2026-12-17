@@ -46,6 +46,7 @@ module CQL
                    @automatic : Bool = false, @sticky_for : Time::Span = 2.seconds)
       @roles = roles.dup # a later change to the caller's hash does not reroute
       raise ArgumentError.new("A RoutedSource cannot serve a role of another") if @roles.each_value.any?(RoutedSource)
+      raise ArgumentError.new("A RoutedSource cannot serve a ShardedSource: give each shard its own RoutedSource") if @roles.each_value.any?(ShardedSource)
       raise ArgumentError.new("RoutedSource needs a source for its writing role :#{@writing_role}") unless @roles.has_key?(@writing_role)
       if @automatic && !@roles.has_key?(@reading_role)
         raise ArgumentError.new("RoutedSource with automatic: true needs a source for its reading role :#{@reading_role}")

@@ -100,6 +100,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Bind Models to a Database or Transaction](configuration/explicit-binding.md)
 - [Set Up Connection Pooling](configuration/connection-pooling.md)
 - [Use a Read Replica](configuration/read-replicas.md)
+- [Shard Tables Across Databases](configuration/sharding.md)
 - [Configure Multiple Environments](configuration/environments.md)
 - [Enable SSL Connections](configuration/ssl.md)
 - [Use MySQL 8.4 with Verified TLS](configuration/mysql.md)

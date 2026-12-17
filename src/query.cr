@@ -112,6 +112,11 @@ module CQL
     # The tables those eager loads joined, so that `merge` joins a table two relations eager load once.
     getter eager_tables : Array(String) = [] of String
 
+    # :nodoc:
+    def shard_scope : Sharding::Scope?
+      Sharding::Scan.scope(build)
+    end
+
     # Whether the records read are made strict.
     def strict_loading? : Bool
       @strict_loading == true
@@ -204,7 +209,7 @@ module CQL
     # The first row mapped to *kind*, rendered with `LIMIT 1` instead of on a clone.
     def first(as kind)
       sql, params = render(build(limit: 1))
-      contextualize(PreparedSelect.new(@schema, sql, params).using(executor).get(kind))
+      contextualize(PreparedSelect.new(@schema, sql, params).pinned_like(self).routed_to(shard_target).get(kind))
     end
 
     def first!(as kind)

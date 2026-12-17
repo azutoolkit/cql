@@ -122,7 +122,7 @@ module CQL
           versioned.from(rows, as: :versioned_rows)
           versioned.count(T.cql_column(T.primary_key_column).name, distinct: true) # versioned_rows is the only table
           versioned.max(:updated_at) if stamped
-          versioned.using(rows.executor)
+          versioned.pinned_like(rows)
         end
 
         # :nodoc:

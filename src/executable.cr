@@ -24,7 +24,7 @@ module CQL
       dialect = schema.dialect
       explain_sql = dialect.explain(sql, analyze)
       # Plans are diagnostics: not cached, and not counted as application queries.
-      CQL::Execution.run(executor, explain_sql, params, :explain, track: false) do |connection|
+      CQL::Execution.run(executor, explain_sql, params, :explain, track: false, shard: shard_target) do |connection|
         connection.query(explain_sql, args: params) do |rows|
           lines = [] of String
           rows.each { lines << dialect.format_plan_row(Array.new(rows.column_count) { rows.read.to_s }) }
@@ -113,7 +113,7 @@ module CQL
     private def execute(&)
       sql, params = to_sql
       CQL::Cache::RequestQueryCacheHelper.with_cache(sql, params) do
-        CQL::Execution.run(executor, sql, params, :select) { |connection| yield connection, sql, params }
+        CQL::Execution.run(executor, sql, params, :select, shard: shard_target) { |connection| yield connection, sql, params }
       end
     end
   end

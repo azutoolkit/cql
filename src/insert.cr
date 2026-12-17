@@ -58,6 +58,14 @@ module CQL
     def initialize(@schema : Schema)
     end
 
+    # :nodoc:
+    def shard_scope : Sharding::Scope?
+      table = @table || return
+      reads = @query.try { |query| Sharding::Scan.scope(query.build).reads } || [] of {Symbol, Expression::Condition?}
+      written = @overrides.map { |setter| {table.table_name, setter.column.column.name} }
+      Sharding::Scope.new(reads, written, table.table_name, @column_names, (@values unless @query))
+    end
+
     # Inserts and gets the last inserted ID from the database
     # Works with SQLite, PostgreSQL and MySQL.
     # The query execution is automatically tracked by CQL::Performance when enabled.
@@ -85,7 +93,7 @@ module CQL
     def get(as kind)
       require_returning!
       query, params = to_sql
-      CQL::Execution.run(executor, query, params, :insert) { |connection| connection.query_one?(query, args: params, as: kind) }
+      CQL::Execution.run(executor, query, params, :insert, shard: shard_target) { |connection| connection.query_one?(query, args: params, as: kind) }
     end
 
     def get!(as kind)
@@ -145,7 +153,7 @@ module CQL
     def commit
       query, params = to_sql
 
-      CQL::Execution.run(executor, query, params, :insert) { |connection| connection.exec(query, args: params) }
+      CQL::Execution.run(executor, query, params, :insert, shard: shard_target) { |connection| connection.exec(query, args: params) }
     end
 
     # Set the table to insert into

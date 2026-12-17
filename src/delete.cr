@@ -28,6 +28,11 @@ module CQL
     @back : Set(Expression::Column) = Set(Expression::Column).new
     @using : Expression::Table? = nil
 
+    # :nodoc:
+    def shard_scope : Sharding::Scope?
+      Sharding::Scan.scope(build) if @table
+    end
+
     # Initialize the delete query
     # - **@param** schema [Schema] The schema to use
     # - **@return** [Delete] The delete query object
@@ -55,7 +60,7 @@ module CQL
     # ```
     def commit
       query, params = to_sql
-      CQL::Execution.run(executor, query, params, :delete) { |connection| connection.exec(query, args: params) }
+      CQL::Execution.run(executor, query, params, :delete, shard: shard_target) { |connection| connection.exec(query, args: params) }
     end
 
     # Sets the table to delete from

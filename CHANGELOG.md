@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Sharding: `CQL::ShardedSource.new({:s0 => source, :s1 => source}, default: :s0)` is a connection source with one
+  source per shard (each may be a `RoutedSource`, so roles work per shard). `shard_by :tenant_id, strategy` in a table
+  block, or `Schema#shard_by(table, column, strategy)`, shards a table: each statement on it runs on the shard its key
+  picks, read from the WHERE (`=`, `IN`, `AND`, `OR`, `BETWEEN` for ranges) or the inserted rows. Strategies:
+  `CQL::Sharding::Hash` (a fixed hash of the key's text), `Range` (integer ranges) and `Lookup` (a block).
+  `CQL.connected_to(shard: :s1) { }` (with or without `role:`) runs other statements on a shard; `CQL.current_shard`,
+  `CQL.connected_to?(shard:)` and `QueryEvent#shard` report it, and a `CQL::Promise` carries it. Raised before anything
+  is sent: `CQL::ShardNotSelectedError`, `CQL::ShardKeyMissingError` (no key, or keys on several shards),
+  `CQL::CrossShardError` (two shards in one statement or transaction) and `ArgumentError` for an UPDATE of the key.
 - Async queries: `load_async`, `count_async`, `sum_async`, `minimum_async`, `maximum_async`, `average_async`,
   `pluck_async` (columns or a block), `ids_async` and `exists_async` on relations and model classes start the query
   on another fiber and return a `CQL::Promise` (`load_async` returns the relation, whose first read waits). `await`
@@ -411,6 +420,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `CQL.connected_to` takes `role:`, `shard:` or both (`role` is no longer required), and the write prevention is
+  decided by the innermost block that sets it: a block with only `shard:` leaves it to the blocks around it.
+  `CQL.connected_to?` takes `role` and `shard:`, and raises `ArgumentError` with neither.
 - `Dog.create!(record)`, `Dog.update!(record)` and `Dog.update_with_lock!(record)` on a model subclass take only a
   `Dog`: a parent record passed to them no longer compiles.
 - A model property named like a `has_many`'s count (`comments_count` beside `has_many :comments`) is now read by

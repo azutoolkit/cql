@@ -64,6 +64,49 @@ module CQL
     end
   end
 
+  # Raised by a `CQL::ShardedSource` for a statement it cannot place: no sharded table's key picks a shard, the fiber
+  # is in no `CQL.connected_to(shard:)` and the source has no default shard. Nothing was sent.
+  # A transaction picks its shard when it begins, before any statement in it: open it inside `connected_to(shard:)`.
+  class ShardNotSelectedError < Error
+    getter shards : Array(Symbol)
+
+    def initialize(@shards : Array(Symbol), transaction : Bool = false)
+      what = transaction ? "this transaction (it runs on one shard, chosen when it begins)" : "this statement"
+      super("No shard selected for #{what}: run it inside CQL.connected_to(shard: ...) (one of " \
+            "#{@shards.map { |shard| ":#{shard}" }.join(", ")}), or give the ShardedSource a default: shard")
+    end
+  end
+
+  # Raised for a statement on a sharded table (`Table#shard_by`) whose WHERE does not pin its shard key to one shard
+  # and that runs outside `CQL.connected_to(shard:)`. Nothing was sent. `shards` lists the shards it could reach
+  # (every shard when the key is not constrained at all).
+  class ShardKeyMissingError < Error
+    getter table : Symbol
+    getter column : Symbol
+    getter shards : Array(Symbol)
+
+    def initialize(@table : Symbol, @column : Symbol, @shards : Array(Symbol))
+      reach = @shards.size > 1 ? "it could reach shards #{@shards.map { |shard| ":#{shard}" }.join(", ")}" : "its key is not given"
+      super("Refused a statement on the sharded table :#{@table}: #{reach}. Filter by :#{@column} with one value " \
+            "(or values on one shard), or run it inside CQL.connected_to(shard: ...)")
+    end
+  end
+
+  # Raised when one statement or transaction would span shards: a statement whose sharded tables pick different
+  # shards, one for a shard other than the `CQL.connected_to(shard:)` around it, or one inside a transaction that
+  # began on another shard (CQL has no cross-shard transactions). Nothing was sent.
+  class CrossShardError < Error
+    getter expected : Symbol
+    getter actual : Symbol
+
+    def initialize(@expected : Symbol, @actual : Symbol, what : String? = nil)
+      hint = what ? "" : " (open the transaction inside CQL.connected_to(shard: ...) for the shard it should run on)"
+      what ||= "the transaction began on"
+      super("Refused a statement for shard :#{@actual}: #{what} shard :#{@expected}, and CQL does not span shards " \
+            "in one statement or transaction#{hint}")
+    end
+  end
+
   # Raised when a read-only record (read through `readonly`, or marked with `readonly!`) is saved, updated,
   # touched, deleted or restored.
   class ReadOnlyRecord < Error

@@ -53,7 +53,7 @@ module CQL
     end
 
     # :nodoc:
-    record TransactionPin, role : Symbol, begun : Time::Instant, owner : Bool
+    record TransactionPin, role : Symbol?, begun : Time::Instant, owner : Bool
 
     # :nodoc:
     # The role a statement of kind *operation* goes to, or nil for a source without roles.

@@ -1064,6 +1064,21 @@ module CQL
       unique(columns, name)
     end
 
+    # Declares this table sharded by *column* (`Schema#shard_by`), declared before this call: on a
+    # `CQL::ShardedSource`, its statements run on the shard *strategy* gives for the key they filter by or insert.
+    #
+    # ```
+    # schema.table :orders do
+    #   primary :id, Int64
+    #   bigint :tenant_id
+    #   shard_by :tenant_id, CQL::Sharding::Hash.new(%i[s0 s1])
+    # end
+    # ```
+    def shard_by(column : Symbol, strategy : Sharding::Strategy) : Nil
+      fetch_column(column)
+      @schema.register_shard_key(@table_name, column, strategy)
+    end
+
     # Adds a CHECK constraint to the table.
     # - **@param** condition [String] The SQL condition for the check constraint.
     # - **@param** name [String, Symbol, nil] Optional name for the constraint.
