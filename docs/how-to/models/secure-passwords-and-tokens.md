@@ -47,10 +47,10 @@ found.authenticate("wrong")         # => nil
 Three rules run with the model's validations:
 
 - On create, and after the password was set to nil, a password is required (`password is required`).
-- A password is at most 72 bytes, bcrypt's limit (`password is too long (maximum is 72 bytes)`). A password that is too long never reaches the digest, so an update keeps the old one.
+- A password is at most 72 bytes, bcrypt's limit (`password is too long (maximum is 72 bytes)`); 71 (`maximum is 71 bytes`) when CQL is built with a Crystal older than 1.22.1, whose bcrypt counts the string's trailing NUL against the 72. A password that is too long never reaches the digest, so an update keeps the old one.
 - When `password_confirmation` is given, it must equal the password (an error on `password_confirmation`).
 
-Pass `validations: false` to skip them. Then a password over 72 bytes raises `ArgumentError` when it is set.
+Pass `validations: false` to skip them. Then a password over that limit raises `ArgumentError` when it is set.
 
 `has_secure_password :recovery_password` adds a second password, stored in `recovery_password_digest` and checked with `authenticate_recovery_password`. Plain `authenticate` exists only for the default `password`.
 

@@ -537,6 +537,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `has_secure_password` refuses a password over 71 bytes when built with a Crystal older than 1.22.1, whose bcrypt raised `Crypto::Bcrypt::Error` for a 72-byte one (it counted the string's trailing NUL); `SecurePassword::MAX_BYTES` is 71 there, 72 from 1.22.1.
 - CI runs the specs with `script/specs`, one program per spec directory (`spec/core` and `spec/patterns` in three
   parts): compiled whole, the suite ran the runner out of memory. Run it locally the same way.
 - A model subclass queries as its own class: `Dog.query`, `where`, `first!`, `find!`, `create!`, `find_or_create_by`,
