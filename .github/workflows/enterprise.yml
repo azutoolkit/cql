@@ -99,7 +99,10 @@ jobs:
           docker run -d --name cql-v1-crdb --network host cockroachdb/cockroach:v24.3.0 start-single-node --insecure --listen-addr=127.0.0.1:26257 --http-addr=127.0.0.1:18081
           for i in {1..60}; do docker exec cql-v1-pg pg_isready -U postgres && break; sleep 1; done
           docker exec cql-v1-pg pg_isready -U postgres
-          for i in {1..60}; do docker exec cql-v1-mysql mysql -uroot -pcql-validation-only -e 'SELECT 1' && break; sleep 1; done
+          # Over TCP: the image's first start runs a temporary server without networking that answers on the socket,
+          # then restarts; the socket answer came from it, and the next command found no server.
+          for i in {1..90}; do docker exec cql-v1-mysql mysql --protocol=TCP -h127.0.0.1 -uroot -pcql-validation-only -e 'SELECT 1' && break; sleep 1; done
+          docker exec cql-v1-mysql mysql --protocol=TCP -h127.0.0.1 -uroot -pcql-validation-only -e 'SELECT 1'
           docker exec cql-v1-mysql mysql -uroot -pcql-validation-only -e "CREATE USER 'cql'@'%' IDENTIFIED WITH mysql_native_password BY 'cql-validation-only'; GRANT ALL ON cql_v1.* TO 'cql'@'%';"
           docker exec cql-v1-mysql mysql -uroot -pcql-validation-only -e "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_transactions_current'; GRANT SELECT ON performance_schema.* TO 'cql'@'%';"
           for i in {1..60}; do docker exec cql-v1-crdb cockroach sql --insecure --host=127.0.0.1:26257 -e 'SELECT 1' && break; sleep 1; done
