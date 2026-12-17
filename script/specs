@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Runs every spec under spec/, one compiled program per group, so that no single compilation needs more memory than a
+# CI runner has (`crystal spec` on the whole suite is killed for lack of memory). A group is a directory of spec/;
+# spec/core and spec/patterns, the largest, are cut into CQL_SPEC_PARTS parts (default 3). Every group runs even
+# when an earlier one fails; the exit status is 1 when any failed.
+#
+#   script/specs                 # the whole suite
+#   script/specs core postgres   # only these directories
+#   CQL_SPEC_PARTS=4 script/specs
+set -uo pipefail
+
+cd "$(dirname "$0")/.."
+parts="${CQL_SPEC_PARTS:-3}"
+split_dirs=" core patterns "
+
+loose=$(find spec -maxdepth 1 -name '*_spec.cr')
+if [ -n "$loose" ]; then
+  echo "script/specs: put these in a directory of spec/, or they never run: $loose" >&2
+  exit 1
+fi
+
+if [ $# -gt 0 ]; then
+  dirs=("$@")
+else
+  mapfile -t dirs < <(find spec -mindepth 1 -maxdepth 1 -type d ! -name support -printf '%f\n' | sort)
+fi
+
+status=0
+run_group() { # $1: label, rest: spec paths
+  local label="$1"
+  shift
+  # performance specs keep the default build (with debug information), as the suite always ran them
+  local flags=(--no-debug)
+  [ "$label" = performance ] && flags=()
+  echo "::group::$label"
+  if ! crystal spec "${flags[@]}" "$@"; then
+    echo "::error::spec group $label failed"
+    status=1
+  fi
+  echo "::endgroup::"
+}
+
+for dir in "${dirs[@]}"; do
+  mapfile -t files < <(find "spec/$dir" -name '*_spec.cr' | sort)
+  [ ${#files[@]} -eq 0 ] && continue
+  if [[ "$split_dirs" == *" $dir "* ]]; then
+    size=$(((${#files[@]} + parts - 1) / parts))
+    for ((i = 0; i < ${#files[@]}; i += size)); do
+      run_group "$dir $((i / size + 1))/$parts" "${files[@]:i:size}"
+    done
+  else
+    run_group "$dir" "${files[@]}"
+  fi
+done
+
+exit $status

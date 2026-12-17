@@ -124,7 +124,8 @@ jobs:
       - name: Run tests
         env:
           DATABASE_URL: postgres://example:example@postgres:5432/example
-        run: crystal spec
+        # In groups: compiled whole, the suite needs more memory than the runner has
+        run: script/specs
   # The oldest tested Crystal: a construct newer compilers accept and 1.19 rejects fails here instead of in every
   # application that builds with 1.19.
   build-crystal-1-19:
@@ -149,7 +150,7 @@ jobs:
       - name: Install shards
         run: shards install --ignore-crystal-version
       - name: Run tests (SQLite; server dialects are pending without their servers)
-        run: crystal spec
+        run: script/specs
   # The checks in script/docs/: links and anchors, navigation and redirects, GitBook markup; and script/parity/.
   docs:
     needs: changes
