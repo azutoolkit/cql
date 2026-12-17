@@ -66,6 +66,33 @@ CQL::MigratorConfig.new(lock_timeout: 5.minutes) # wait longer for another proce
 CQL::MigratorConfig.new(lock_timeout: nil)       # wait as long as the server's lock_timeout allows
 ```
 
+On MySQL a session lock does the same job: `GET_LOCK('cql_migrations:<database>:<migrations table>', seconds)`,
+taken on one connection when the migrator is built and for each batch of a run, and released with `RELEASE_LOCK`
+when the batch ends. MySQL has no transaction around DDL, so the lock only makes migrators take turns: a run that
+fails halfway still leaves its earlier statements in place. As on PostgreSQL, a migration with
+`disable_ddl_transaction!` runs outside the lock. What differs:
+
+- The wait is counted in whole seconds, rounded up, at least one; `lock_timeout: nil` waits up to a year. A
+  `read_timeout` on the connection URL shorter than the wait ends it early with the driver's error.
+- The lock keeps one connection while the migrations use others, and a migrator waiting for the lock keeps one
+  too. The pool needs room for one connection per migrator in the process plus what the migrations use at once.
+  With `max_pool_size=1` the migrator raises `CQL::Migrator::Error` instead of waiting for itself.
+- `CQL::MigratorConfig.new(session_lock: false)` turns the lock off, for a pool of one connection or a server
+  without `GET_LOCK`. Migrators then run unlocked: run one at a time.
+- The lock lives on one server and ends with its connection. It does not hold migrators apart across the nodes
+  of a multi-primary cluster (Galera, Group Replication) or behind a proxy that spreads sessions over servers.
+  If the lock's connection is cut while a long migration runs (an idle timeout on a proxy or `wait_timeout`), the
+  run finishes and logs a warning when the release fails or finds the lock no longer held; check the applied
+  migrations then.
+- A migrator on another `Schema` object for the same database, or in a fiber a migration starts, waits for the
+  running one like any other process.
+
+Not run against a MySQL or MariaDB server by CQL's own tests: the statements are `GET_LOCK(name, seconds)`,
+`RELEASE_LOCK(name)` and `SELECT DATABASE()`.
+
+SQLite and CockroachDB take no lock: SQLite allows one writer, and CockroachDB has no advisory locks, so run one
+migrator at a time there.
+
 Run migrations at READ COMMITTED: inside a REPEATABLE READ or SERIALIZABLE transaction, or under such a
 `default_transaction_isolation`, building a migrator and a run that has migrations to apply or roll back raise
 `CQL::Migrator::Error`.
@@ -100,6 +127,17 @@ concurrent writers can fail with `database is locked`. Changed version sets rais
 MySQL, CockroachDB, and `disable_ddl_transaction!` migrations require a manual procedure and are rejected by this API.
 Rollback still depends on the migration's `down` implementation and can discard data. This API validates database
 state, not source hashes or operator identity: the calling tool must bind those to its reviewed plan.
+
+### Fail when migrations are pending
+
+```crystal
+migrator.pending?        # => true when a loaded migration is not applied
+migrator.check_pending!  # raises CQL::PendingMigrationError naming each one
+```
+
+Call `check_pending!` where running on an old schema would be worse than not starting: at boot, in a spec
+helper, before a deploy step. The error's `pending` lists `{version, name}` pairs, oldest first. From a shell,
+the [`pending` task](database-tasks.md#run-the-tasks-from-the-command-line) does the same and exits with 1.
 
 ### Read applied and pending versions
 
@@ -191,7 +229,15 @@ end
 ```
 
 {% hint style="info" %}
-`CQL.build_migrator(schema)` reads its settings from `CQL.configure` and by default records migrations in `schema_migrations`, not `cql_schema_migrations`. See [build_migrator versus schema.migrator](../configuration/configure-cql.md#build_migrator-versus-schemamigrator).
+`CQL.build_migrator(schema)` reads its settings from `CQL.configure`. See [build_migrator versus schema.migrator](../configuration/configure-cql.md#build_migrator-versus-schemamigrator).
+{% endhint %}
+
+{% hint style="warning" %}
+`CQL.configure` used to record migrations in `schema_migrations` (`test_migrations` in test); the default is now
+`cql_schema_migrations` everywhere. A database that already has one of the earlier tables, with CQL's columns, and
+no `cql_schema_migrations` (or an empty one) keeps using it, with one warning in the log. Nothing is renamed or run
+again; if both tables hold rows, `cql_schema_migrations` is used, so merge them by hand first. Settle
+it once: set `c.migrations_table = :schema_migrations`, or rename the table to `cql_schema_migrations`.
 {% endhint %}
 
 ## See Also

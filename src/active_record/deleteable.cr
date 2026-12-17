@@ -20,15 +20,14 @@ module CQL
 
         # A delete of the row whose primary key (`primary_key_column`) is *id*.
         protected def self.delete_of(id : Pk) : CQL::Delete
-          CQL::Delete.new(schema).from(table)
-            .where({primary_key_column => CQL::ActiveRecord::IdChunks.bound(id)})
+          cql_sti_scoped(CQL::Delete.new(schema).from(table)).where(primary_key_conditions(id))
         end
 
         # A delete of the rows whose primary key is any of *ids*, already bound (`IdChunks.each`
         # yields them as `DB::Any`, UUIDs as text).
         protected def self.delete_of(ids : Array(DB::Any)) : CQL::Delete
           key = primary_key_expression
-          CQL::Delete.new(schema).from(table).where { key.in(ids) }
+          cql_sti_scoped(CQL::Delete.new(schema).from(table)).where { key.in(ids) }
         end
 
         # Delete records matching specific fields
@@ -40,10 +39,9 @@ module CQL
         # User.delete_by!(email: "alice@example.com")
         # ```
         def self.delete_by!(**fields)
-          CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
-            .where(**fields)
+          CQL::ActiveRecord::ColumnCheck.keys!({{@type.id}}, fields, CQL::ActiveRecord::ColumnCheck::Unjoined)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
+            .where(**cql_normalized(fields))
             .commit
         end
 
@@ -56,9 +54,7 @@ module CQL
         # User.delete_by!({:email => "alice@example.com"} of Symbol => DB::Any)
         # ```
         def self.delete_by!(fields : Hash(Symbol, DB::Any))
-          CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .where(fields)
             .commit
         end
@@ -71,16 +67,18 @@ module CQL
         # User.delete_all
         # ```
         def self.delete_all
-          CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .commit
         end
 
         # Deletes the rows with *ids* without callbacks, one statement per chunk of the dialect's
         # bind limit, and returns the number deleted.
         def self.delete_ids(ids : Array) : Int64
-          sum_over_id_chunks(ids) { |chunk| delete_chunk(chunk) }
+          {% if Pk < Tuple %}
+            CQL::ActiveRecord::BoundModel(self).new(schema.binding).delete_ids(ids)
+          {% else %}
+            sum_over_id_chunks(ids) { |chunk| delete_chunk(chunk) }
+          {% end %}
         end
 
         # Runs the block for each chunk of *ids* that fits one statement beside one other bound
@@ -125,24 +123,43 @@ module CQL
         # user.delete!
         # ```
         def delete!
+          check_writable!("delete")
           return false if id.nil?
 
-          check_delete_restrictions
+          cql_on_record_shard do
+            check_delete_restrictions
 
-          # Run before destroy callbacks
-          return false unless run_callbacks(:before_destroy)
+            # Run before destroy callbacks
+            return false unless run_callbacks(:before_destroy)
 
-          success = delete_with_dependents { delete_row! }
-
-          # Run after destroy callbacks and clear the ID if successful
-          if success
-            run_callbacks(:after_destroy)
-            undo_delete_on_rollback
-            clear_id!
-            self.destroyed = true
+            destroy_in_transaction do
+              success = false
+              ran = cql_run_around_destroy do
+                watch_rollback(:destroy)
+                success = delete_with_dependents { delete_row! }
+              end
+              if success && ran
+                run_callbacks(:after_destroy)
+                undo_delete_on_rollback
+                clear_id!
+                self.destroyed = true
+              end
+              success && ran
+            end
           end
+        end
 
-          success
+        # Runs a delete (the block: whether it removed the row) and its `after_destroy` in one transaction, a
+        # savepoint inside an open one, so a callback that raises puts the row back; queues the `after_commit`
+        # callbacks after it (the block queues the `after_rollback` ones before its write). A `DB::Rollback` from a callback makes it answer false.
+        private def destroy_in_transaction(& : -> Bool) : Bool
+          deleted = false
+          destroyed_id = id
+          persistence_schema.atomically do
+            deleted = yield
+            watch_commit(:destroy, destroyed_id) if deleted
+          end
+          deleted
         end
 
         # A rollback puts the row back, so the record gets its id back, and `save!` updates it.

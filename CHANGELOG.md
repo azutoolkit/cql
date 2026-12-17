@@ -7,12 +7,618 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Sharding: `CQL::ShardedSource.new({:s0 => source, :s1 => source}, default: :s0)` is a connection source with one
+  source per shard (each may be a `RoutedSource`, so roles work per shard). `shard_by :tenant_id, strategy` in a table
+  block, or `Schema#shard_by(table, column, strategy)`, shards a table: each statement on it runs on the shard its key
+  picks, read from the WHERE (`=`, `IN`, `AND`, `OR`, `BETWEEN` for ranges) or the inserted rows. Strategies:
+  `CQL::Sharding::Hash` (a fixed hash of the key's text), `Range` (integer ranges) and `Lookup` (a block).
+  `CQL.connected_to(shard: :s1) { }` (with or without `role:`) runs other statements on a shard; `CQL.current_shard`,
+  `CQL.connected_to?(shard:)` and `QueryEvent#shard` report it, and a `CQL::Promise` carries it. Raised before anything
+  is sent: `CQL::ShardNotSelectedError`, `CQL::ShardKeyMissingError` (no key, or keys on several shards),
+  `CQL::CrossShardError` (two shards in one statement or transaction) and `ArgumentError` for an UPDATE of the key.
+- Sharded migrations: on a schema whose source is a `CQL::ShardedSource`, `Migrator` runs `up`, `down`, `rollback`,
+  `redo`, `up_to`, `down_to` and `apply_reviewed` on each shard in turn, each with its own ledger and lock (inside
+  `CQL.connected_to(shard:)`, on that shard only). `status` rows carry their `shard`; `pending_migrations`,
+  `pending?`, `check_pending!`, `Migrator.ready?` and the `migrate`/`pending`/`status` tasks cover every shard. A
+  failure raises `CQL::ShardMigrationError` naming the shard; the shards before it keep what they applied.
+- Sharded models: `shard_by :tenant_id` in a model on a sharded table keeps each record's key as read or inserted and
+  runs its `save`, `update!`, `reload!`, `delete!` and `create!` on that shard; `record.record_shard` names it. A save
+  after the key changed raises `ArgumentError`; the model's UPDATE never writes the key. The key is read as the row
+  stores it (a UUID as text, an enum as its stored value), so a record and `create!(attrs)` pick the same shard.
+- Async queries: `load_async`, `count_async`, `sum_async`, `minimum_async`, `maximum_async`, `average_async`,
+  `pluck_async` (columns or a block), `ids_async` and `exists_async` on relations and model classes start the query
+  on another fiber and return a `CQL::Promise` (`load_async` returns the relation, whose first read waits). `await`
+  returns the value or raises the query's error, and `await(timeout)` raises `CQL::PromiseTimeout`.
+  `CQL.async { }` runs any block that way and `CQL.parallel(relation, promise, ...)` starts several and returns
+  their values in order. The fiber carries the caller's `connected_to` role, write prevention and telemetry context;
+  inside a transaction the relation methods run inline. `Schema#in_transaction?` says whether the fiber has one open.
+- Roles and read replicas: `CQL::RoutedSource.new(writing:, reading:, automatic: false, sticky_for: 2.seconds)` is a
+  connection source with one source per role (`Schema.define(..., source:)`). `CQL.connected_to(role: :reading) { }`
+  runs the fiber's statements on that role; a transaction keeps the role it began on. With `automatic: true` reads go
+  to the reading role and writes and locking reads to the writing role, and a fiber that wrote reads from the primary
+  for `sticky_for`. `CQL.while_preventing_writes { }`, and `connected_to` with any role but `:writing`, raise the new
+  `CQL::ReadOnlyError` for a write or a locking read before it is sent, on every schema. `CQL.connected_to?(role)`, `CQL.current_role`
+  and `CQL.preventing_writes?` read the fiber's context; `QueryEvent#role` and `#database` say where a statement ran.
+  Bindings (`Model.on`, `Schema#bind`) are not routed.
+- Models over a composite primary key: `include CQL::ActiveRecord::Model({Int64, Int32})` with `db_context ...,
+  primary_key: [:order_id, :line]`. The key columns are ordinary properties; `id` is the key tuple of the record's row
+  (nil before it has one) and `primary_key_value` the current values, so saving after a key change moves the row.
+  `find`/`find?`/`find!` take a tuple or an array of tuples, `where_primary_key` a tuple or tuples; `save`, `update!`,
+  `delete!`, `reload!`, `create!` (every key column required), `insert_all`, relation
+  `update_all`/`update_counters`/`delete_all` and class `delete_ids`/`touch_all` write by every key column.
+  `primary_key_columns`, `primary_key_conditions(key)` and `composite_primary_key?` describe the key, and
+  `primary_key_column` raises `ArgumentError` on such a model. Associations on or to it are refused at compile time;
+  `ids`, `cache_version`, `cql_column(:id)` and `after_cursor`/`before_cursor` raise `ArgumentError`; soft deletes,
+  optimistic locking, `find_in_batches` and `last` (ordered by every key column) work by the key.
+  `CQL_VALIDATE_SCHEMA_MAPPINGS=1` checks each key column against its own property and that the columns are the
+  table's key, in order.
+- `many_to_many ..., autosave: true` (accepted before but ignored): `build` and `<<` work on a new owner and `<<`
+  takes a new target; the owner's `save` saves what they queued (`collection.built`), writes the join rows and saves
+  the loaded targets that changed, in one transaction, or rolls it all back with an error on the association. A
+  value other than `true` or `false` no longer compiles.
+- `accepts_nested_attributes_for :posts, allow_destroy:, reject_if:, limit:` on a `has_many ..., autosave: true`
+  association: `posts_attributes = rows` builds new posts, changes the owner's posts by `:id` and, with
+  `allow_destroy`, marks those with a true `:_destroy` for deletion (`posts.marked_for_destruction`); the owner's
+  `save` deletes them first, then saves the rest, in one transaction, or rolls it all back with an error on the
+  association (also for a `restrict_with_error` refusal). An id that is not the owner's raises `CQL::RecordNotFound`
+  and more rows than `limit` raise `ArgumentError`, before any row is applied.
+- Signed ids: `record.signed_id(expires_in:, expires_at:, purpose:)` returns an HMAC-SHA256-signed token naming the
+  record, and `Model.find_signed(token, purpose:)` returns it (nil for a changed, foreign, expired or wrong-purpose
+  token); `find_signed!` raises the new `CQL::InvalidSignature`. Signed with `CQL.config.signed_id_secret` (at least
+  32 bytes) or a model's own `self.signed_id_secret`.
+- `store_accessor :settings, theme : String = "light", font_size : Int32?`: typed getters and setters over keys of a
+  `JSON::Any` property. A missing, null or mistyped key reads as the default; setting nil removes the key; a setter
+  assigns a new document through the property's setter, so dirty tracking and `normalizes` see it.
+- A model property typed `JSON::Any` or `JSON::Any?` maps a `json` column with no converter annotation: written as
+  JSON text by `save`, keyword writes and `update_all`, and read back as a document (tested on SQLite and on
+  PostgreSQL jsonb through the pg shard and CQL's native engine; MySQL reads the same text, untested live).
+  `DB::ResultSet#read(JSON::Any)` now answers on every driver: it parses a text column instead of raising.
+- `normalizes :email, with: ->(value : String) { value.strip.downcase }` (several attributes, `apply_to_nil: true`):
+  the value is rewritten when the property is assigned (setter, `attributes`, `update_column(s)`), before a new record
+  is validated or inserted (a saved row keeps its stored spelling until assigned), in keyword writes
+  (`create!`, `update!`, `insert_all`, `upsert_all`, `update_all`) and in keyword finders (`where`, `find_by`,
+  `exists?`, `where.not`, `rewhere`, `delete_by!`, an association's `find` and `find_by`). `Model.normalize_value_for`
+  and `record.normalize_attribute` normalize on request; a subclass inherits and may replace normalizers.
+- Single-table inheritance: subclasses of a model that calls `single_table_inheritance` (column `type`, or
+  `single_table_inheritance :kind`) share its table. A subclass stores its `sti_name` (its class name, overridable)
+  when it is created or bulk inserted, unless the record or row names a class. Every read through the hierarchy
+  builds each row as its class: `all`, `find`, `find_by`, `first`, `last`, `find_each`, `page`, `has_many`,
+  `preload` and `eager_load`. A subclass reads and writes only its own rows and its subclasses' rows, through
+  relations, associations to it and the class-level `update_all`, `update_by`, `delete!`, `delete_by!` and
+  `delete_all`. A name no class has raises `CQL::SubclassNotFound`.
+  `CQL::Query#select_in_order` takes `{column, alias}` entries. Association checks at compile time now find a key
+  or counter property declared on a parent class, so a model subclass can be an association's owner or target.
+- `eager_load`: `Model.eager_load(:posts, :profile)` (also on a relation and `Model.on(binding)`) reads the records and
+  their `belongs_to`, `has_one` and `has_many` associations in one query, each joined with a `LEFT OUTER JOIN`, and
+  attaches them as `preload` does (the join carries the associated model's `default_scope` and soft-delete filter); a condition on a joined table (`where { posts.published == true }`) also decides
+  which associated records are loaded. With a `has_many`, a limit or offset (`limit`, `first`, `last`, `find`) counts
+  records, not joined rows: one query reads the keys in the window, a second reads those records. `through:`,
+  `many_to_many`, polymorphic and `cache: false` associations, and a table already in the query, raise
+  `ArgumentError` naming `preload`. `count` on an eager-loaded relation counts records once each. Merging two relations that
+  eager load the same table keeps one join. `Executable#each_row_while` steps through rows until its block returns false.
+- Strict loading: records read through `Model.strict_loading` (or `relation.strict_loading`, `Model.on(binding).strict_loading`),
+  records of a model that says `strict_loading_by_default` (subclasses too), and records marked with
+  `strict_loading!` raise `CQL::StrictLoadingViolationError` (`model`, `association`) when code reads an association
+  that was not preloaded: iterating a `has_many` or `many_to_many` collection, a `belongs_to`, `has_one`, `through:`
+  or polymorphic association. Records `preload` reads for a strict record are strict too. Queries written on the
+  association (`count`, `exists?`, `where`, an explicit `reload`; `first` and `all` on a `through:` has_many) still
+  run, and so do `delete!` and its `dependent:` strategies. `strict_loading!(false)` lifts it on a record and
+  `strict_loading(false)` on a relation (also for a strict-by-default model; records it preloads follow their own
+  model); `CQL.config.strict_loading_violation =
+  :log` warns on `cql.strict_loading` and reads instead of raising.
+- Nested preload: `User.preload(posts: :comments)`, `preload(:profile, posts: [:author, {comments: :votes}])`, also
+  with String names and on a bound model (`Model.on(binding)`). Each level is one query (two for a `through:` or
+  `many_to_many` association) over the records the level above read, and a first name repeated across paths is read once. The
+  first level's names are checked at compile time as before; names below it are checked when `preload` is called,
+  before any query (`ArgumentError` naming the model). Nothing can be preloaded below a polymorphic `belongs_to` or
+  below an association whose records are structs (`ArgumentError`).
+- Writers on `has_many ..., through:` over a join model (`through:` a `has_many`, source a `belongs_to`):
+  `post.add_tags(tag)` or `add_tags([...])` saves new targets with `save!` and saves a join row for each with
+  `save!` (validations, callbacks, timestamps, counter caches) unless one in the join model's default scope links
+  them already, all in one transaction, and returns the records saved; `remove_tags(tag)` and `clear_tags` delete
+  the join rows whatever that scope, as `delete_all` does (soft deletes and counter caches included), leaving the
+  targets. Every through association over the same join rows, and the loaded join collection, are read again. The
+  owner must be saved (`UnsavedRecord`); other through shapes have no writers (a compile error when called).
+- Assigning attributes from a hash (`from_hash`, `attributes`) turns well-formed UUID text into a `UUID` property
+  instead of dropping it.
+- `autosave: true` on `belongs_to` and `has_one`. A `belongs_to` writer then takes a parent that is not saved, and
+  `save` saves the parent first and writes its new id as the key; a `has_one` holds a record built or assigned on a
+  new owner (`user.build_profile(...)`, `user.profile = ...`) and saves it after the owner, pointed at its id. Either
+  saves the record it holds with `save` when it is new or has unsaved changes (every time for a model without
+  `DirtyTracking`), in the owner's transaction (`save` and `save!` only). A held record that is not saved rolls the
+  save back (`save` is false, `save!` raises `RecordNotSaved`) with an error on the association, and two class records
+  that autosave each other are saved once each. A `has_one` writer and `create_` no longer detach and save a held
+  record that was never saved, and a struct parent whose save is rolled back is put back as it was.
+- `has_many ..., autosave: true`: `build` works on a new owner, whose collection reads as empty without a query, and
+  the owner's `save` saves the records built (listed in `collection.built` until the save commits) after the owner,
+  pointed at its id, and the loaded records that changed, in its transaction. A record that is not saved rolls the
+  save back with an error on the association and stays built. `create`, `<<` and `create_` still need a saved owner.
+- `belongs_to :post, Post, touch: true` (or `touch: :last_comment_at`) sets the parent's `updated_at` (or the column
+  named) to the current time when a child is inserted, updated or destroyed, through the same writes a counter cache
+  counts; an update that changes the foreign key touches the old parent and the new one. Each touch is one `UPDATE`
+  by key in the transaction of the write, with no callbacks, scopes or lock version change, and does not cascade. A
+  parent column that is not a `Time` and a polymorphic `belongs_to` are compile errors. A collection's `delete` of a
+  child that touches its parent runs its destroy callbacks.
+- `belongs_to :post, Post, counter_cache: true` (or `counter_cache: :replies_count`) keeps the number of children in
+  a column of the parent (`comments_count` for `Comment`): inserting a record (`save`, `create!`, a collection's
+  `create` and `<<`) adds one, updating one that changes the foreign key (`save`, `update!`, `Model.update!(id,
+  ...)`) moves one, and destroying one with callbacks (also a collection's `delete` and a relation's `delete_all`)
+  subtracts one, each with one `UPDATE ... SET n = COALESCE(n, 0) + ?` by key in the transaction of the write (it
+  raises the parent's lock version). A soft-deletable child counts while it is not deleted (`restore!` adds it
+  back). Writes that load no records (`update_all`, `update_columns`, `insert_all`, `Model.delete!(id)`,
+  `Model.delete_all`, a collection's `nullify_all`/`ids=`) are not counted: `Parent.reset_counters(id,
+  :comments_count)` counts again. The parent's `comments_count` reads the column, and `save`/`update!` never write
+  it, so a parent loaded earlier cannot put back an old count. A missing or nilable column, a polymorphic
+  `belongs_to` and a model whose plural is not regular (name the column) are compile errors. A collection's
+  `delete` of a child that keeps a counter cache now runs its destroy callbacks, as for a soft-deletable child.
+- Inverse associations. A record that `has_many` or `has_one` loads (`all`, `find`, `find_by`, the `has_one` reader),
+  preloads, builds, creates or adds gets its `belongs_to` back to the owner set, so `user.posts.first.user` runs no
+  query and is `user` itself. Records read through a relation (`where`, `order_by`, `query`) and records of a struct
+  owner (a copy would go stale) get none. The `belongs_to` is found when the program compiles (the target's only one
+  with the association's foreign key that leads back to the owner; for `as:`, the polymorphic one of that name);
+  `inverse_of: :name` names it and `inverse_of: false` turns it off. `has_many` accepted `inverse_of:` before and
+  ignored it. A name that is no `belongs_to` of the target, leads to another model, uses another key or keeps no
+  record (`cache: false`), and `inverse_of:` on a struct owner, are compile errors.
+- Polymorphic associations. `belongs_to :commentable, polymorphic: [Post, Photo]` reads and writes
+  `commentable_id` and `commentable_type` (`foreign_key:` and `foreign_type:` name others) and returns
+  `Post | Photo | Nil`. The type column holds `Model.polymorphic_name` (the class name; a model may define its
+  own), and a type naming none of the listed models raises `InvalidAssociation`. `has_many ..., as: :commentable`
+  and `has_one ..., as:` read the other side and set and clear both columns on every write (`create`, `<<`,
+  `concat`, `remove`, `ids=`, `delete`, `nullify_all`, `dependent:`, `insert_<name>_all`). The `belongs_to`
+  preloads with one statement per model its records name; `has_many`/`has_one ..., as:` preload, join and
+  `where.missing` on both columns, and joining the polymorphic `belongs_to` raises `ArgumentError`. Missing
+  columns, an unlisted owner, a listed model with another key type and a through association over either side of
+  a polymorphic association are compile errors.
+- `has_many :tags, Tag, through: :taggings` and `has_one :author, Author, through: :post`: the records at the end of
+  an association of an association (through a has_many, has_one or belongs_to, whose source is any of them), read
+  with one statement (`WHERE id IN (SELECT ...)`) that keeps both models' default scopes and gives each target once.
+  `has_many` returns a relation (chainable, loaded once, `reload_<name>`), `has_one` the record or nil; `source:`
+  names the source association when the singular or plural of the name does not. Both preload (one statement for
+  the through rows, one for the targets) and `joins(:tags)` joins both steps. A wrong `through:` or `source:` name,
+  a source leading to another model or a through association of a through association is a compile error. They read
+  only: write the through model to link records.
+
+- `has_secure_password` (default `password`, or a named one such as `:recovery_password`): `password=` stores a
+  bcrypt digest in `<name>_digest` (left out of JSON and YAML) and keeps the password in memory only (never in the
+  database, JSON or YAML; `[FILTERED]` when inspected); `authenticate(password)` / `authenticate_<name>(password)`
+  return the record or nil (also for a malformed digest); rules for a password on create and after it was set to nil,
+  at most 72 bytes and a matching `<name>_confirmation` (`validations: false` skips them).
+  `CQL::ActiveRecord::SecurePassword.cost` sets the bcrypt cost (4 to 31). The class and bound `create!(**fields)`
+  refuse such an attribute at compile time, since they insert columns only and would drop the password.
+- `has_secure_token :name, length: 24`: a random Base58 token set when the record is inserted while it is nil or
+  empty (by `save` before validation, the instance and class `create!`, `find_or_create_by` and association
+  `create`; not `insert_all` / `upsert_all`), and `regenerate_<name>`, which saves a new one and keeps the old one
+  when the save fails.
+- Crystal enum properties on models (`property status : Status = Status::Open`). An enum is stored as its member's
+  underscored name in a text column (`"in_review"`, the spelling `enum_column` values use) and as its number
+  otherwise (as wide as the column; a `@[Flags]` enum refuses a text column), and read from either. Members are bound
+  the same way by keyword and typed `where` conditions, `create!`, `update!`, `update_all`, `update_columns`, `create_with`, `insert_all`,
+  `find_or_create_by` and `schema.update.set`; typed `pluck` reads them; the schema mapping check accepts an enum
+  property on a text or integer column. A stored value the enum does not have raises `DB::MappingException` naming
+  the members. Also reading a nilable enum through crystal-db (`rs.read(Status?)`), which raised before.
+
+- With `DirtyTracking`, what the last save wrote: `saved_changes` (`{old, new}` per attribute; an insert lists the
+  id and every value that is not nil), `saved_changes?`, `saved_change_to?(name)`, `saved_change(name)` and
+  `attribute_before_last_save(name)`, kept by `save`, `save!`, `update!` and the instance `create!`, left as they were
+  by a failed save or a write in place, put back when the save of a class model is rolled back and emptied by
+  `reload!`. Also
+  `changes_to_save`, `has_changes_to_save?`, `will_save_change_to?(name)`, `attribute_change_to_be_saved(name)`,
+  `attribute_in_database(name)` / `attribute_was(name)`, `restore_attributes` (all or the named attributes) and
+  `clear_changes_information`. An unknown attribute name raises `ArgumentError` listing the model's attributes.
+- `first_or_initialize`, `first_or_create` (saved with `save`: validations and callbacks run) and `first_or_create!`
+  on relations and model classes, and a block on them and on `build` that sets up a newly built record. A block for
+  a struct model fails to compile, since it would set up a copy.
+
+- `update_columns` / `update_column` write the given columns of a saved record, and set them on it, with no
+  validations, callbacks, timestamps or optimistic lock. `increment`, `decrement` and `toggle` change a number or a
+  flag in memory; `increment!`, `decrement!` and `toggle!` also write that column, a counter in one statement that
+  adds to the stored value (`views = COALESCE(views, 0) + ?`). They raise for an unsaved record, an attribute that is
+  not a column, a decimal the database would round, and `CQL::RecordNotFound` when the row is gone, and then leave
+  the record as it was. With dirty tracking the written columns count as saved.
+- Typed `pluck` and `pick` with a block, on relations, model classes and bound models: `User.pluck { email }` is
+  `Array(String)`, `User.pluck { {id, nickname} }` is `Array({Int64, String?})` and `pick { ... }` the first row or
+  nil, typed from the model's properties (a nullable property reads as `T?`), with a joined model's columns reached by
+  its association (`Post.joins(:user).pluck { {title, user.name} }`; after `left_joins`, `user.name.nullable` reads as
+  `String?`). Values are read as models read them (UUIDs from native values or text, decimals with `cql/decimal`).
+  A block that returns anything but the model's columns is a compile error. The typed DSL's nullable properties now
+  have column classes of their own (`CQL::DSL::NullableCol(T)`, `NullableTextCol`, `NullableJsonCol`), subclasses of
+  the non-null ones.
+- Association names are checked when the program is compiled: `joins`, `left_joins`, `preload`, `where.missing` and
+  `where.associated` take a literal name as a member of the model's new `Association` enum, so `User.joins(:post)`
+  stops the build with "Did you mean :posts?". The keys of nested joins (`joins(posts: :comments)`) are checked the
+  same way, the names below them when the call runs. A name known at run time only is passed as a String
+  (`joins(name.to_s)`), checked when the call runs. On a bound model (`Model.on(tx)`) names are still checked when the
+  call runs.
+- Keyword keys are checked against the model's columns when the program is compiled, as `order_by` already was:
+  `User.where(agee: 30)` stops the build with ``CQL: User has no column `agee` `` and the model's columns. Filters
+  take stored columns and `id`: `where`, `where.not`, `find_by`, `find_by!`, `find_sole_by`, `exists?`, `rewhere`,
+  `find_or_initialize_by`, `find_or_create_by`, `create_or_find_by`, `delete_by!`, `force_delete_by!` and an
+  association's `find`/`find_by`; so do `update_all`, `update_counters` and the class's `update!(id, ...)`, which write
+  to stored columns only. The other writes also take a property the database does not store
+  (`@[DB::Field(ignore: true)]` with a setter): `create_with`, `build`, `create!` and the instance's `update!`. The same calls on `Model.on(binding)` are checked. A qualified key
+  (`"posts.title":`) is checked when the query runs, and the Hash forms of the filters are not checked: they are how
+  a column the model does not map is named. `create!` on a model class checks the keys against the class that
+  includes `Model`, so a subclass's own properties are not taken there.
+- `last(n)` on relations and model classes: the last *n* records in the relation's order, read with the order
+  reversed and `LIMIT n` (or from the loaded rows; a relation with a window, grouping or DISTINCT reads its rows and
+  keeps the last *n*). `find(ids)`, `find(a, b, ...)`, `find!(ids)` and `find!(a, b, ...)` on relations and model
+  classes return the records with those primary keys in the order given, each once; `find!` raises
+  `DB::NoResultsError` naming the keys with no record. Keys are matched by value (a UUID in any spelling, integer
+  text for an integer key; a key out of the key type's range matches nothing) and read in chunks the database's
+  parameter limit allows; after `limit` or `offset` they are read in one statement, so the window applies to all of
+  them, and more keys than one statement can bind raise `ArgumentError`. `find(id)` keeps returning one nilable record. `Model.first(n)`
+  joins the class forms.
+- `cache_key`, `cache_version` and `cache_key_with_version` on relations and model classes. The key is the schema,
+  the table and the MD5 of the query's SQL and parameters (a lock, comments and hints leave it unchanged); the
+  version is the number of the model's records and their latest `updated_at`, read in one query over the relation
+  (its joins, order and window kept) reduced to its primary key and `updated_at`, counting distinct keys (a join
+  counts each record once, a select list is ignored), or the count alone without an `updated_at` column. A grouped
+  relation, and a DISTINCT one with a window, raise `ArgumentError`.
+- `annotate("comment", ...)` and `optimizer_hints("HINT", ...)` on `CQL::Query`, relations and model classes:
+  `/* comment */` after the statement and `/*+ HINT */` after `SELECT` (new dialect hooks `format_annotation` and
+  `format_optimizer_hints`). Text containing `/*`, `*/`, line breaks or control characters raises `ArgumentError`.
+  `merge` keeps both; `unscope(:annotate)` and `unscope(:optimizer_hints)` drop them, and so does `only` unless named.
+- `lock` (`lock(:share, nowait: true)`, `lock(skip_locked: true)`, `lock(false)`), `from(subquery)`, `with(name,
+  source)` and `explain` on relations and model classes. `from` aliases the subquery as the model's table, so the
+  relation's columns, conditions and order resolve against it; it replaces the relation's select list and raises
+  `ArgumentError` on a relation that already joins. Counts and aggregates of a locked relation leave the lock out
+  (PostgreSQL refuses `FOR UPDATE` beside an aggregate); `exists?` keeps it. A relation given to `from` or `with` is
+  read as `all` reads it (the model's own columns when joined). On `CQL::Query`, a column of a table queried through
+  `from(subquery, as: <that table>)` now resolves to the subquery instead of raising.
+- Nested joins: `Author.joins(posts: :comments)`, `joins(:profile, posts: [:tags, {comments: :votes}])` and the same
+  for `left_joins`, on relations and model classes. Each step joins on the previous step's table; a step shared by
+  several paths is joined once.
+- `update_counters(views: 1, flags: -1)` on relations and `Model.update_counters(id_or_ids, ...)`,
+  `Model.increment_counter(:views, id, by: 1)` and `decrement_counter`: atomic `col = COALESCE(col, 0) + ?` updates
+  with no validations, callbacks or timestamps; only number columns, and a version column goes up by one.
+  `CQL::Update#increment` builds the same setter
+  (`Expression::Increment`).
+- Grouped aggregates as a `Hash`: `grouped_count`, `grouped_sum`, `grouped_average`, `grouped_minimum` and
+  `grouped_maximum` on a grouped relation (`Post.group(:status).grouped_count(keys: String)`), with the key type
+  (`keys:`, a `Tuple` type for several group columns) and value type (`as:`) given. `calculate(:sum, :views)` names
+  the aggregate (`count`, `sum`, `average`, `minimum`, `maximum`). `Executable#each_row` yields the result set at
+  each row. `none` keeps the relation's group, so grouped aggregates on it answer `{}`.
+- NULLS placement in ordering: `order_by(score: :desc_nulls_last)` (also `asc_nulls_first`, ...), as `NULLS FIRST` /
+  `NULLS LAST` on PostgreSQL, CockroachDB and SQLite (3.30 or later) and as an `IS NULL` sort term on MySQL; `reverse_order` flips it.
+  An unknown direction raises `ArgumentError`.
+- `in_order_of(column, values, filter: true)` on relations, model classes and `CQL::Query`: orders by the values'
+  positions with a `CASE` whose values are bound, and keeps only those rows unless `filter: false`. An order on the same column replaces it (orders are kept one per column).
+- `take`, `take(n)` and `take!`, `sole` and `find_sole_by` (raising `CQL::SoleRecordExceeded` when more than one row
+  matches), `create_with`, `build`, `find_or_initialize_by`, `find_or_create_by` and `create_or_find_by` on relations
+  and model classes. A record built or created through a relation takes its equality conditions
+  (`where(role: "admin")`), then the `create_with` attributes, then the given ones. `create_or_find_by` inserts in a
+  savepoint and reads the existing row after a `CQL::RecordNotUnique`. `find_or_create_by` and `create_or_find_by`
+  insert only those attributes, as `create!` does. On a relation, `take(n)` is now a `LIMIT n` query instead of
+  `Enumerable#take` over the loaded records.
+
+- `readonly` on relations and model classes (`Post.readonly.where(...)`): the records it reads raise
+  `CQL::ReadOnlyRecord` on `save`, `update!`, `touch`, `delete!`, `force_delete!`, `restore!`, `Model.update!(record)`,
+  `Model.create!(record)` and a collection's `delete(record)` (a many-to-many one when it deletes the target), and the relation refuses `update_all` and `delete_all`; `readonly(false)` lifts
+  it, and `merge`, `or` and `and` keep it from either side. `record.readonly!` and `readonly?` mark and test one
+  record; `CQL::Query#readonly?` carries the flag. Records loaded by `preload` or through associations are not marked.
+- `rewhere(**pairs)` replaces the conditions on the named columns (a `default_scope`'s included) and keeps the others;
+  `reselect(*columns)`, `regroup(*columns)` and `only(*parts)` on relations and model classes. `CQL::Query` gains
+  `rewhere` and `only`.
+
+- `default_scope { where(published: true) }` on a model: every query starts with it, `find`, `has_one`/`belongs_to`
+  readers and `preload` included (such a model builds its find query on each call instead of reusing a rendered one).
+  Several apply in the order declared. Reading back a created row, `reload!`, `uniqueness:` checks and `dependent:`
+  deletes see every row; a lazily read `has_many` collection does not apply it. `Model.unscoped` starts a query
+  without default scopes or the soft-delete filter; `with_deleted` keeps the default scope.
+
+- `where` with no arguments: `User.where.not(role: "guest")` (the pairs ANDed, then negated), `where.not { ... }`,
+  `where.missing(:posts)` (a LEFT JOIN and an IS NULL) and `where.associated(:posts)` (an INNER JOIN). `CQL::Query`
+  gains `where_not`.
+- `or` and `and` between two relations of one model: `User.where(role: "admin").or(User.where { age > 65 })`. The
+  relations may differ only in their `where` and `having`, otherwise `ArgumentError`. A `where(**opts)` call with
+  an empty `opts` now returns this chain instead of raising "needs at least one condition".
+
+- Relations (`QueryBuilder`, and the rows of a column `select`) are `Enumerable`: `User.where(active: true).map(&.email)`,
+  `select { }`, `group_by { }`, `sum(&.age)` ... The first iteration, `to_a` or `load` reads the rows once and keeps them
+  on the relation (`loaded?`, `reload`); chain calls return a new, unloaded relation. Without a block a method keeps
+  its SQL meaning (`count`, `sum(:col)`, `find(id)`, `select(:col)`). `size`, `empty?`, `any?`, `many?`,
+  `includes?(record)`, `first(n)` and `first?` answer from the loaded rows, or with a `COUNT`/`EXISTS`/`LIMIT` query.
+  `User.first?` is added.
+
+- `update_all(**attrs)` on relations, association collections and model classes changes only the rows the relation
+  selects (conditions, joins, order, limit) and returns the rows changed (`Int64`; MySQL counts changed rows): `User.where { age > 65 }.update_all(retired:
+  true)`, `user.posts.update_all(published: false)`. No validations, callbacks or `updated_at`. The class's
+  `update_all(hash)` keeps its earlier meaning (one UPDATE over the whole table, returning `DB::ExecResult`).
+
+- `collection.query` (`user.posts.query`) is the association as a relation, a `QueryBuilder(Target)` scoped to the
+  parent; collections also take `where { ... }` typed blocks and `order_by`. `QueryBuilder#to_sql(generator)` returns
+  the SQL and parameters in another dialect, as `CQL::Query#to_sql(generator)` does.
+
+- Model classes offer every query method of `QueryBuilder(T)`: `User.joins(:posts)`, `User.left_joins(:profile) { ... }`,
+  `User.order_by(created_at: :desc)`, `User.where_primary_key(ids)` and `User.distinct_values(:role, as: String)` no
+  longer need `.query` in front. A spec fails when the relation gains a method the class lacks.
+
+- `validate :email, uniqueness: true` (also `uniqueness: {scope: :account_id | [:a, :b], case_sensitive: false}`):
+  one query through the record's binding for another row with the value; `nil` is not checked; the error type is
+  `:taken` (`email has already been taken`). When a unique index refuses a save whose columns are a uniqueness rule's
+  attribute and scope (two writers passed the check), `save` returns `false` with that error and `save!` raises
+  `ValidationError`, instead of `CQL::RecordNotUnique`. `eq_ignore_case(value)` on a column compares
+  `LOWER(column) = LOWER(?)` (new `Expression::EqualsIgnoreCase` node, `Dialect#format_equal_ignore_case`).
+- `after_commit` and `after_rollback` callbacks, with `if:`, `unless:` and `on: :create | :update | :destroy`.
+  `after_commit` runs once the outermost transaction around a `save` or `delete!` commits (a savepoint that commits
+  hands it on), at once when there is none; `after_rollback` runs when the transaction or savepoint around the write
+  rolls back, after CQL restored the record. Exceptions from either are logged, not raised. Neither runs inside a
+  transaction CQL did not begin (a lent `DB::Transaction`). `Schema#on_commit { }` registers such a block directly;
+  it runs at once outside a transaction. `Model.destroy_callbacks?` counts the ones that run for a destroy, so
+  `delete_all` loads those records and runs them.
+- `around_save`, `around_create`, `around_update` and `around_destroy` callbacks: a method that takes a block and
+  yields to run what it wraps (`around_save`: the write and its `after_create` / `after_update`; `around_create` /
+  `around_update`: the `INSERT` or `UPDATE`; `around_destroy`: the `DELETE`, or a soft delete's `UPDATE`). Not yielding
+  stops the operation (`save` returns `false`, `save!` raises `CQL::RecordNotSaved`, `delete!` returns `false`); the
+  first declared, a parent's in a subclass, is outermost. They take `if:` and `unless:`, and `around_save` takes `on:`.
+  They run inside the save's transaction, after every `before_*` callback (Rails opens `around_save` before
+  `before_create`). `record.run_around_callbacks(type, context = nil) { }` runs a block inside them;
+  `Model.destroy_callbacks?` counts `around_destroy`.
+- Conditions on validations and callbacks. `validate` takes `if: :method`, `unless: :method`, `allow_nil: true` and
+  `allow_blank: true` (the predicates then see a non-nil value, so `match:` works on a `String?`); every callback macro
+  takes `if:` and `unless:`, and `before_validation`, `after_validation`, `before_save` and `after_save` take
+  `on: :create | :update`. `validate_with :method` (with `on:`, `if:`, `unless:`) registers a method that calls
+  `errors.add`. Condition methods may be private; a condition that is not a method name, an unknown method, or an
+  option a macro does not take fails at compile time. A rule's getter is now read only when the rule runs in the
+  current context. `run_callbacks` takes an optional context (`:create` or `:update`); without one, `on:` callbacks
+  run. `Validator.validate` (generated per model) now takes the context and the rules' conditions.
+- `record.errors` is a `CQL::Errors` kept on the record: `add(field, message, type = nil)`, `errors[field]`,
+  `include?`, `added?`, `delete`, `merge!`, `details` (`{:email => [{error: :presence}]}`), `to_h`, `to_json`,
+  `messages`, `full_messages`, `attribute_names`, `group_by_attribute`, and the commonly used array methods (`each`,
+  `map` and the other `Enumerable` methods, `first`, `last`, `size`, `empty?`, `[0]`, `+`). An error added in `before_validation`, `after_validation` or a validator stops
+  `save` (and makes `save!` raise `ValidationError`). `Validations::Error` gains `type` (the predicate's name), and
+  models gain `invalid?`.
+- Constraint violations raise the same names on every database and driver: `CQL::RecordNotUnique`,
+  `CQL::InvalidForeignKey`, `CQL::NotNullViolation` and `CQL::CheckViolation`, modules that include
+  `CQL::StatementInvalid` (`message`, `constraint`, `table`), so `rescue ex : CQL::RecordNotUnique` works on SQLite,
+  MySQL, PostgreSQL and CockroachDB. The native PostgreSQL driver's `UniqueViolation`, `ForeignKeyViolation`,
+  `NotNullViolation` and `CheckViolation` include them and are otherwise unchanged; the `sqlite3`, `mysql` and `pg`
+  shards' errors become `CQL::ConstraintError` subclasses (`Unique`, `ForeignKey`, `NotNull`, `Check`; `kind`,
+  `columns`, and the driver's error as `cause`). Every statement run through `CQL::Execution.run` (queries, inserts,
+  updates, deletes, `schema.exec`, models) is translated by a new dialect hook `constraint_error`; a deferred foreign key
+  failing at `COMMIT` and SQL on a raw `DB::Connection` are not. Statement telemetry still records the driver's error.
+- `validation/migration_dsl_live_spec.cr` runs every verb of the migration DSL, and its inverse, against a live
+  server (SQLite, PostgreSQL, MySQL, CockroachDB), plus a `change` migration up and down through `Migrator` with
+  decimals and a generated column read back through a model. CI's live-dialect job runs it on each server.
+- `Migrator#pending?` and `Migrator#check_pending!`, which raises the new `CQL::PendingMigrationError` (a `MigrationError`; `pending` holds each `{version, name}`) when loaded migrations are not applied, and a `pending` task in `CQL::Tasks` that prints them and exits with 1, or with 0 when there are none.
+- `say`, `announce`, `say_with_time` and `suppress_messages` in a migration. `say "backfilling slugs"` writes `-- backfilling slugs` (`say "done", subitem: true` writes `   -> done`); `announce "backfill"` writes a heading with the class name; `say_with_time("backfilling") { ... }` adds the seconds the block took and `n rows` when it returns an integer, and returns the block's value; `suppress_messages { ... }` silences both. They write to the new `MigratorConfig#output` (`STDOUT`), where the migrator now also prints its tables, and `MigratorConfig#verbose: false` silences them. In a `change` that is rolled back, each line is written when the changes around it are undone.
+- `revert` in a migration. `revert { add_index :posts, :title }` undoes the changes of its block, last first, as a rollback of them would, and `revert CreateTags` undoes that migration (its `down`, or its `change` undone). When the migration that holds the `revert` is itself rolled back, the block runs as written, or the migration is applied again, at the place the `revert` has among the other changes. A change with no inverse raises `CQL::IrreversibleMigration` before anything of the block runs. A block's `change_table` verbs read the declared schema, as a rollback does, and a migration that reverts a concurrent index change needs `disable_ddl_transaction!` itself.
+- Views in migrations. `create_view :active_users, "SELECT ..."` and `drop_view :active_users, "SELECT ..."` (the query is what a rollback creates the view from) work on every database; `create_materialized_view`, `refresh_materialized_view(name, concurrently:)` and `drop_materialized_view` on PostgreSQL and CockroachDB (MySQL and SQLite raise their unsupported-feature error). In `change` each one reverses itself, or raises `CQL::IrreversibleMigration` before anything runs (`drop_view` without its query, `create_view ..., or_replace: true`); the same verbs are on the schema (`schema.create_view`). The query is a `String`, or a `CQL::Query` that binds no value. `schema.database.views`, `view?(name)` and `view(name)` (`CQL::Database::View`: `name`, `definition`, `materialized?`; `CQL::Database::ViewNotFound`) read them back, and the schema dump names each view in a comment (so the dump of a database that has views differs once from an earlier file, and `verify_schema_consistency` says so until the file is written again). The specs run all of it on SQLite and PostgreSQL; the MySQL and CockroachDB statements and catalog queries are generated and have not been run against a server.
+- PostgreSQL enum types in migrations. `create_enum :mood, %w[sad ok happy]`, `drop_enum :mood, %w[...]` (the values are what a rollback creates the type from), `rename_enum_value :mood, from:, to:` and `add_enum_value :mood, "great", before: / after:` (irreversible: PostgreSQL cannot remove a value; a value added in a transaction cannot be used before it commits), on PostgreSQL and CockroachDB; MySQL and SQLite raise their unsupported-feature error and point to `enum_column ..., values:`. A column of the type is `enum_column :mood, type: :mood` in a table block (`type:` and `values:` exclude each other; `array: true` makes it an array of the type) and `add_column :mood, String, enum_type: :mood` / `remove_column ..., enum_type:` in `schema.alter`; queries and models use it as a `String`. `schema.database.enums` and `enum?(name)` (`CQL::Database::EnumType`: `name`, `values`) read the types, a column reports its `enum_type`, and the schema dump writes `enum_column :mood, type: :mood` plus a comment per type (before, such a column was dumped as a plain string column: the dump of a database that has enum types differs once from an earlier file, and `verify_schema_consistency` says so until the file is written again). The specs run it on PostgreSQL with both drivers; the CockroachDB statements and catalog query have not been run against a server.
+- Extensions and namespaces in migrations. `enable_extension "pgcrypto"` (`CREATE EXTENSION IF NOT EXISTS`, the name always quoted, so `"uuid-ossp"` works) and `disable_extension` reverse each other, on PostgreSQL; CockroachDB, MySQL and SQLite raise. `create_schema :audit` and `drop_schema :audit` reverse each other, on PostgreSQL and CockroachDB; MySQL and SQLite raise. Neither drop writes `CASCADE`. `schema.database.extensions`, `extension?(name)`, `schemas` and `schema?(name)` read them back, and the schema dump names each enabled extension but `plpgsql` in a comment (so the dump of a database with extensions differs once from an earlier file). A table in another namespace (`table :"audit.events"`) is not supported: views and enum types take a qualified name, tables are reached through `search_path`. The specs run it on PostgreSQL; the CockroachDB statements have not been run against a server.
+- Generated columns. `generated: "price * quantity"` on `column`, the typed helpers and `add_column` declares a column the database computes (`GENERATED ALWAYS AS (...) STORED`; `AS (...) STORED` on CockroachDB), and `stored: false` one computed when read (`VIRTUAL`; PostgreSQL has stored ones only and raises, SQLite adds only virtual ones to an existing table and raises for a stored one). `default:` beside `generated:` raises `ArgumentError`. `remove_column ..., generated:` lets a rollback add the column back. `schema.database` reports `Column#generated` and `stored?`, and the schema dump writes the option. A model reads such a column through a nilable property and leaves it out of what `save`, `create!(record)` and `update!` write (also under dirty tracking and an optimistic lock); the record holds the computed value after `reload!` or a find. A statement that names the column to write (`insert.values`, `update.set`, `Model.create!(total: ...)`, `Model.update!(id, total: ...)`) raises `ArgumentError` naming it and its expression. The specs run it on SQLite and PostgreSQL; the MySQL and CockroachDB statements and the MySQL catalog query have not been run against a server.
+- Column types for table blocks and migrations. `time :opens_at` declares a time of day (`TIME`, with `precision:`), written and compared as text and read as `Time::Span` (text on SQLite). `timestamptz :seen_at` and `timestamp ..., zone: true` declare `TIMESTAMPTZ` on PostgreSQL and CockroachDB and the database's one timestamp type on MySQL and SQLite. `enum_column :status, values: %w[draft live]` is `ENUM(...)` on MySQL and a string column with the check `chk_<table>_<column>_values` elsewhere (`enum` is a Crystal keyword, hence the name). `array: true` on a column declares `<type>[]` on PostgreSQL and CockroachDB and raises on MySQL and SQLite; the query builder and models do not bind or read array values yet. In `schema.alter` and `change`: `add_column :opens_at, CQL::TimeOfDay`, `add_column ..., array: true` and `add_column ..., Time, zone: true`, each reversible through `remove_column` with the same arguments. `schema.database.columns` gives `array?`, `time_of_day?` and a MySQL enum's `values`, and the schema dump writes `time`, `array: true` and, for a MySQL `ENUM`, `enum_column` (elsewhere an enum column is dumped as the string column and check it is). A dialect of your own gets `TIME`, a check for enums and an error for arrays by default.
+- Constraint options and exclusion constraints. `deferrable: :deferred` (or `:immediate`) on `foreign_key`, `references`, `add_foreign_key` and `add_reference` writes `DEFERRABLE INITIALLY ...`, so a key is checked at commit (PostgreSQL, and SQLite in a table block; MySQL and CockroachDB raise). `add_foreign_key ..., validate: false` and `add_check ..., validate: false` add the constraint `NOT VALID`, without checking the rows the table holds, and `validate_foreign_key` / `validate_check` check them later with `VALIDATE CONSTRAINT` (PostgreSQL and CockroachDB; MySQL and SQLite raise). `add_exclusion "USING gist (room_id WITH =, during WITH &&)", name: :no_double_booking` and `remove_exclusion` add and drop an exclusion constraint (PostgreSQL only). All are reversible in a `change` migration; rolling back `validate_*` does nothing, and `remove_exclusion name:` alone raises `CQL::IrreversibleMigration`. `schema.database.foreign_keys` gives each key's `name` and, on PostgreSQL, `deferrable`; the schema dump writes `deferrable:` and leaves a note for a constraint that is still `NOT VALID`. `deferrable:` with `foreign_key: false` raises `ArgumentError`. A class of your own that includes `Expression::Visitor` must define `visit` for `Expression::AddExclusion` and `Expression::ValidateConstraint`, and a dialect of your own gets the PostgreSQL clauses by default.
+- Table comments, and changing comments. `schema.table :posts, comment: "..."`, `create_table :posts, comment: "..."` in a migration and `table_comment "..."` in a table block give a table a comment: `COMMENT ON TABLE` after the table on PostgreSQL and CockroachDB, `COMMENT='...'` in `CREATE TABLE` on MySQL. In `schema.alter`, `change_table_comment "..."` and `change_comment :column, "..."` change a table's or a column's comment later (`nil` removes it; MySQL restates the column with `MODIFY COLUMN`), and with `from:` (the comment it had) a `change` migration can roll them back; without it the rollback raises `CQL::IrreversibleMigration` naming `from:`. `Table#table_comment` reads the declared comment, `schema.database.table(:posts).comment` the one the database holds (PostgreSQL and MySQL; CockroachDB goes through the PostgreSQL query, which has not been run against a CockroachDB server), and the schema dump writes it as `table_comment`. SQLite keeps no comments: nothing runs there and the comments stay in the declarations. A class of your own that includes `Expression::Visitor` must now define `visit` for `Expression::ChangeComment`, `Expression::CommentOnTable` and `Expression::ChangeTableComment`.
+- Composite primary keys in the table DSL. `primary_key [:order_id, :line]`, written after its columns in a table block, declares `PRIMARY KEY (order_id, line)` on every database and makes the columns required. `Table#composite_primary_key` reads it back, a foreign key to the table without `references_columns:` points at it, and it follows `rename_column` in the declaration. A table has it or `primary`, not both. A model mapping one of its columns raises `CQL::ActiveRecord::SchemaMappingError`, and `Insert#last_insert_id` raises `ArgumentError` for it.
+- The missing halves of the migration DSL. `remove_reference :post` in `schema.alter` (and `remove_reference :comments, :post` in a migration) drops the foreign key, the index and the column `add_reference` adds; `remove_timestamps` drops `updated_at` and `created_at`; `drop_join_table :posts, :tags` drops the table `create_join_table` creates. Each takes the arguments (and, for the join table, the block) of its `add_` or `create_` form, which say what was there, so `change` rolls them back. On SQLite `remove_reference` needs `foreign_key: false`, as `add_reference` does. `references` in a table block now names its foreign key `fk_<table>_<column>` on every database, the name `add_reference` gives, so `remove_reference` finds it (a derived name that is no plain identifier, or longer than 63 characters, is left to the database). A key under another name, such as one the database named or one in a table created from a dumped schema file, is dropped with `remove_foreign_key "<name>"` first.
+- Polymorphic references. `references :commentable, polymorphic: true` in a table block, and `add_reference` / `remove_reference` with `polymorphic: true`, declare `commentable_id`, `commentable_type` (a string) and one index on `(commentable_type, commentable_id)`, without a foreign key. `to:`, `column:`, `on_delete:` and `on_update:` do not compile with it, and `foreign_key: true` raises `ArgumentError`. Models have no polymorphic association yet.
+- `belongs_to :user, User` derives its foreign key from the association's name (`:user_id`); `has_many` and `has_one` already derive theirs, from the owner's name. The third argument (or `foreign_key:`) still names another key, and every existing declaration compiles unchanged. When the model has no property of the derived name, the compile error says the key was derived and shows both fixes.
+- Migrators on MySQL take turns. `Migrator.new` and each batch of a run hold a session lock, `GET_LOCK('cql_migrations:<database>:<migrations table>', seconds)`, on one connection and release it when they end, so two deploys no longer apply the same migration at once. `MigratorConfig#lock_timeout` bounds the wait in whole seconds (`nil` waits up to a year) and raises `CQL::Migrator::Error` when it runs out. `MigratorConfig.new(session_lock: false)` turns the lock off. New dialect hooks `session_lock_sql`, `session_unlock_sql` and `current_database_sql`. Not run against a MySQL server here: the flow is tested on SQLite with stand-in statements.
+- Errors for a name that is not declared say what is. `CQL::UnknownTableError` (`table`, `schema`, `declared`) and `CQL::UnknownColumnError` (`column`, `table`, `declared`) name the schema or table, the closest declared name (`Did you mean :posts?`), the declared names and what to change; a model bound to an undeclared table is named in the message. `schema.fetch_table(name)` and `table.fetch_column(name)` are the lookups that raise them.
+- Exact decimal columns. `decimal :price, precision: 10, scale: 2` in a table block and `add_column :price, CQL::Decimal, precision: 10, scale: 2` in `schema.alter` (reversible with the typed `remove_column`) declare `NUMERIC(10, 2)`, `DECIMAL(10, 2)` on MySQL; `precision` must be 1 or more and `scale` between 0 and it. To the query builder a decimal value is decimal text (`where(price: "19.99")`), which the database reads as a number (MySQL compares such text with a `DECIMAL` as a float). Models hold it as a `BigDecimal` once `require "cql/decimal"` is loaded: an opt-in file, because `big` links libgmp and nothing else in CQL does. It reads the column on every driver (crystal-pg, the native PostgreSQL engine, SQLite, MySQL), binds a `BigDecimal` property as text, lets `where { price > BigDecimal.new("9.5") }` compare it, and makes `add_column :price, BigDecimal, ...` mean `CQL::Decimal`; a model with a `BigDecimal` property compiled without it stops with a message naming the require. PostgreSQL and CockroachDB keep every digit. SQLite stores a `NUMERIC` value as a 64-bit integer or float and the `mysql` shard reads a `DECIMAL` as `Float64`, so on those two saving a record (`save`, `create!(record)`, `update!`) refuses a decimal the database or driver would not hand back as written (more than 15 significant digits, unless they are a float's own shortest form such as `0.30000000000000004`; on SQLite a whole number that fits 64 bits is fine, and a model's decimal is bound there as that integer or float, not as text), with `SQLiteUnsupportedFeatureError` / `MySqlUnsupportedFeatureError`, instead of rounding it; reading never raises for it, and decimal text passed to `insert_all`, `upsert_all` or the keyword forms is not checked. `sum`, `avg`, `min` and `max` take `as:` on a model and on a query (`Product.sum(:price, as: BigDecimal)`, nil over no rows): the plain forms read an integer or a float, which a decimal aggregate is not on PostgreSQL. `schema.database.columns` reports a decimal as `type` `"BigDecimal"` with `precision` and the new `scale`. `CQL_VALIDATE_SCHEMA_MAPPINGS` expects a `BigDecimal` property for a decimal column. `change_column` to a decimal is not supported yet. MySQL and CockroachDB statements are generated, not run against a server here, and reading a MySQL `DECIMAL` into a `BigDecimal` rests on the shard's source (it decodes one as `Float64`), not on a run. A dialect of your own gets `NUMERIC` from the new hook `decimal_type`.
+- Column options `collation:`, `comment:` and `precision:`. `text :name, collation: "C"` (on `column`, `text`, `varchar` and `add_column`) writes `COLLATE` after the type: quoted on PostgreSQL and CockroachDB, bare on MySQL and SQLite; the name is validated, and a column that is not a `String` raises. `comment: "..."` (`column`, the typed helpers except `primary`, `lock_version` and `timestamps`, `references`, `add_column`, `add_reference`) is kept as `COMMENT ON COLUMN` on PostgreSQL and CockroachDB and in the column definition on MySQL; SQLite has no column comments and keeps it in the declaration only. `timestamp :seen_at, precision: 6` (also `timestamps`, `add_timestamps`, `column`/`add_column` with `Time`) declares `TIMESTAMP(6)` / `DATETIME(6)`, 0 to 6; on MySQL a current-time default follows it (`NOW(6)`), and SQLite's type is unchanged. `remove_column :c, String, comment: ...` sets the comment again when it is rolled back (on PostgreSQL it clears the comment in a statement of its own before the drop, which is what gives the rollback its statement). `Table#create_statements` now ends with the `COMMENT ON COLUMN` statements on PostgreSQL and CockroachDB. MySQL's `MODIFY` / `CHANGE COLUMN` (from `change_null`, `change_column`, `rename_column`) now restate the collation and the comment with the rest of the column. `schema.database.columns` reports `collation`, `comment` and `precision`, and the schema dump writes them. CockroachDB and MySQL statements and catalog queries are generated, not run against a server here; on CockroachDB write a collation it has (a locale such as `en`). A dialect of your own gets the PostgreSQL forms from the new hooks `timestamp_type`, `collated_type`, `commented_column`, `comment_on_column` and `current_timestamp(precision)`, and an `Expression::Visitor` of your own must implement `visit(CommentOnColumn)`.
+- One line for a column that points at another table: `references :post, on_delete: :cascade` in a table block declares `post_id`, its index and its foreign key to `posts`, and `add_reference :post` does the same in `schema.alter` (`add_reference :comments, :post` in a migration's `change`, which rolls it back). `to:` and `column:` name the table and the column when the regular English plural is wrong; `reference_column` / `add_reference_column` take both names written out. `add_timestamps` in `schema.alter` adds `created_at` and `updated_at` with the current time (not on SQLite, which raises). `create_join_table :posts, :tags` in a migration creates `posts_tags` with `post_id` and `tag_id`, their foreign keys and a unique index on the pair, and a block adds more columns. Names are derived only where regular English decides them; a word that could be guessed wrong (`:person`, a join table on `:courses`) does not compile and the error names the argument to pass. The key columns are `Int64` unless `type:` is given. On SQLite `add_reference` needs `foreign_key: false`, as `add_foreign_key` raises there. These are new method names on tables, `schema.alter` blocks and migrations: a helper of your own called `add_reference`, `add_reference_column`, `add_timestamps` or `create_join_table` in a migration class now has to be renamed, or it replaces them there.
+- Migrations can describe themselves once, in `change`, and CQL works out the rollback. New verbs on the migration: `create_table(name) { ... }` (declares and creates; undone by dropping), `drop_table(name) { ... }` (the block is what a rollback creates again; without a block the change is irreversible), `change_table(name) { ... }` (the `schema.alter` builder; undone by the inverse of each change, last first), every `schema.alter` method with the table first (`add_index :posts, :slug, unique: true`, `rename_table :posts, :articles`), `reversible { |dir| dir.up { ... }; dir.down { ... } }` and `execute(sql)`. Rolling back records the changes without touching the database and then undoes them; a change with no inverse raises `CQL::IrreversibleMigration` before anything runs. The rollback reads the schema as the migration left it (after `up` in the same process, or from the application's schema file), so a `change` that names a table or column which one of its later changes renames or removes cannot be rolled back and raises: split it, or write `up` / `down`. `up` / `down` migrations work as before.
+- Every change in a `schema.alter` block knows the change that undoes it. `CQL::AlterTable#inverse_statements(generator)` returns the SQL that undoes a block, last change first; the rollback of a `change` migration (above) runs it, `schema.alter` itself never does, and `up` / `down` migrations behave as before. A removal is reversible when it says what it removes: `remove_column :age, Int32, null: true` (with `index: true` its index goes and comes back too), `remove_index :email, unique: true, name: ...`, `remove_foreign_key columns: :team_id, references: :teams` (without a name it drops `fk_<table>_<columns>`), `remove_check "price > 0", name: ...`, `remove_unique [:a, :b], name: ...`; a change of value when it says what was there: `change_column :age, Int64, from: Int32` and `change_default :status, from: nil, to: "draft"`. A change that was not told enough raises the new `CQL::IrreversibleMigration` (a `CQL::MigrationError`), whose message names the argument to add. A custom `Expression::AlterAction` must now implement `inverse` (return `nil` for nothing to undo).
+- `schema.alter` changes constraints, defaults and nullability: `add_check` / `remove_check`, `add_unique` / `remove_unique`, `change_default(column, to:)`, `change_null(column, null, default:)` (the default fills rows holding NULL first) and `rename_index`. Names are derived when you give none (`chk_<table>_<8 hex digits of the condition>`, `uq_<table>_<columns>`), so the `remove_` call with the same arguments drops what the `add_` call made. Each also updates the table's declaration, and a rolled back `schema.alter` now restores a table's declared indexes and unique and check constraints as well as its columns. PostgreSQL does all of them and CockroachDB is sent the same statements (not run against a server here); a block refused before any statement runs leaves the declaration as it was on every dialect; MySQL does all but checks (`MySqlUnsupportedFeatureError`, as in a table block) and restates the column for `change_null`; SQLite raises `SQLiteUnsupportedFeatureError` for each, since it only does them by rebuilding the table. A dialect of your own gets the PostgreSQL statements from the new hooks `add_constraint`, `drop_constraint`, `change_default`, `change_null`, `rename_index` and `fill_nulls`, and an `Expression::Visitor` of your own must implement `visit` for `AddCheck`, `AddUnique`, `DropConstraint`, `ChangeDefault`, `ChangeNull`, `FillNulls` and `RenameIndex`.
+- One set of words for schema changes, the same in a table block and in `schema.alter`. In `schema.alter`: `add_index(columns, unique:, name:)` names the index `idx_<table>_<columns>` as `index` in a table block does, `remove_index(columns)` drops that name and `remove_index(name: ...)` a named one, `remove_column`, `add_foreign_key` (what `foreign_key` runs) and `remove_foreign_key`. `remove_index` with a name that matches no index drops nothing on SQLite and PostgreSQL (`DROP INDEX IF EXISTS`). In a table block: `unique` and `check`. Every column list takes one `Symbol` or an `Array(Symbol)` (`index :email`, `unique [:a, :b]`), and a `name:` a `String` or a `Symbol`.
+- `schema.database` (`CQL::Database`) reads what the live database holds: `tables`, `table?`, `table`, `columns`, `column?`, `primary_key`, `indexes`, `index?`, `foreign_keys`, `unique_constraints` and `checks`, on SQLite, PostgreSQL, CockroachDB and MySQL. Nothing is cached, and a read inside `schema.transaction` sees its DDL. A missing table raises `CQL::Database::TableNotFound`, which lists the tables there are. The value types are the schema dump's, now documented (`CQL::Database::Table`, `Column`, `Index`, `ForeignKey`, `UniqueConstraint`, `Check`). A table of your own named `database` is no longer reached as `schema.database`: use `schema.tables[:database]`.
+- Create and drop a database from CQL. `CQL::Database.create(url, adapter)`, `.drop(url, adapter, force: false)` and `.exists?(url, adapter)` need no schema (building one connects, so it cannot create what is missing); `schema.database.create`, `.drop` and `.exists?` do the same from the schema's URL. On a server they run over one short connection to the maintenance database (`postgres`, CockroachDB's `defaultdb`, none on MySQL) with the name quoted; on SQLite they create the file with its directories and delete it with its `-wal`, `-shm` and `-journal`. `create` and `drop` return `false` when there was nothing to do. `drop` raises the new `CQL::ProtectedEnvironmentError` when `CQL.config.env` is in the new `CQL.config.protected_environments` (`["production"]`), unless `CQL_ALLOW_DESTRUCTIVE=1` is set; `force: true` ends the sessions connected to the database on PostgreSQL 13 and later. Run live on SQLite and PostgreSQL 16; the MySQL and CockroachDB statements are generated only. A dialect of your own gets these through the hooks `database_admin`, `maintenance_database`, `database_exists_query`, `create_database_sql` and `drop_database_sql`.
+- Set up, seed, reset, dump and load a database from CQL. `schema.seeds { ... }` registers seed blocks and `schema.database.seed` runs them in one transaction. `schema.database.migrate` applies the pending migrations; `setup` also creates the database when it is missing and seeds it when it applied the database's first migrations. `CQL::Database.setup(url, adapter) { schema }` and `.reset(url, adapter, force: false) { schema }` do the same for a database that may not exist (the block builds the schema once it does); `reset` drops it first. `schema.database.structure_dump` returns the structure as SQL (`pg_dump`, `mysqldump`, or SQLite's own `sqlite_master`), followed by the rows of the migration ledger, and `structure_dump(path)` writes it; `structure_load(path)` runs such a file (`psql` in one transaction, `mysql`, or statement by statement in one transaction on SQLite), after which nothing is pending. `reset` and `structure_load` raise `CQL::ProtectedEnvironmentError` in a protected environment, like `drop`. CockroachDB raises `CQL::DialectError` for dump and load; the MySQL command lines are checked against a stand-in for the tool, not a server. See [Run Database Tasks](docs/how-to/migrations/database-tasks.md).
+- `CQL::Tasks.run(ARGV, url, adapter) { schema }`: the database tasks behind one entry point for a command-line program (`create`, `drop [--force]`, `setup`, `reset [--force]`, `seed`, `migrate`, `rollback [n]`, `redo`, `status`, `structure:dump [path]`, `structure:load [path]`, `help`). It writes to the `io` it is given and returns an exit code (0, 1 when the task failed, 2 for an unknown task or an argument the task does not take, refused before anything connects) instead of raising or exiting.
+- Adds `Migrator#status`: where every migration stands, as rows (`version`, `name`, `state`: applied, pending, or missing for a ledger row whose class is not loaded), oldest first. `print_status(io)` prints them as one table.
+- Partial, expression and concurrent indexes. `index` in a table block and `add_index` / `remove_index` in `schema.alter` take `where: "deleted_at IS NULL"` (a partial index on SQLite, PostgreSQL and CockroachDB; MySQL has none and raises `MySqlUnsupportedFeatureError`) and a `String` key for an expression, alone or beside columns (`index [:tenant_id, "lower(email)"], name: "idx_users_lower_email"`; a name is required, and MySQL gets a functional key part, `(lower(email))`). The condition and the expression are SQL written as given, like a check condition. `add_index ..., concurrently: true` and `remove_index ..., concurrently: true` write `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY IF EXISTS` on PostgreSQL and the plain statement elsewhere; a `schema.alter` block that holds one runs without a transaction, and raises `CQL::DialectError` naming `disable_ddl_transaction!` when one is open (`schema.alter` before sending anything). A partial index derives the same name as a full one on the same columns, so one of two such indexes needs a `name:`. Each reverses in a `change`: a concurrent build is undone by a concurrent drop. `CQL::Index` has `keys`, `expressions`, `expression?` and `where`. The MySQL and CockroachDB statements are generated, not run against a server here. A dialect of your own gets the options through the new hooks `create_index_statement`, `index_expression`, `concurrent_index?` and `drop_index_concurrently`.
+- `docs/reference/parity.md`: where CQL stands on 424 ActiveRecord features, each with the specs that prove it or the gap. It is generated from `parity/features.yml` by `script/parity/report.py`, which CI runs with `--check`. `benchmarks/orm_vs_raw_bench.cr` measures the ActiveRecord layer against hand-written crystal-db, statement for statement.
+- `Model.id_from(value)` reads a stored value (a join row's foreign key) as the model's key: integers are converted to the key's width, UUID text is parsed, anything else is `nil`.
+- `Query#select(column: :alias)` selects a column under another name (`users.name AS full_name`); the alias is validated as an identifier and aliased columns follow the plain ones in the select list.
+- Open-ended ranges in hash-style `where`: `where(age: 18..)` and `where(age: ..65)` render one bound.
+- `Update#where` and `Delete#where` accept ranges, like `Query#where`.
+- `CQL::Cache::TransactionAwareInvalidation#around(cache) { ... }` runs the invalidations marked inside the block when it returns and forgets them when it raises.
+- `CQL::Cache::KeySignature` builds the text cache keys are hashed from.
+
+### Deprecated
+
+- `where_like` (model class and relation), `where_gt` and `where_lt` (relation): use the typed block
+  (`where { name.like("%a%") }`, `where { age > 5 }`). `group_by(*columns)` (class and relation): use `group`. The
+  class's `distinct(column, as:)`: use `distinct_values`.
+  They still work and go in the next major version; `docs/reference/deprecations.md` lists every deprecated name.
+- `AlterTable#create_index(name, columns)`, `#drop_index(name)`, `#drop_column` and `#drop_foreign_key`, and `Table#unique_constraint` and `#check_constraint`: use `add_index`, `remove_index`, `remove_column`, `remove_foreign_key`, `unique` and `check`. They still work, warn at compile time, and go in the next major version. Mind `drop_index :idx_users_email` becomes `remove_index name: "idx_users_email"` (or `remove_index :email`): a positional argument of `remove_index` is a column. `add_column` keeps its `null: true` default for now; it becomes `null: false`, as in a table block, in the next major version, so write `null:` explicitly.
+
+### Changed
+
+- `CQL.connected_to` takes `role:`, `shard:` or both (`role` is no longer required), and the write prevention is
+  decided by the innermost block that sets it: a block with only `shard:` leaves it to the blocks around it.
+  `CQL.connected_to?` takes `role` and `shard:`, and raises `ArgumentError` with neither.
+- `Dog.create!(record)`, `Dog.update!(record)` and `Dog.update_with_lock!(record)` on a model subclass take only a
+  `Dog`: a parent record passed to them no longer compiles.
+- A model property named like a `has_many`'s count (`comments_count` beside `has_many :comments`) is now read by
+  `post.comments_count` instead of a `COUNT` query, and is a typed column (`where(comments_count: 2)` compiles); it
+  was left out of the model's columns before.
+- Saved records compare by class and primary key: `==` and `hash` treat a record and a copy read later (with other
+  attribute values) as equal. Unsaved records keep the type's own equality (identity for a class, values for a
+  struct).
+- A record deleted with `delete!` raises `CQL::DestroyedRecord` on `save`, `update!`, `touch`, `Model.create!(record)`
+  and the in-place writes, where `save` and `create!` used to insert the row again (its id is cleared). A soft-deleted record is not refused.
+- `joins`, `left_joins`, `preload`, `where.missing` and `where.associated` no longer take a Symbol held in a variable
+  (they took `Symbol` and checked it at run time): pass `name.to_s`, or a member of `Model::Association`. A model that
+  defines a constant `Association` of its own conflicts with the generated enum. An association whose name does not
+  come back from its CamelCase form (`:a_b`, whose member `AB` reads back as `ab`) cannot be written as a literal:
+  pass it as a String. Joining a `many_to_many` association (which `preload` takes) raises an error that says so,
+  instead of claiming the model has no such association.
+- A keyword key that is not a column of the model is a compile error (see Added). A filter on a column the model
+  does not declare takes the Hash form (`where({:legacy_flag => 1})`), and an unqualified key of a joined table,
+  which `User.joins(:posts).where(title: "x")` used to find at run time, takes its table (`where("posts.title":
+  "x")`). A write with a key that is not a property, which `update!`, `attributes` and `build` used to ignore, no
+  longer compiles: declare the property (with `@[DB::Field(ignore: true)]` and a setter when the database does not
+  store it).
+- `find` and `find!` given an `Array` return `Array(T)` (the records with those keys); before, an array argument
+  fell through to `where_primary_key(keys).first` and returned one nilable record.
+- `Query#order_by` holds `Hash(BaseColumn, Expression::Ordering)` instead of `Hash(BaseColumn, OrderDirection)`, and
+  `Expression::OrderBy` takes that hash only (the `Hash(Column, OrderDirection)` overload is gone). Code that
+  writes the hash directly uses `Expression::Ordering.asc` / `.desc` / `.parse(:desc_nulls_last)`.
+- `Model.find_or_create_by` goes through the model's query: the record it inserts takes a `default_scope`'s equality
+  conditions, and the lookup applies the scope (as `find_by` already did). It still inserts as `create!` does, without
+  validations or callbacks.
+
+- A relation's `to_a` and `each` read the rows once and reuse them (`to_a` returned a fresh query's result each time);
+  call `reload` to read again, or `all`, which still runs the query on every call. `size` returns `Int64`, and
+  `size`, `empty?`, `any?` and `many?` answer from the loaded rows once a relation is loaded. `PartialBuilder` (the
+  relation a column `select` returns) takes the row type as a second argument: `PartialBuilder(User, User::Row)`.
+
+- An association collection's `where`, `order`, `limit` and `offset` return the scoped `QueryBuilder(Target)` instead
+  of a `CQL::Query`, so typed blocks, `order_by`, `pluck`, scopes and every other relation method chain after them.
+  `.all(Post)`, `.first(Post)` and `.to_sql(generator)` keep working; `.all` alone now returns the targets and `.count`
+  an `Int64` (it was a query to `.get`). Code that typed the result as `CQL::Query` or used another `CQL::Query`-only
+  method takes `.query` on the result. `to_sql` without an argument now returns the SQL `String` (`to_sql_with_params`
+  gives `{sql, params}`). Like the collection before, the relation does not add a soft-deletable target's
+  `deleted_at IS NULL` filter.
+
+- The instance `delete!` (soft delete: `delete!`, `force_delete!`) runs `around_destroy`, the delete and
+  `after_destroy` in one transaction, a savepoint inside an open one, as `save` does: an `after_destroy` that raises
+  puts the row back, and `DB::Rollback` from it makes `delete!` return `false`. Each `delete!` outside a transaction
+  now sends `BEGIN` and `COMMIT`.
+- `record.errors` no longer runs the rules on every call: it holds what the last `valid?`, `validate!` or `save`
+  found (a record never validated is validated when it is first read), so call `valid?` again after changing an
+  attribute. It returns `CQL::Errors` instead of `Array(Validations::Error)`; code that types it as an array uses
+  `.to_a` (also for `Array` methods it lacks: ranges in `[]`, `sort!`, `index`). `Validations::Errors`, a class that
+  forwarded to an array, is now an alias of `CQL::Errors`. Two `Validations::Error`s are equal when their field and
+  message are. A struct model's `==` and `hash` now also compare the record's errors.
+- A constraint violation from the `sqlite3`, `mysql` or `pg` shard is raised as a `CQL::ConstraintError` (see Added)
+  instead of the driver's `SQLite3::Exception`, bare `Exception` or `PQ::PQError`, which is now its `cause`. Rescue
+  `CQL::RecordNotUnique` and the other new names, or `CQL::Error`.
+- On SQLite, `schema.database.columns` and the schema dump now list generated columns (they read `pragma_table_xinfo`). Before, such a column was left out, and an index on it was left out of the dump with a note. The dump of a table that has one differs once from an earlier file.
+- `Table#time` is now the helper that declares a time of day, so a column named `time` is no longer reached as `schema.events.time`: use `schema.events.columns[:time]`, as for a column named `text`, `date` or `json`.
+- The schema dump writes a composite primary key as `primary_key [...]` after its columns. It used to write `unique [...]` with a comment, so a database rebuilt from the file had a unique constraint in place of its primary key. The key's columns are written as required, also where SQLite let them be null.
+- Removing a column in `schema.alter` (`remove_column`, `remove_reference`) also removes, from the table's declaration, the declared indexes, foreign keys and unique constraints that name the column; they used to stay and describe a column the declaration no longer had. A rolled back transaction restores the declared foreign keys with the rest; a migration rolled back with `down` declares only the column again.
+- On MySQL the migrator now needs a second connection, because its lock keeps one for the run: a pool of one (`max_pool_size=1`), which worked before, raises `CQL::Migrator::Error` from `Migrator.new`; raise it to 2 or more, or pass `MigratorConfig.new(session_lock: false)` to run unlocked as before. Migrators that used to run side by side on MySQL now wait for each other, up to `lock_timeout` (60 s by default).
+- An undeclared table or column raises `CQL::UnknownTableError` (a `CQL::Schema::Error`) or `CQL::UnknownColumnError` wherever it is looked up, in place of `KeyError: Missing hash key` (`schema.<name>`, `table.<name>`, `Model.table_column`, every use of a model bound to an undeclared table), `ArgumentError` (`insert.into`, `update.table`, `delete.from`, `query.from`, an unknown column in `values`, `set`, `where` or `select`) and `CQL::Error: Unknown column: <name>` (`update!`, `update_columns`, `touch`). Code that rescues `KeyError` or `ArgumentError` around these calls must rescue the new classes or `CQL::Error`; the messages changed everywhere. `schema.tables[:name]` and `table.columns[:name]` are plain hashes and still raise `KeyError`. A filter block naming a table the query does not read from raises `ArgumentError` instead of a bare `Exception`. The messages list the declared names (up to 12) and the closest one: do not send them to a caller you would not show the schema to. A name longer than 64 characters is cut in the message and gets no suggestion. A qualified column whose alias the query lacks (`"x.name"`) and `insert_all` rows with an unknown column still raise `ArgumentError`. Inside a scope the two errors pass through as they are, as an `ArgumentError` does, instead of being wrapped in `ScopeError`. `with_optimistic_lock(column:)` naming a column the table lacks raises `CQL::UnknownColumnError` (it was `CQL::Error: Specified version column ... not found`). The docs said `rename_column` raises `KeyError` for an unknown column; it raises `CQL::Error`, as before.
+- `schema.database.indexes` and `SchemaDump` read partial and expression indexes on SQLite and PostgreSQL instead of leaving a note: `Database::Index` has `where`, `expressions`, `partial?` and `expression?`, `columns` holds every key in order (an expression's text for an expression), and the dump writes `index [:a, "lower(b)"], name: "...", where: "..."`. `index?` is now true for such an index (also for a partial one: read `where` when the index must cover every row), and a schema file dumped again gains those lines. PostgreSQL reports the text as it stores it (`(deleted_at IS NULL)`, `lower((email)::text)`). On MySQL an expression index still leaves a note (not verified against a server).
+- Rolling back a migration with `disable_ddl_transaction!` runs its `down` alone, outside the migration lock and any transaction, the way `up` runs; it ran inside the rollback's transaction, where PostgreSQL refuses `DROP INDEX CONCURRENTLY`. A rollback of several migrations is one transaction per run of migrations between such ones, so a failure keeps what was rolled back before it.
+- `schema.alter` evaluates its block before it opens the DDL transaction (it opened the transaction first). A block that raises opens none; the declaration is put back as before. A statement the block runs itself (`execute`, `schema.exec`) now runs before the block's DDL and outside its savepoint: outside a surrounding transaction it stays when the DDL fails.
+- `SchemaDump` writes `decimal :price, precision: 10, scale: 2` for a `NUMERIC` / `DECIMAL` column, where it wrote `text` (an unknown type), and `schema.database.columns` reports such a column's `type` as `"BigDecimal"` instead of `"String"`. A schema file dumped earlier still declares the column as text; dump again to get `decimal`.
+- `CQL::BaseMigration#up` and `#down` are no longer abstract: without them a migration runs or undoes `change`. A migration with `up` and no `down` now compiles and raises `CQL::IrreversibleMigration` when rolled back (so a misspelled `down` is no longer a compile error); one with neither `change` nor `up` raises `CQL::MigrationError` when applied. A migration class of your own that defines a method named like one of the new verbs (`create_table`, `execute`, `add_column`, ...) overrides it.
+- `SchemaDump` writes `unique [...]` and `check "..."` where it wrote `unique_constraint` and `check_constraint`. A schema file dumped earlier still compiles, with deprecation warnings; dump again to clear them.
+- The native PostgreSQL driver honours `auth_methods` (`cleartext`, `md5`, `scram-sha-256`, comma-separated) instead of ignoring it: when the server asks for a method the list leaves out, the connection fails with `CQL::Postgres::AuthenticationError` before any credential is sent. Naming only `scram-sha-256` stops a downgrade to MD5 or cleartext. It limits what the client sends: a server that asks for no password (trust) is still accepted. A URL without `auth_methods` answers every method, as before. **This changes connections opened through `CQL.configure`**: `config.postgres.auth_methods` defaults to `scram-sha-256,md5` and is added to the URL, so a server that asks for a cleartext password (CockroachDB can, depending on its version and how the password is stored) is now refused until you set `config.postgres.auth_methods = "cleartext"` (or add it to the list). An unknown or empty method name raises `ArgumentError`, from `config.validate!` or when the URL is parsed.
+- `save` and `save!` run the write and the `after_create`/`after_update`/`after_save` callbacks in one transaction (a savepoint inside an open one): a callback that raises rolls the row back, and a `DB::Rollback` from one makes `save` return `false`. Each `save` outside a transaction now sends `BEGIN` and `COMMIT` around its statement and publishes transaction telemetry events. Those callbacks therefore run before `COMMIT`, and a `DB::Rollback` raised in one no longer reaches a transaction of yours around the `save`. A record bound to a bare `DB::Connection` is written as before, without a transaction.
+- Loading CQL no longer builds the shared configuration: `CQL::Configure.configured?` is `false` until the first `CQL.configure` or `CQL.config` call, or the first logged line.
+- `create_table_prefix`, `drop_table`, `alter_table` and `format_limit_offset` have default implementations in the dialect modules (the SQL all three built-in dialects shared); a dialect of your own no longer has to define them.
+- `Collection#ids` and `ManyCollection#ids` return an array of the target's key type, `ids=` and `<name>_ids=` take any array of ids, and `delete(id)` takes an `Int`, `String` or `UUID` instead of the owner's key type.
+- Assigning attributes from a hash converts a number of another width instead of dropping it: any integer into an integer attribute (`OverflowError` when it does not fit), an integer or `Float32` into a `Float64` attribute.
+- `delete_all` on a model with destroy callbacks or `dependent:` strategies reads the matching ids once and then loads and deletes 500 records at a time (`delete_all(batch_size: 100)` changes that), instead of loading every record first. The order, a `limit` and the single transaction are kept; a record a join repeats is deleted and counted once. A batch never exceeds the dialect's bind limit.
+- An unknown or ambiguous column in a `having { }` block raises the same `ArgumentError` messages as the query's other clauses (they no longer end in `(HavingBuilder)`). `Expression::HavingBuilder.new`, which `having` calls for you, takes a column resolver proc instead of the query's table map.
+- The migrations table has one default name, `cql_schema_migrations`: `CQL.configure` (`migrations_table`, `migrator_config_for`) no longer defaults to `schema_migrations`, or `test_migrations` in the test environment, while `MigratorConfig` said `cql_schema_migrations`. **A database migrated under an earlier default keeps its ledger**: when `cql_schema_migrations` does not exist (or holds no row while the earlier table does) and a `schema_migrations` or `test_migrations` table with CQL's ledger columns does, the migrator records there and logs a warning once per process; nothing is renamed or run again. A database where both hold rows records in `cql_schema_migrations`: merge the rows by hand first. Set `migrations_table = :schema_migrations` or rename the table to silence it. A name you set is used as it is. `Dialect#table_columns_query` is the new hook this reads through (nil by default, which turns the lookup off for a dialect of your own).
+- `SchemaDump` writes what it used to drop: every index (`index [...]`, with `unique: true` and its name), multi-column `UNIQUE` constraints (`unique`), `CHECK` constraints (`check`), and the columns of a composite primary key, which were left out of the table altogether (they are now ordinary columns plus a `unique` line in key order and a comment, as the table DSL has one-column primary keys). MySQL dumps report uniqueness and indexes for the first time. What the DSL cannot write (a partial, expression, descending, prefix, `INCLUDE` or non-B-tree index, a name its DDL cannot keep, any `CHECK` on MySQL) leaves a `#` comment in the table's block and a warning in the log. **A dump changes once for a table with a one-column unique index**: it is written as `index [:col], unique: true` (keeping its name) instead of `unique: true` on the column; a one-column `UNIQUE` constraint stays `unique: true`.
+- `SchemaDump` reads a database through the inspector its dialect names (`Dialect#schema_inspector`, one class per database under `src/schema_dump/`) instead of branching on the adapter. Dumps are unchanged; a dialect of your own that does not define the hook cannot be dumped, as before.
+- `Dialect` has a new abstract `table_exists_query`, which `Migrator.ready?` uses instead of an adapter `case`: a dialect of your own must implement it.
+- `Query#unscope` raises `ArgumentError` for a scope it does not know instead of ignoring it, and accepts `:lock`.
+- An `INSERT` that names no column renders `DEFAULT VALUES` (`() VALUES ()` on MySQL) for one row. Without a row or a query, `to_sql` raises `ArgumentError`; it used to render `INSERT INTO t ()`, which no supported database accepts for zero rows.
+- `Update#to_sql` raises `ArgumentError` when no column is set. Setting a column twice keeps the last value in the first position instead of rendering the column twice.
+- `where` with no conditions (`where({} of Symbol => DB::Any)`) raises `ArgumentError` on queries, updates and deletes; it used to raise `NilAssertionError`.
+- `Query#select(column: value)` raises `ArgumentError` unless the value is a Symbol alias or an array of columns; a String alias is not accepted. A column named `count`, `sum`, `avg`, `min` or `max` cannot be aliased this way: those keys are the aggregates.
+- A name containing a dot is read as `alias.column`, split at the last dot, for a Symbol key (`"b.name":`) as it already was for a String.
+- `Update#with_optimistic_lock` replaces an explicit setter of the version column with its own increment instead of rendering the column twice.
+- `ON CONFLICT` on an `INSERT` that names no column raises `ArgumentError` instead of being dropped.
+- `Dialect#auto_increment_primary_key`, `#define_foreign_key`, `#define_unique_constraint` and `#define_check_constraint` take a trailing `quote : Bool = false`. A dialect of your own that overrides one of them must accept it.
+- `Expression::Visitor` has new abstract `visit` methods for `Expression::CreateView`, `DropView`, `RefreshMaterializedView`, `CreateEnum`, `DropEnum`, `AddEnumValue`, `RenameEnumValue`, `EnableExtension`, `DisableExtension`, `CreateNamespace` and `DropNamespace`: a class of your own that includes it must implement them.
+- `Expression::Visitor` has a new abstract `visit(node : Expression::AliasedColumn)`: a visitor of your own must implement it.
+- `Migrator#redo` applies again only the migration it rolled back. It used to run `up`, which also applied every other pending migration (it still does when nothing is applied yet).
+- `Model.transaction(tx)` opens its savepoint through the schema, so it publishes transaction telemetry events (`nested: true`), and a closed `tx` raises `CQL::Error` ("Transaction is closed").
+- `Model.page` and `Repository#page` raise `ArgumentError` for a page or page size below 1 instead of sending a negative `OFFSET`.
+- Cache keys from `Cache.generate_cache_key`, `FragmentCache#generate_query_key`, `#generate_fragment_key` and `CacheKeyBuilder#build` hash each parameter with its type and length. Keys computed by earlier versions no longer match, so entries cached before the upgrade are not read again and expire by their TTL.
+- `FragmentCache` stores each value in a JSON envelope with its strategy's metadata and consults the strategy on every read: a stale entry is deleted and read as a miss. Values stored by earlier versions read as misses. A `TimestampInvalidation` max age (1 hour by default) now caps an entry whatever its TTL.
+- `TransactionAwareInvalidation` keeps pending keys and tags per fiber: `execute_pending_invalidations` and `clear_pending_invalidations` act on the calling fiber's marks only.
+- `RedisCache#clear` and `#size` use `SCAN` instead of `KEYS`. `RedisCache#increment_version` raises when Redis fails instead of returning 1.
+- `RedisCache::Config#command_timeout` is applied to the connection, and `reconnect_attempts: 0` turns reconnecting off (any other value leaves it on).
+- `FragmentCache#fragment_cached?` reads the entry (it counts as a hit or a miss and deletes a stale entry) instead of only asking whether the key exists.
+- `RedisCache#tag_cache` returns `false` for a key that does not exist, like `MemoryCache`, and tags in one atomic script.
+
+### Fixed
+
+- A model subclass queries as its own class: `Dog.query`, `where`, `first!`, `find!`, `create!`, `find_or_create_by`,
+  `page`, `build`, `update!` and inherited scopes read and return `Dog` records (they built the parent's relation and
+  returned parent instances), and so do `Dog.on(binding)`, the block forms (`each`, `find_each`, `find_in_batches`,
+  `first_or_create`, ...) and the writes `DirtyTracking` and `OptimisticLocking` replace; a bulk `delete_all` through
+  them runs the subclass's callbacks, and `dog.create!` writes through `Dog`. A model that has
+  subclasses compiles with association names on its class methods (`Animal.preload(:owner)`, `joins`, `left_joins`,
+  `eager_load`, `Animal.on(binding)...`), `order_by`, `select(:col)`, `where.missing` and bulk inserts: each failed with
+  `undefined constant T::Association` (or `T::Row`), as Crystal finds no constant through a class that has
+  subclasses. On a relation of such a model a literal name still does not compile; pass a String
+  (`Animal.where(...).preload("owner")`) or put the name on the class method first.
+- A struct model with `DirtyTracking` is clean after the instance `create!` (`record.create!`); only the copy the
+  insert used was before, so its next `save` sent every column again.
+- A typed join block through a bound model (`User.on(binding).joins(:posts) { posts.title == "x" }`, and `left_joins`)
+  compiled to an undefined-method error: `method_missing` forwarded the block without its column scope. A spec now
+  requires a forward on the class and on the bound model for every typed-block relation method.
+- `Model.on(binding).order_by { ... }` returned the rows unordered (the relation has no block form, so the block was
+  dropped). It is removed: use `order_by(name: :desc)`.
+- A model subclass no longer adds its callbacks, validations, validators and `dependent:` associations to its parent. Before, `class Admin < User` with a `before_save` of its own put that method on `User`'s list, so `User` failed to compile (or ran the subclass's methods), and a subclass's rules were checked on every `User`. Each class now keeps its own lists; a subclass runs the parent's first, then its own, and the parent never runs a subclass's. A callback, validator or association registered more than once along the class chain (in one class too, which ran twice before) runs once. A model class that defines `macro inherited` of its own keeps CQL's hook: both run.
+- `schema.database.table`, `columns` and the schema dump raised on a live MySQL 8.0 server (`not supported read`: the driver
+  cannot read `INFORMATION_SCHEMA.COLUMNS.DATA_TYPE` as MySQL 8 sends it) and on a live CockroachDB server
+  (`ColumnTypeMismatchError`: CockroachDB reports `numeric_precision` and the other precisions as INT8). Both
+  queries now cast the column, and both servers read back.
+- `remove_unique`, and rolling back `add_unique`, on CockroachDB sent `ALTER TABLE ... DROP CONSTRAINT`, which
+  CockroachDB refuses for a UNIQUE constraint. They now send `DROP INDEX <table>@<name> CASCADE` (new dialect hook
+  `drop_constraint_statement`). CockroachDB refuses a `DROP INDEX` of a unique constraint without `CASCADE`, and with it
+  also drops a foreign key that relies on the constraint, where PostgreSQL refuses: drop such a key first.
+- On MySQL, `schema.database.tables`, `table?` and the schema dump listed views as tables (they read `SHOW TABLES`), so a dump declared each view as a table. They now leave the views out (`INFORMATION_SCHEMA.TABLES`; not run against a MySQL server here); views are in `schema.database.views`.
+- `add_column :balance, CQL::Decimal` and `remove_column :balance, CQL::Decimal` without `precision:` or `scale:` built a column of no SQL type and raised `KeyError` when the statement was generated; they now add and remove a bare `NUMERIC` / `DECIMAL`.
+- The tables `Migrator` prints (`print_applied_migrations` and its siblings) keep their right border in line: a migration name was not padded to the column, a name over 45 characters overran it, and the status mark was centred counting its colour codes.
+- `rename_index` with a schema-qualified old name (`rename_index "audit.by_price", :price_lookup`) now renames the index in the table's declaration too; it renamed it only in the database.
+- `where_primary_key` (and what uses it) on a query that joins a table with a column of the same name as the model's key filters by the model's key instead of raising `ArgumentError` ("ambiguous").
+- `delete_all` on a `distinct` query with a limit or offset reads the ids from a select of the model's own columns instead of `SELECT DISTINCT id ... ORDER BY other_column`, which PostgreSQL refuses. An order by a joined table's column is still refused there (generated SQL checked; not run against a PostgreSQL server).
+- `per_page`, `after_cursor`, `before_cursor` and `paginate_by` on models, and `Repository#per_page`, raise `ArgumentError` for a limit below 1. SQLite reads a negative `LIMIT` as no limit, so `per_page(-1)` returned the whole table.
+- `RedisCache#set` and `#set_multi` drop the tags of the value they replace, as `MemoryCache` does: invalidating an old tag no longer deletes the new value. `set_multi` without a TTL sends one `SET` per entry instead of one `MSET`.
+- A transaction whose `BEGIN` fails no longer leaves its connection marked as in a transaction. Before, crystal-db kept the mark, and the next `transaction` on that pooled connection raised `There is an existing transaction in this connection` until the connection was closed.
+- Native PostgreSQL engine: `checkout_timeout=0` (no deadline) no longer makes the pool drop every connection it resets on return. The reset statement and the rollback of a transaction left open ran with a zero timeout, which expired at once; they now run under the connection's `query_timeout` (none by default).
+- `RedisCache#clear` and `#size` match their key prefix literally. A prefix with `*`, `?`, `[` or `\` was read as a `SCAN` pattern and could count and delete another cache's keys.
+- `Migrator#redo` applies its migration again when an older migration is pending; it used to roll the migration back, then fail with "Another migrator rolled back ..." and leave it rolled back.
+- Rolling a migration back removes its record by version. After its class was renamed, `down` ran and the record stayed, so the next rollback ran `down` again. A rollback that finds no record to remove raises `Migrator::Error`.
+- `rollback`, `down`, `down_to` and `redo` raise `Migrator::Error` ("Migration source is missing for applied version N") when an applied version newer than the oldest one they would revert has no loaded migration class. They used to skip it and revert the migration beneath it.
+- `AlterTable#rename_column` raises `CQL::Error` naming the table and the column for a column the table does not declare, instead of a bare `KeyError`.
+- `Query#unscope(:joins)` also takes the joined tables out of the query; they stayed in `FROM`, as a cross join.
+- A `having { }` block reads a dotted Symbol (`count(:"c.balance")`) as `alias.column`, as it reads a String and as `where`, `select`, `order` and `group` do; it used to look for a column of that whole name.
+- A logger assigned to `CQL.config.logger` after CQL is loaded receives the lines of `Schema`, `Table`, `AlterTable`, `Migrator`, `SchemaDump` and the rollback hooks. They captured the logger in a constant at load time, so only a logger configured before `require "cql"` finished was ever used.
+- `SchemaDump` on PostgreSQL and MySQL (and CockroachDB, through the PostgreSQL path; not run against one) writes a composite foreign key as one `foreign_key`, read per constraint (`pg_constraint`; `KEY_COLUMN_USAGE` joined to `REFERENTIAL_CONSTRAINTS`). The MySQL query used to select the rules from `KEY_COLUMN_USAGE`, which does not have them.
+- `structure_dump` for a URL without a user leaves `--username` / `--user` out instead of passing it empty, and a URL without a database name raises `CQL::Error` instead of `IndexError`.
+- `has_many` collections soft delete soft-deletable targets: `delete_all` and `delete(id)` set `deleted_at` (and run destroy callbacks) instead of removing the rows.
+- Associations between models with different primary key types (an `Int32` owner with `Int64` or UUID targets): `ids`, `ids=`, `delete(id)`, `<<`, `<name>_ids` and `<name>_include?` use the target's key type. They used to cast target ids to the owner's type, which did not compile or raised `TypeCastError`.
+- `create_<name>(records)` on a `has_many` saves all the records or none; a record that failed used to leave the earlier ones inserted.
+- `reload!` forgets loaded `has_many` and `many_to_many` collections and a cached `has_one` record, so they are read again; it used to keep serving the records loaded before. `clear_association_caches` does the same without reloading the attributes.
+- `many_to_many` `ids=` removes the old links and writes the new ones in one transaction on the join model's schema, links a repeated id once, and inserts in chunks under the dialect's bind-parameter limit. A failed insert used to leave the record with no links at all.
+- `touch` on a model with `DirtyTracking` leaves the touched columns clean; the record used to report `updated_at` as changed and send it again on the next `save`.
+- `has_many ... scope:` stops with a message saying the option is not supported. It expanded to a call to `instance_eval`, which Crystal does not have, so it never compiled.
+- `SchemaDump` on SQLite writes a composite foreign key as one `foreign_key` with all its columns in order; it used to write one single-column key per column. A key declared without a column list (`REFERENCES parents`) is dumped with the parent's primary key instead of raising.
+- An exclusive range in hash-style `where` (`where(age: 18...65)`) no longer includes its end: it renders `>= ? AND < ?` instead of `BETWEEN`.
+- `Query#select(column: :alias)` used the alias as the table qualifier (`full_name.name`).
+- Self-joins: a qualified name (`"b.name"`, or the key `"b.name":`) in `select`, `where` and its comparison helpers (`where_gt`, `where_like`, ...), `order`, `group`, the aggregates, `column_expression` and merged queries keeps its alias instead of resolving to the table's first alias, and the same column of two aliases is no longer collapsed into one.
+- `INSERT ... SELECT`, and subqueries in `UPDATE` and `DELETE` conditions, render on a bound schema (`Schema#bind`, `Model.on`) instead of raising "Cannot combine queries from different bindings".
+- `Query#unscope(:select)` also removes aggregates, window functions and aliased columns; `unscope(:distinct)` also removes `DISTINCT ON`.
+- The `Unsupported database URL` error printed the whole URL, password included; the password is now shown as `***`.
+- `quote_identifiers: true` now applies to DDL: `CREATE TABLE` (columns, primary key, foreign keys, unique and check constraint names), `ALTER TABLE` actions, `DROP TABLE`, `TRUNCATE` and `CREATE`/`DROP INDEX` quote their names, so a table or column named after a reserved word (`order`, `group`), or a column whose name holds a space, can be created and migrated through CQL instead of by hand-written SQL. An index or foreign key on a column whose name is not a plain identifier needs an explicit `name:`, as the derived name is not one either. Without the flag DDL is unchanged.
+- `Model.transaction(tx)` (a nested transaction on an existing one): when only the savepoint rolled back, records saved inside kept the id and persisted state of rows that no longer existed; the savepoint now runs its own rollback hooks when its block raises (`DB::Rollback` included); a hand-called `tx.rollback` is, as before, not undone on the records.
+- A cached `belongs_to` kept returning the old record after its foreign key was assigned another value (or `nil`); the cache now remembers the key it was loaded for.
+- `preload` was ignored by `QueryBuilder#each` and `#last`.
+- `restore!` cleared `deleted_at` on the record before the `UPDATE` ran, so a record whose row was gone, or whose update failed, looked restored.
+- Two queries or fragments whose parameters printed the same (`[1, 2]` and `["1,2"]`, `1` and `"1"`, `nil` and `""`) shared a cache key and so each other's cached rows.
+- `MemoryCache` evicted the wrong entry after a key was deleted, invalidated by tag or expired and then set again; replacing a value left its old tags pointing at the new one; eviction and lookup no longer scan an array.
+- `RedisCache` tag sets and `key:tags` sets never expired; they now live as long as their longest-lived entry had left when it was tagged. Tag an entry again after replacing it with a longer TTL (`FragmentCache` does).
+- `TimestampInvalidation` metadata keeps sub-second precision, so a max age under a second works.
+
 ## [1.1.2] - 2026-12-15
 
 ### Changed
 
 - SQLite: a prepared statement keeps the column names it has read, so mapping a row no longer builds a String per column. The names are checked against SQLite's on every read, so a statement whose columns change (`SELECT *` after `ALTER TABLE`) reads the new ones. Applies when `sqlite3` is required before `cql`.
 - `Model.query...all` binds each record once instead of twice and no longer builds a second Array.
+
+## [1.1.1] - 2026-11-02
+
+### Added
+
+- A model with `db_context ..., primary_key: :label_no` gets accessors named after the key column (`label_no`, `label_no!`, `label_no?`, `label_no=`) beside `id`, and the typed query DSL and partial selects accept that name (`where { label_no == 1 }`, `order_by(label_no: :desc)`, `select(:label_no, :name)`).
 
 ## [1.1.0] - 2026-10-31
 

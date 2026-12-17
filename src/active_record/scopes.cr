@@ -119,7 +119,7 @@ module CQL
           end
 
           case result
-          when QueryBuilder({{@type.id}})
+          when QueryBuilder(self)
             unless result.query.schema.binding == cql_builder.query.schema.binding
               raise CQL::Error.new("Scope returned a query with a different binding")
             end
@@ -128,7 +128,7 @@ module CQL
             unless result.schema.binding == cql_builder.query.schema.binding
               raise CQL::Error.new("Scope returned a query with a different binding")
             end
-            QueryBuilder({{@type.id}}).new(result)
+            QueryBuilder(self).new(result)
           when Nil
             raise ArgumentError.new("Scope '{{name.id}}' returned nil - scopes must return a QueryBuilder or CQL::Query")
           else
@@ -150,11 +150,12 @@ module CQL
       end
 
       # Runs a scope's body with *builder* as the receiver of its unqualified calls; a call the
-      # builder does not answer goes to the model. Another error becomes an ArgumentError that
+      # builder does not answer goes to the model. An argument error or an undeclared name passes
+      # through: its message is about the scope's own code. Another error becomes an ArgumentError that
       # names its class and keeps it as `cause`: a driver message can quote row values.
       def self.evaluate(name : String, builder, &)
         with builder yield
-      rescue ex : ArgumentError
+      rescue ex : ArgumentError | CQL::UnknownColumnError | CQL::UnknownTableError
         raise ex
       rescue ex
         raise ScopeError.new("Error in scope '#{name}' (#{ex.class.name})", cause: ex)

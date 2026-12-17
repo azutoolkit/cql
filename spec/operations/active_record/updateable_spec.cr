@@ -43,8 +43,8 @@ describe CQL::ActiveRecord::Updateable do
         user.save!
         id = user.id!
 
-        expect_raises(CQL::Error, "Unknown column: unknown_column") do
-          TestUser.update!(id, unknown_column: "value")
+        expect_raises(CQL::UnknownColumnError, "declares no column :unknown_column") do
+          TestUser.update!(id, {:unknown_column => "value".as(DB::Any)}) # keywords are checked when compiled
         end
       end
 
@@ -114,8 +114,8 @@ describe CQL::ActiveRecord::Updateable do
         user.save!
         id = user.id!
 
-        expect_raises(CQL::Error, "Unknown column: unknown_column") do
-          TestUser.update!(id, unknown_column: "value")
+        expect_raises(CQL::UnknownColumnError, "declares no column :unknown_column") do
+          TestUser.update!(id, {:unknown_column => "value".as(DB::Any)}) # keywords are checked when compiled
         end
       end
 

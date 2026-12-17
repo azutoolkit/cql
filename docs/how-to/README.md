@@ -33,6 +33,14 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Add Optimistic Locking](models/optimistic-locking.md)
 - [Track Changes and Update Only Changed Columns](models/dirty-tracking.md)
 - [Use UUID and ULID Primary Keys](models/uuid-ulid-primary-keys.md)
+- [Use Composite Primary Keys](models/composite-primary-keys.md)
+- [Store Exact Decimals](models/decimals.md)
+- [Store Enums](models/enums.md)
+- [Store JSON Documents](models/json-attributes.md)
+- [Store Passwords and Secure Tokens](models/secure-passwords-and-tokens.md)
+- [Sign Record Ids](models/signed-ids.md)
+- [Use Single-Table Inheritance](models/single-table-inheritance.md)
+- [Normalize Attributes](models/normalize-attributes.md)
 
 ## Relationships
 
@@ -40,6 +48,9 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Set Up Has One](relationships/has-one.md)
 - [Set Up Has Many](relationships/has-many.md)
 - [Set Up Many-to-Many](relationships/many-to-many.md)
+- [Set Up Through Associations](relationships/through.md)
+- [Set Up Polymorphic Associations](relationships/polymorphic.md)
+- [Save Nested Records](relationships/nested-attributes.md)
 
 ## Querying
 
@@ -51,6 +62,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Paginate Results](querying/pagination.md)
 - [Use Cursor Pagination](querying/cursor-pagination.md)
 - [Inspect Queries with to_sql and explain](querying/explain-and-to-sql.md)
+- [Run Queries in Parallel](querying/async-queries.md)
 
 ## Advanced SQL
 
@@ -78,6 +90,8 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Add Columns](migrations/add-columns.md)
 - [Create Indexes](migrations/indexes.md)
 - [Dump and Validate Your Schema](migrations/schema-dump-and-validation.md)
+- [Run Database Tasks](migrations/database-tasks.md)
+- [Create Views and Other Database Objects](migrations/database-objects.md)
 
 ## Configuration
 
@@ -85,6 +99,8 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Configure Database Connection](configuration/database-connection.md)
 - [Bind Models to a Database or Transaction](configuration/explicit-binding.md)
 - [Set Up Connection Pooling](configuration/connection-pooling.md)
+- [Use a Read Replica](configuration/read-replicas.md)
+- [Shard Tables Across Databases](configuration/sharding.md)
 - [Configure Multiple Environments](configuration/environments.md)
 - [Enable SSL Connections](configuration/ssl.md)
 - [Use MySQL 8.4 with Verified TLS](configuration/mysql.md)
@@ -109,6 +125,8 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 
 - [Optimizing Queries in CQL](performance/optimize-queries.md)
 - [Avoid N+1 Queries](performance/n-plus-one.md)
+- [Load Associations in One Query With eager_load](performance/eager-load.md)
+- [Refuse Lazy Loads With Strict Loading](performance/strict-loading.md)
 
 ## Observability
 

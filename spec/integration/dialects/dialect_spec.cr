@@ -30,6 +30,27 @@ module Expression
       end
     end
 
+    describe "#table_exists_query" do
+      it "counts the tables named by one parameter, in each dialect's catalog" do
+        create_dialect(:postgres).table_exists_query.should eq("SELECT count(to_regclass($1))")
+        create_dialect(:sqlite).table_exists_query.should eq("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?")
+        create_dialect(:mysql).table_exists_query
+          .should eq("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?")
+        CQL::Adapter::CockroachDB.dialect.table_exists_query.should eq(create_dialect(:postgres).table_exists_query)
+      end
+    end
+
+    describe "#table_columns_query" do
+      it "lists the columns of the table named by one parameter, in each dialect's catalog" do
+        create_dialect(:postgres).table_columns_query
+          .should eq("SELECT attname::text FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped")
+        create_dialect(:sqlite).table_columns_query.should eq("SELECT name FROM pragma_table_info(?)")
+        create_dialect(:mysql).table_columns_query
+          .should eq("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name=?")
+        CQL::Adapter::CockroachDB.dialect.table_columns_query.should eq(create_dialect(:postgres).table_columns_query)
+      end
+    end
+
     # Test placeholders across dialects
     describe "#placeholder_format" do
       it "formats placeholders according to dialect rules" do

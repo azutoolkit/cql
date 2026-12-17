@@ -27,7 +27,7 @@ module CQL
       # has_timestamp_column?(:created_at) # the column, or nil
       # ```
       macro has_timestamp_column?(column_name)
-        {{@type.id}}.schema.tables[{{@type.id}}.table].columns[{{column_name}}]?
+        {{@type.id}}.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name).columns[{{column_name}}]?
       end
 
       # Automatically set timestamp fields before save
@@ -42,7 +42,7 @@ module CQL
       # ```
       macro prepare_timestamps(is_new_record)
         current_time = Time.utc
-        table = {{@type.id}}.schema.tables[{{@type.id}}.table]
+        table = {{@type.id}}.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name)
         has_created_at = table.columns[:created_at]?
         has_updated_at = table.columns[:updated_at]?
 
@@ -83,11 +83,11 @@ module CQL
       # validate_timestamp_columns([:created_at, :updated_at])
       # ```
       macro validate_timestamp_columns(fields)
-        table = {{@type.id}}.schema.tables[{{@type.id}}.table]
+        table = {{@type.id}}.schema.fetch_table({{@type.id}}.table, model: {{@type.id}}.name)
         {{fields}}.each do |field_name|
           column = table.columns[field_name]?
           unless column
-            raise CQL::Error.new("Unknown column: #{field_name}")
+            raise table.unknown_column(field_name)
           end
         end
       end

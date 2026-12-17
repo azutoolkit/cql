@@ -86,7 +86,7 @@ module CQL
     property where : Expression::Where? = nil
     lazy_collection group_by, Array(CQL::BaseColumn)
     property having : Expression::Having? = nil
-    lazy_collection order_by, Hash(CQL::BaseColumn, Expression::OrderDirection)
+    lazy_collection order_by, Hash(CQL::BaseColumn, Expression::Ordering)
     lazy_collection joins, Array(Expression::Join)
     property limit : Int32? = nil
     property offset : Int32? = nil
@@ -100,6 +100,42 @@ module CQL
     property? recursive : Bool = false
     lazy_collection distinct_on, Array(Expression::BaseColumn)
     property row_lock : Expression::RowLock? = nil
+    # Whether the records a model relation reads from this query are read-only (`QueryBuilder#readonly`).
+    # It renders nothing and outlives `unscope` and `only`.
+    property? readonly : Bool = false
+    # Whether the records a model relation reads from this query are strict (`QueryBuilder#strict_loading`): nil
+    # leaves them as their model says. Like `readonly`, it renders nothing and outlives `unscope` and `only`.
+    property strict_loading : Bool? = nil
+    # The associations a model relation reads with its rows (`QueryBuilder#eager_load`), each already joined. Like
+    # the joins, `unscope(:joins)` drops them.
+    getter eager_loads : Array(Symbol) = [] of Symbol
+    # The tables those eager loads joined, so that `merge` joins a table two relations eager load once.
+    getter eager_tables : Array(String) = [] of String
+
+    # :nodoc:
+    def shard_scope : Sharding::Scope?
+      Sharding::Scan.scope(build)
+    end
+
+    # Whether the records read are made strict.
+    def strict_loading? : Bool
+      @strict_loading == true
+    end
+
+    # The strict loading of two queries combined (`merge`, `or`, `and`): strict when either is, lifted when either
+    # lifts it and neither is strict, else as the model says.
+    def self.combined_strict_loading(left : Bool?, right : Bool?) : Bool?
+      return true if left || right
+      left.nil? && right.nil? ? nil : false
+    end
+
+    # Attributes a model relation gives the records it builds or creates (`QueryBuilder#create_with`). It
+    # renders nothing.
+    property create_with : Hash(Symbol, DB::Any)? = nil
+    # SQL comments `annotate` appends after the statement, and the optimizer hints `optimizer_hints` puts after
+    # `SELECT`, each in the order given.
+    lazy_collection annotation_texts, Array(String)
+    lazy_collection optimizer_hint_texts, Array(String)
 
     # Initializes the `Query` object with the provided schema.
     # - **@param** schema [Schema] The schema object to use for the query
@@ -143,6 +179,13 @@ module CQL
       new_query.distinct = @distinct
       new_query.recursive = recursive?
       new_query.row_lock = @row_lock
+      new_query.annotation_texts.concat(annotation_texts) if annotation_texts?
+      new_query.optimizer_hint_texts.concat(optimizer_hint_texts) if optimizer_hint_texts?
+      new_query.readonly = @readonly
+      new_query.strict_loading = @strict_loading
+      new_query.eager_loads.concat(@eager_loads)
+      new_query.eager_tables.concat(@eager_tables)
+      new_query.create_with = @create_with.dup
       new_query.executor = @executor
       new_query.copy_lazy_collections(self)
     end
@@ -166,7 +209,7 @@ module CQL
     # The first row mapped to *kind*, rendered with `LIMIT 1` instead of on a clone.
     def first(as kind)
       sql, params = render(build(limit: 1))
-      contextualize(PreparedSelect.new(@schema, sql, params).using(executor).get(kind))
+      contextualize(PreparedSelect.new(@schema, sql, params).pinned_like(self).routed_to(shard_target).get(kind))
     end
 
     def first!(as kind)
@@ -190,65 +233,27 @@ module CQL
     # AcmeDB.query.from(:users).select(count: :id).to_sql
     # # => {"SELECT COUNT(users.id) FROM users", []}
     # ```
-    def select(**fields : Hash(String | Symbol, Array(Symbol) | Symbol))
-      fields.each do |key, value|
-        # Convert Symbol key to String for consistency
-        alias_or_aggr_str = key.is_a?(Symbol) ? key.to_s : key
-
-        if [:count, :sum, :avg, :min, :max].includes?(key) && value.is_a?(Symbol)
-          # Aggregates handle alias lookup internally now via build_aggr_expression
-          # Use original Symbol key here for aggregate type
-          select_expressions << build_aggr_expression(key, value) # Pass Symbol for aggr type
-        else
-          # key is the alias (String or Symbol -> converted to String)
-          table_alias_str = alias_or_aggr_str
-          table_info = @query_tables[table_alias_str]?
-          unless table_info
-            raise ArgumentError.new "Unknown table or alias '#{table_alias_str}' in select"
-          end
-          columns_to_add = case value
-                           when Array(Symbol)
-                             # Pass String alias hint to find_column
-                             value.map { |name| find_column(name, table_alias_str) }
-                           when Symbol
-                             # Pass String alias hint to find_column
-                             [find_column(value, table_alias_str)]
-                           else
-                             raise ArgumentError.new "Invalid select value type: #{value.class}"
-                           end
-          @columns.concat(columns_to_add)
-        end
-      end
-      # Prevent duplicate columns
-      @columns.uniq!(&.object_id)
-      self
-    end
-
-    # Allow mixing String/Symbol args and Hash
-    def select(*cols : Symbol | String, **fields : Hash(String | Symbol, Array(Symbol) | Symbol))
-      self.select(*cols)
-      self.select(**fields)
-      self
-    end
-
+    #
+    # **Example with a column alias** (aliased columns follow the plain ones in the select list)
+    #
+    # ```
+    # AcmeDB.query.from(:users).select(name: :full_name).to_sql
+    # # => {"SELECT users.name AS full_name FROM users", []}
+    # ```
     def select(**fields)
       fields.each do |key, value|
         if [:count, :sum, :avg, :min, :max].includes?(key) && value.is_a?(Symbol)
           select_expressions << build_aggr_expression(key, value)
+        elsif value.is_a?(Array(Symbol))
+          value.each { |name| @columns << find_column(name, key.to_s) }
+        elsif value.is_a?(Symbol)
+          CQL::Identifier.validate!(value.to_s, "alias")
+          select_expressions << Expression::AliasedColumn.new(aliased(find_column(key)), value)
         else
-          if value.is_a?(Array(Symbol))
-            value.each do |name|
-              column = find_column(name, key.to_s)
-              @columns << column
-              column_aliases[column] = key.to_s
-            end
-          else
-            column = find_column(key)
-            @columns << column
-            column_aliases[column] = value.to_s
-          end
+          raise ArgumentError.new("select(#{key}: ...) takes a column alias (Symbol) or a table's columns (Array(Symbol))")
         end
       end
+      @columns.uniq!(&.object_id)
       self
     end
 
@@ -343,8 +348,13 @@ module CQL
 
     # The column as an expression qualified by the alias of its table in this query.
     def column_expression(name : Symbol | String) : Expression::Column
-      column = find_column(name)
-      Expression::Column.new(column, alias_name: find_alias_for_table(column.table.not_nil!))
+      aliased(find_column(name))
+    end
+
+    # :nodoc:
+    # A builder for a `having { }` block that resolves columns as this query does.
+    def having_builder : Expression::HavingBuilder
+      Expression::HavingBuilder.new(->(name : Symbol | String) { column_expression(name) })
     end
 
     # Declares `WITH name AS (source)`; *name* can then be used in `from`/`join`
@@ -457,11 +467,150 @@ module CQL
       self
     end
 
+    # `NOT (...)` over the pairs, ANDed with the existing WHERE: a row is left out when it matches all of them.
+    #
+    # ```
+    # AcmeDB.query.from(:users).where_not(role: "guest", active: false)
+    # # WHERE NOT (users.role = ? AND users.active = ?)
+    # ```
+    def where_not(**fields) : self
+      merge_where_condition(Expression::Not.new(build_condition_from_hash(fields)))
+      self
+    end
+
+    # :ditto:
+    def where_not(hash : Hash(String | Symbol, DB::Any | Array(DB::Any))) : self
+      merge_where_condition(Expression::Not.new(build_condition_from_hash(hash)))
+      self
+    end
+
+    # `NOT (condition)` for an already built condition (typed DSL, `CQL.raw`).
+    def where_not(condition : Expression::ConditionBuilder) : self
+      merge_where_condition(Expression::Not.new(condition.condition))
+      self
+    end
+
+    # Replaces the conditions on the named columns: the ANDed conditions whose subject is one of them are
+    # removed (negations of them too), then the pairs are added. Other conditions, raw SQL fragments, OR
+    # groups and column-to-column comparisons stay.
+    #
+    # ```
+    # AcmeDB.query.from(:users).where(role: "admin").where(age: 30).rewhere(role: "guest")
+    # # WHERE (users.age = ?) AND (users.role = ?)
+    # ```
+    def rewhere(**fields) : self
+      without_conditions_on(fields.keys)
+      where(**fields)
+    end
+
+    # :ditto:
+    def rewhere(hash : Hash(String | Symbol, DB::Any | Array(DB::Any))) : self
+      without_conditions_on(hash.keys)
+      where(hash)
+    end
+
+    private def without_conditions_on(names) : Nil
+      replaced = names.map { |name| condition_key(aliased(find_column(name))) }.to_set
+      condition = @where.try(&.condition)
+      return unless condition
+      all = conjuncts(condition)
+      kept = all.reject { |conjunct| tests_only?(conjunct, replaced) }
+      return if kept.size == all.size
+      @where = kept.empty? ? nil : Expression::Where.new(Expression::Predicate.all(kept))
+    end
+
+    # The values the ANDed conditions fix on *table*'s own columns (`where(role: "admin")`, `where(deleted_at: nil)`,
+    # `where { role == "admin" }`), by column name: what a record built from this query should hold. Conditions
+    # inside OR groups or negations, ranges, lists and raw SQL fix nothing and are skipped.
+    def equality_attributes(table : CQL::Table) : Hash(Symbol, DB::Any)
+      attributes = {} of Symbol => DB::Any
+      condition = @where.try(&.condition)
+      return attributes unless condition
+      own_alias = find_alias_for_table_name(table.table_name)
+      conjuncts(condition).each do |conjunct|
+        case conjunct
+        when Expression::Compare
+          next unless conjunct.operator == "=" && on_own_column?(conjunct.left, table, own_alias)
+          attributes[conjunct.left.column.name] = conjunct.right
+        when Expression::IsNull
+          next unless on_own_column?(conjunct.column, table, own_alias)
+          attributes[conjunct.column.column.name] = nil
+        end
+      end
+      attributes
+    end
+
+    private def on_own_column?(column : Expression::BaseColumn, table : CQL::Table, own_alias : String?) : Bool
+      return false unless column.column.table.try(&.table_name) == table.table_name
+      qualifier = column.alias_name || @column_aliases.try(&.[column.column]?)
+      qualifier.nil? || qualifier == own_alias
+    end
+
+    private def conjuncts(condition : Expression::Condition) : Array(Expression::Condition)
+      return [condition] unless condition.is_a?(Expression::And)
+      conjuncts(condition.left) + conjuncts(condition.right)
+    end
+
+    # Whether *condition* tests only columns in *keys*: one condition on such a column, or a negation of
+    # conditions all on them (`where.not(status: "x")`).
+    private def tests_only?(condition : Expression::Condition, keys : Set({String, String})) : Bool
+      if condition.is_a?(Expression::Not)
+        parts = conjuncts(condition.condition)
+        return parts.all? { |part| tests_only?(part, keys) }
+      end
+      subject = condition_subject(condition)
+      !subject.nil? && keys.includes?(condition_key(subject))
+    end
+
+    # The qualifier and name a column renders with, so a condition matches whichever column object built it
+    # (a typed column, a rebound table, a self-join alias).
+    private def condition_key(column : Expression::BaseColumn) : {String, String}
+      table = column.column.table
+      qualifier = column.alias_name || @column_aliases.try(&.[column.column]?) ||
+                  table.try { |known| find_alias_for_table_name(known.table_name) } || ""
+      {qualifier, column.column.name.to_s}
+    end
+
+    # The column a single-column condition tests, as `where(column: value)` and the typed block write them.
+    private def condition_subject(condition : Expression::Condition) : Expression::BaseColumn?
+      case condition
+      when Expression::Compare
+        condition.left
+      when Expression::Between, Expression::InCondition, Expression::IsNull, Expression::IsNotNull,
+           Expression::Like, Expression::NotLike, Expression::EqualsIgnoreCase, Expression::EscapedLike
+        condition.column
+      end
+    end
+
+    # Keeps only the named parts (`:where`, `:order`, ...) and drops every other one `unscope` knows.
+    #
+    # ```
+    # AcmeDB.query.from(:users).where(active: true).order(:name).limit(5).only(:where)
+    # # SELECT ... FROM users WHERE users.active = ?
+    # ```
+    def only(*parts : Symbol) : self
+      unknown = parts.to_a - UNSCOPABLE
+      raise ArgumentError.new("Unknown part #{unknown.first.inspect}: use #{UNSCOPABLE.join(", ")}") unless unknown.empty?
+      (UNSCOPABLE - parts.to_a).each { |part| unscope(part) }
+      self
+    end
+
+    # :nodoc:
+    # Selects *columns* in this order, a column named twice selected twice: the row an eager load reads by position.
+    # An entry `{column, :name}` selects the column under that name.
+    def select_in_order(columns : Array) : self
+      @columns.clear
+      columns.each do |entry|
+        column, name = entry.is_a?(Tuple) ? entry : {entry, nil}
+        select_expressions << Expression::AliasedColumn.new(aliased(column), name)
+      end
+      self
+    end
+
     # Support for LIKE conditions
     def where_like(field : Symbol | String, pattern : String)
       column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
+      col_expr = aliased(column)
       like_condition = Expression::Like.new(col_expr, pattern)
       merge_where_condition(like_condition)
       self
@@ -479,8 +628,7 @@ module CQL
     # ```
     def where_null(field : Symbol | String)
       column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
+      col_expr = aliased(column)
       null_condition = Expression::IsNull.new(col_expr)
       merge_where_condition(null_condition)
       self
@@ -498,8 +646,7 @@ module CQL
     # ```
     def where_not_null(field : Symbol | String)
       column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
+      col_expr = aliased(column)
       not_null_condition = Expression::IsNotNull.new(col_expr)
       merge_where_condition(not_null_condition)
       self
@@ -518,8 +665,7 @@ module CQL
     # ```
     def where_gt(field : Symbol | String, value : DB::Any)
       column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
+      col_expr = aliased(column)
       gt_condition = Expression::Compare.new(col_expr, ">", value)
       merge_where_condition(gt_condition)
       self
@@ -538,8 +684,7 @@ module CQL
     # ```
     def where_lt(field : Symbol | String, value : DB::Any)
       column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
+      col_expr = aliased(column)
       lt_condition = Expression::Compare.new(col_expr, "<", value)
       merge_where_condition(lt_condition)
       self
@@ -637,21 +782,35 @@ module CQL
     def order(*fields : Symbol | String)
       fields.each do |k|
         column = find_column(k) # Handles String like "alias.column" or Symbol
-        order_by[column] = Expression::OrderDirection::ASC
+        order_by[column] = Expression::Ordering.asc
       end
       self
     end
 
     # Specifies the columns to order by with direction.
     # Handles qualified columns or aliases in keys.
-    # - **@param** fields [Hash(Symbol | String, Symbol)] Column => :asc/:desc
+    # - **@param** fields [Hash(Symbol | String, Symbol)] Column => :asc/:desc, or either with `_nulls_first` /
+    #   `_nulls_last` (`score: :desc_nulls_last`)
     # - **@return** [Query] The query object
     def order(**fields)
       fields.each do |k, v|
         column = find_column(k) # Handles String like "alias.column" or Symbol
-        direction = v.is_a?(Symbol) ? Expression::OrderDirection.parse(v.to_s) : Expression::OrderDirection::ASC
-        order_by[column] = direction
+        order_by[column] = v.is_a?(Symbol) ? Expression::Ordering.parse(v) : Expression::Ordering.asc
       end
+      self
+    end
+
+    # Orders by the position of the column's value in *values*: rows with the first value come first, rows
+    # with none of them last (`CASE column WHEN ? THEN 0 ... ELSE n END`). The values are bound.
+    #
+    # ```
+    # AcmeDB.query.from(:posts).in_order_of(:status, ["draft", "review", "live"])
+    # # ... ORDER BY CASE posts.status WHEN ? THEN 0 WHEN ? THEN 1 WHEN ? THEN 2 ELSE 3 END ASC
+    # ```
+    def in_order_of(field : Symbol | String, values : Array) : self
+      raise ArgumentError.new("in_order_of needs at least one value") if values.empty?
+      bound = values.map(&.as(DB::Any))
+      order_by[find_column(field)] = Expression::Ordering.new(values: bound)
       self
     end
 
@@ -666,7 +825,7 @@ module CQL
     end
 
     # Adds a HAVING condition to the grouped results.
-    # The block uses a HavingBuilder which needs alias awareness.
+    # The block's aggregates name columns as the rest of the query does (`"alias.column"` included).
     # - **@yield** [HavingBuilder] Block to build the condition.
     # - **@return** [Query] The query object
     #
@@ -677,10 +836,8 @@ module CQL
     # # => {"SELECT users.age FROM users GROUP BY users.age HAVING COUNT(users.id) > ?", [5]}
     # ```
     def having(&)
-      # Pass String-keyed query_tables to HavingBuilder
-      builder = Expression::HavingBuilder.new(@query_tables)
-      having_builder = with builder yield
-      @having = Expression::Having.new(having_builder.condition)
+      condition = with having_builder yield
+      @having = Expression::Having.new(condition.condition)
       self
     end
 
@@ -744,6 +901,31 @@ module CQL
       self
     end
 
+    # Appends `/* comment */` after the statement, one per comment, to tag it in the database's logs and
+    # `pg_stat_statements`. A comment may not contain `/*`, `*/`, line breaks or control characters. Keep it static:
+    # it is part of the SQL text that statement caches and query fingerprints key on.
+    #
+    # ```
+    # AcmeDB.query.from(:users).annotate("users#index").to_sql
+    # # => {"SELECT * FROM users /* users#index */", []}
+    # ```
+    def annotate(*comments : String) : self
+      comments.each { |comment| annotation_texts << Expression::SqlComment.text(comment, "annotation") }
+      self
+    end
+
+    # Puts `/*+ hint ... */` right after `SELECT`: MySQL optimizer hints (some, such as `SET_VAR`, change session
+    # settings for the statement). A database that does not read them sees a comment. Same text rules as `annotate`.
+    #
+    # ```
+    # AcmeDB.query.from(:users).optimizer_hints("MAX_EXECUTION_TIME(1000)").to_sql
+    # # => {"SELECT /*+ MAX_EXECUTION_TIME(1000) */ * FROM users", []}
+    # ```
+    def optimizer_hints(*hints : String) : self
+      hints.each { |hint| optimizer_hint_texts << Expression::SqlComment.text(hint, "optimizer hint") }
+      self
+    end
+
     # Replaces the existing order clause with new ordering.
     # - **@param** fields [Symbol*] The fields to order by
     # - **@return** [Query] The query object
@@ -778,9 +960,7 @@ module CQL
     # ```
     def reverse_order
       @order_by.try do |order|
-        order.each do |column, direction|
-          order[column] = direction == Expression::OrderDirection::ASC ? Expression::OrderDirection::DESC : Expression::OrderDirection::ASC
-        end
+        order.each { |column, ordering| order[column] = ordering.reversed }
       end
       self
     end
@@ -816,27 +996,42 @@ module CQL
     def unscope(*scopes : Symbol)
       scopes.each do |scope|
         case scope
-        when :where
-          @where = nil
-        when :order
-          @order_by = nil
-        when :limit
-          @limit = nil
-        when :offset
-          @offset = nil
-        when :select
-          @columns.clear
-        when :group
-          @group_by = nil
-        when :having
-          @having = nil
-        when :joins
-          @joins = nil
-        when :distinct
-          @distinct = false
+        when :where           then @where = nil
+        when :order           then @order_by = nil
+        when :limit           then @limit = nil
+        when :offset          then @offset = nil
+        when :select          then clear_selection
+        when :group           then @group_by = nil
+        when :having          then @having = nil
+        when :joins           then clear_joins
+        when :distinct        then clear_distinct
+        when :lock            then @row_lock = nil
+        when :annotate        then @annotation_texts = nil
+        when :optimizer_hints then @optimizer_hint_texts = nil
+        else                       raise ArgumentError.new("Unknown scope #{scope.inspect}: use #{UNSCOPABLE.join(", ")}")
         end
       end
       self
+    end
+
+    UNSCOPABLE = %i[where order limit offset select group having joins distinct lock annotate optimizer_hints]
+
+    private def clear_selection : Nil
+      @columns.clear
+      @select_expressions = nil
+    end
+
+    private def clear_distinct : Nil
+      @distinct = false
+      @distinct_on = nil
+    end
+
+    # The joined tables leave the query with their joins; left in, FROM would list them as a cross join.
+    private def clear_joins : Nil
+      @joins.try &.each { |join| join.table.alias_name.try { |name| @query_tables.delete(name) } }
+      @joins = nil
+      @eager_loads.clear
+      @eager_tables.clear
     end
 
     # Merges the properties of another Query object into this one.
@@ -896,7 +1091,11 @@ module CQL
         recursive?,
         distinct_on_snapshot,
         @row_lock
-      ).tap(&.binding=(@schema.binding))
+      ).tap do |query|
+        query.binding = @schema.binding
+        query.annotations = annotation_texts.dup if annotation_texts?
+        query.optimizer_hints = optimizer_hint_texts.dup if optimizer_hint_texts?
+      end
     end
 
     # Adds a COUNT aggregate function to the query.
@@ -918,13 +1117,10 @@ module CQL
         table_info = @query_tables[first_table_alias]
         # Use positional arguments for BaseColumn.new
         star_col = Column(Int64).new(:*)
-        # Pass String alias
         Expression::Count.new(Expression::Column.new(star_col, alias_name: table_info[:alias]), as_name)
       else
-        base_col = find_column(column)                            # find_column now handles aliases correctly
-        col_alias = find_alias_for_table(base_col.table.not_nil!) # Returns String
-        # Pass String alias
-        Expression::Count.new(Expression::Column.new(base_col, alias_name: col_alias), as_name, distinct)
+        base_col = find_column(column)
+        Expression::Count.new(aliased(base_col), as_name, distinct)
       end
       self
     end
@@ -942,9 +1138,7 @@ module CQL
     def max(column : Symbol, as as_name : Symbol? = nil)
       CQL::Identifier.validate!(as_name.to_s, "alias") if as_name
       base_col = find_column(column)
-      col_alias = find_alias_for_table(base_col.table.not_nil!) # Returns String
-      # Pass String alias
-      select_expressions << Expression::Max.new(Expression::Column.new(base_col, alias_name: col_alias), as_name)
+      select_expressions << Expression::Max.new(aliased(base_col), as_name)
       self
     end
 
@@ -961,9 +1155,7 @@ module CQL
     def min(column : Symbol, as as_name : Symbol? = nil)
       CQL::Identifier.validate!(as_name.to_s, "alias") if as_name
       base_col = find_column(column)
-      col_alias = find_alias_for_table(base_col.table.not_nil!) # Returns String
-      # Pass String alias
-      select_expressions << Expression::Min.new(Expression::Column.new(base_col, alias_name: col_alias), as_name)
+      select_expressions << Expression::Min.new(aliased(base_col), as_name)
       self
     end
 
@@ -980,9 +1172,7 @@ module CQL
     def sum(column : Symbol, as as_name : Symbol? = nil)
       CQL::Identifier.validate!(as_name.to_s, "alias") if as_name
       base_col = find_column(column)
-      col_alias = find_alias_for_table(base_col.table.not_nil!) # Returns String
-      # Pass String alias
-      select_expressions << Expression::Sum.new(Expression::Column.new(base_col, alias_name: col_alias), as_name)
+      select_expressions << Expression::Sum.new(aliased(base_col), as_name)
       self
     end
 
@@ -999,9 +1189,7 @@ module CQL
     def avg(column : Symbol, as as_name : Symbol? = nil)
       CQL::Identifier.validate!(as_name.to_s, "alias") if as_name
       base_col = find_column(column)
-      col_alias = find_alias_for_table(base_col.table.not_nil!) # Returns String
-      # Pass String alias
-      select_expressions << Expression::Avg.new(Expression::Column.new(base_col, alias_name: col_alias), as_name)
+      select_expressions << Expression::Avg.new(aliased(base_col), as_name)
       self
     end
 
@@ -1062,27 +1250,10 @@ module CQL
       self
     end
 
-    # Expects hash with String keys now
-    private def build_condition_from_hash(hash : Hash(Symbol | String, T | Array(T))) forall T
-      condition = nil
-      hash.each_with_index do |(k, v), index|
-        # k is String (qualified or unqualified column name)
-        expr = get_expression(k, v.as(T)) # Handles String key
-        condition = index == 0 ? expr : Expression::And.new(condition.not_nil!, expr)
-      end
-      condition.not_nil!
-    end
-
-    private def build_condition_from_hash(fields)
-      condition = nil
-      index = 0
-      fields.each do |k, v|
-        # k is String (qualified or unqualified column name)
-        expr = get_expression(k, v) # Handles String key
-        condition = index == 0 ? expr : Expression::And.new(condition.not_nil!, expr)
-        index += 1
-      end
-      condition.not_nil!
+    private def build_condition_from_hash(fields) : Expression::Condition
+      conditions = [] of Expression::Condition
+      fields.each { |field, value| conditions << get_expression(field, value) }
+      Expression::Predicate.all(conditions)
     end
 
     private def merge_where_condition(new_condition)
@@ -1094,131 +1265,37 @@ module CQL
       end
     end
 
-    # Handles String field (qualified or unqualified)
-    private def get_expression(field : Symbol | String, value : T | Array(T)) forall T
-      # find_column handles String field, finds BaseColumn
-      column = find_column(field)
-      # find_alias_for_table returns String alias
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      # Create Expression::Column with String alias
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      return Expression::IsNull.new(col_expr) if value.nil?
-
-      # Explicitly handle Range types for BETWEEN
-      case value
-      when Range(Int32, Int32)
-        return Expression::Between.new(col_expr, value.begin.as(DB::Any), value.end.as(DB::Any))
-      when Range(Int64, Int64)
-        return Expression::Between.new(col_expr, value.begin.as(DB::Any), value.end.as(DB::Any))
-      when Range(Float32, Float32)
-        return Expression::Between.new(col_expr, value.begin.as(DB::Any), value.end.as(DB::Any))
-      when Range(Float64, Float64)
-        return Expression::Between.new(col_expr, value.begin.as(DB::Any), value.end.as(DB::Any))
-      when Range(Time, Time)
-        return Expression::Between.new(col_expr, value.begin.as(DB::Any), value.end.as(DB::Any))
-      end
-
-      # Handle array values for IN conditions
-      if value.is_a?(Array)
-        Expression::InCondition.new(col_expr, value)
-      else
-        Expression::Compare.new(col_expr, "=", value.as(DB::Any))
-      end
-    end
-
-    # Handles Array(DB::Any) for IN conditions
-    private def get_expression(field : Symbol | String, value : Array(DB::Any))
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::InCondition.new(col_expr, value)
-    end
-
-    # Handles Array(String) for IN conditions
-    private def get_expression(field : Symbol | String, value : Array(String))
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::InCondition.new(col_expr, value)
-    end
-
-    # Fallback for Array(T) for IN conditions
-    private def get_expression(field : Symbol | String, value : Array)
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      # Convert all elements to DB::Any
-      db_any_values = value.map(&.as(DB::Any))
-      Expression::InCondition.new(col_expr, db_any_values)
-    end
-
-    # Explicit overloads for scalar types
-    private def get_expression(field : Symbol | String, value : String)
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::Compare.new(col_expr, "=", value)
-    end
-
-    private def get_expression(field : Symbol | String, value : Int32)
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::Compare.new(col_expr, "=", value)
-    end
-
-    private def get_expression(field : Symbol | String, value : Int64)
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::Compare.new(col_expr, "=", value)
-    end
-
-    private def get_expression(field : Symbol | String, value : Float32)
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::Compare.new(col_expr, "=", value)
-    end
-
-    private def get_expression(field : Symbol | String, value : Float64)
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::Compare.new(col_expr, "=", value)
-    end
-
-    private def get_expression(field : Symbol | String, value : Bool)
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::Compare.new(col_expr, "=", value)
-    end
-
-    private def get_expression(field : Symbol | String, value : Time)
-      column = find_column(field)
-      col_alias_str = find_alias_for_table(column.table.not_nil!)
-      col_expr = Expression::Column.new(column, alias_name: col_alias_str)
-      Expression::Compare.new(col_expr, "=", value)
+    # The condition for one `field => value` pair; *field* may be qualified (`"alias.column"`).
+    private def get_expression(field : Symbol | String, value) : Expression::Condition
+      Expression::Predicate.for(aliased(find_column(field)), value)
     end
 
     private def build_group_by
       group_by = @group_by
       return if group_by.nil? || group_by.empty?
-      Expression::GroupBy.new(group_by.map { |column| aliased(column) })
+      Expression::GroupBy.new(group_by.map { |column| aliased(column).as(Expression::BaseColumn) })
     end
 
     private def build_order_by
       order = @order_by
       return if order.nil? || order.empty?
-      orders = Hash(Expression::BaseColumn, Expression::OrderDirection).new(initial_capacity: order.size)
-      order.each { |column, direction| orders[aliased(column)] = direction }
+      orders = Hash(Expression::BaseColumn, Expression::Ordering).new(initial_capacity: order.size)
+      order.each { |column, ordering| orders[aliased(column)] = ordering }
       Expression::OrderBy.new(orders)
     end
 
     # The column as it appears in this query: qualified by *alias_name*, or its table's alias.
-    private def aliased(column : BaseColumn, alias_name : String? = nil) : Expression::BaseColumn
-      Expression::Column.new(column, alias_name: alias_name || find_alias_for_table(column.table.not_nil!)).as(Expression::BaseColumn)
+    private def aliased(column : BaseColumn) : Expression::Column
+      qualifier = @column_aliases.try(&.[column]?) || find_alias_for_table(column.table.not_nil!)
+      Expression::Column.new(column, alias_name: qualifier)
+    end
+
+    # A column named through an alias other than the first one of its table (a self-join) becomes
+    # a column object of its own, so select, order and group keep both and render the alias asked for.
+    private def qualified(column : BaseColumn, alias_name : String) : BaseColumn
+      return column if find_alias_for_table(column.table.not_nil!) == alias_name
+      column_aliases.each { |known, qualifier| return known if qualifier == alias_name && known.name == column.name && known.table.same?(column.table) }
+      column.dup.tap { |copy| column_aliases[copy] = alias_name }
     end
 
     private def build_limit(limit : Int32?)
@@ -1247,7 +1324,7 @@ module CQL
 
     # The selected columns under their custom or table alias, each once.
     private def explicit_select_columns : Array(Expression::BaseColumn)
-      selected = @columns.map { |column| aliased(column, @column_aliases.try(&.[column]?)) }
+      selected = @columns.map { |column| aliased(column).as(Expression::BaseColumn) }
       repeats?(selected) ? selected.uniq! { |column| selection_key(column) } : selected
     end
 
@@ -1289,17 +1366,14 @@ module CQL
     end
 
     private def find_schema_table(name : Symbol) : CQL::Table
-      table = @derived_tables.try(&.[name]?) || @schema.tables[name]?
-      raise ArgumentError.new("Table '#{name}' not found in schema") unless table
-      table
+      @derived_tables.try(&.[name]?) || @schema.fetch_table(name)
     end
 
     # Builds aggregate expression with String alias in the inner Expression::Column
     private def build_aggr_expression(aggr : Symbol, column_name : Symbol | String)
-      base_col = find_column(column_name)                           # Handles String/Symbol
-      col_alias_str = find_alias_for_table(base_col.table.not_nil!) # Returns String
+      base_col = find_column(column_name) # Handles String/Symbol
       # Create Expression::Column with String alias
-      col_expr = Expression::Column.new(base_col, alias_name: col_alias_str)
+      col_expr = aliased(base_col)
       case aggr
       when :count then Expression::Count.new(col_expr)
       when :sum   then Expression::Sum.new(col_expr)
@@ -1313,31 +1387,11 @@ module CQL
 
     # Finds BaseColumn based on String or Symbol name (potentially qualified), uses String alias hint
     private def find_column(name_or_qualified : Symbol | String, table_alias_hint : String? = nil) : CQL::BaseColumn
-      search_alias_str : String? = table_alias_hint
-      # Store column name as String
-      column_name_str : String? = nil
-
-      case name_or_qualified
-      when String
-        parts = name_or_qualified.split('.', 2)
-        if parts.size == 2
-          search_alias_str = parts[0] # Use String alias directly
-          # Store column name part as String
-          column_name_str = parts[1]
-        else
-          # Unqualified string, treat as column name String
-          column_name_str = name_or_qualified
-          search_alias_str = table_alias_hint # Keep hint if provided
-        end
-      when Symbol
-        # Convert Symbol to String immediately
-        column_name_str = name_or_qualified.to_s
-        search_alias_str = table_alias_hint # Keep hint if provided
-      end
-
-      unless column_name_str
-        raise ArgumentError.new("Invalid column identifier: #{name_or_qualified}")
-      end
+      # A dot separates the table alias from the column, for a String and a Symbol (`"b.name": 1`) alike.
+      alias_part, dot, column_part = name_or_qualified.to_s.rpartition('.')
+      search_alias_str = dot.empty? ? table_alias_hint : alias_part
+      column_name_str = column_part
+      raise ArgumentError.new("Invalid column identifier: #{name_or_qualified}") if column_name_str.empty?
 
       if search_alias_str
         # Specific table/alias requested (use String alias)
@@ -1345,8 +1399,8 @@ module CQL
         raise ArgumentError.new "Table or alias '#{search_alias_str}' not found in query tables: #{@query_tables.keys.join(", ")}" unless table_info
         # Pass String column name
         column = find_column_in_table(table_info[:table], column_name_str)
-        raise ArgumentError.new "Column '#{column_name_str}' not found in table/alias '#{search_alias_str}'" unless column
-        column
+        raise table_info[:table].unknown_column(column_name_str) unless column
+        qualified(column, search_alias_str)
       else
         # Search across all tables/aliases in the query (using String aliases)
         found_column : CQL::BaseColumn? = nil
@@ -1362,9 +1416,18 @@ module CQL
             found_in_alias_str = current_alias_str # Store String alias
           end
         end
-        raise ArgumentError.new "Column '#{column_name_str}' not found in any tables/aliases: #{@query_tables.keys.join(", ")}" unless found_column
-        found_column.not_nil!
+        found_column || raise unknown_query_column(column_name_str)
       end
+    end
+
+    # No table of the query declares *column*: the error lists the columns of all of them.
+    private def unknown_query_column(column : String) : UnknownColumnError
+      searched = @query_tables.values.map { |info| info[:table] }
+      return searched.first.unknown_column(column) if searched.size == 1
+      names = @query_tables.keys.join(", ")
+      declared = searched.flat_map(&.columns.keys.map(&.to_s)).uniq!
+      advice = searched.find(&.is_a?(DerivedTable)).try(&.unknown_column_advice) || UnknownColumnError::DECLARE
+      UnknownColumnError.new(column, names, declared, lead: "The query's tables (#{names}) declare", advice: advice)
     end
 
     # Helper to find column in table using String comparison
@@ -1450,6 +1513,8 @@ module CQL
       @query_tables.each do |alias_str, info|
         return alias_str if info[:table].same?(table_to_find) || info[:table].same?(rebound)
       end
+      stand_in = @query_tables.find { |_, info| info[:table].is_a?(CQL::DerivedTable) && info[:table].table_name == table_to_find.table_name }
+      return stand_in[0] if stand_in # `from(subquery, as: :posts)` stands in for posts
       raise KeyError.new "Internal Error: Could not find String alias for table '#{table_to_find.table_name}' in query_tables: #{@query_tables.keys}"
     end
 

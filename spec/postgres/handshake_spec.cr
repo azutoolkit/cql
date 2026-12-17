@@ -44,6 +44,56 @@ describe CQL::Postgres::Handshake do
     sent.not_nil!.first.should eq "s3cret"
   end
 
+  it "refuses a cleartext request that auth_methods leaves out, before the password is sent" do
+    received = [] of Char
+    server = FakePG.start do |client|
+      client.read_startup
+      client.auth(3)
+      client.read_message.try { |message| received << message[0] }
+    end
+    expect_raises(PG::AuthenticationError, /cleartext.*auth_methods/) do
+      handshake(server, password: "s3cret", query: "sslmode=disable&auth_methods=scram-sha-256,md5")
+    end
+    server.await
+    received.should_not contain 'p'
+  end
+
+  it "refuses an md5 request when auth_methods names only scram-sha-256, and sends no digest" do
+    received = [] of Char
+    server = FakePG.start do |client|
+      client.read_startup
+      client.auth(5, Bytes[1, 2, 3, 4])
+      client.read_message.try { |message| received << message[0] }
+    end
+    expect_raises(PG::AuthenticationError, /md5.*auth_methods \(scram-sha-256\)/) do
+      handshake(server, password: "s3cret", query: "sslmode=disable&auth_methods=scram-sha-256")
+    end
+    server.await
+    received.should_not contain 'p'
+  end
+
+  it "refuses a SCRAM request that auth_methods leaves out, before the first SASL message" do
+    received = [] of Char
+    server = FakePG.start do |client|
+      client.read_startup
+      client.auth(10, "SCRAM-SHA-256\0\0".to_slice)
+      client.read_message.try { |message| received << message[0] }
+    end
+    expect_raises(PG::AuthenticationError, /scram-sha-256.*auth_methods \(cleartext, md5\)/) do
+      handshake(server, password: "s3cret", query: "sslmode=disable&auth_methods=cleartext,md5")
+    end
+    server.await
+    received.should_not contain 'p'
+  end
+
+  it "still accepts a server that asks for no password: auth_methods limits what the client sends" do
+    server = FakePG.start do |client|
+      client.read_startup
+      client.ok_handshake
+    end
+    handshake(server, password: nil, query: "sslmode=disable&auth_methods=scram-sha-256").process_id.should eq 4242
+  end
+
   it "answers an md5 password request" do
     sent = nil
     server = FakePG.start do |client|

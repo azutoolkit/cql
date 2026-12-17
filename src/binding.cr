@@ -6,6 +6,10 @@ module CQL
       raise CQL::Error.new("Schema is unbound; use Schema#bind or Model.on with a database, connection or transaction")
     end
 
+    def lends_one_connection? : Bool
+      true
+    end
+
     def pool_stats : PoolStats
       PoolStats.new(0, 0, 0, 0)
     end
@@ -31,6 +35,10 @@ module CQL
       validate!
       yield @connection
     end
+
+    def begins_transactions? : Bool
+      false
+    end
   end
 
   class BorrowedTransactionSource < BorrowedConnectionSource
@@ -49,6 +57,11 @@ module CQL
 
     def transaction(before_begin : String, & : DB::Transaction -> _)
       raise ArgumentError.new("Cannot change transaction modes inside a borrowed transaction")
+    end
+
+    # Its transactions are savepoints of the lent one.
+    def begins_transactions? : Bool
+      true
     end
   end
 

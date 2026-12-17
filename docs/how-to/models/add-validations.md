@@ -38,6 +38,32 @@ validate :name, size: 2..50, on: :update        # only when save updates it
 
 `save`, `valid?` and `errors` check a new record as `:create` and a saved one as `:update`; pass a context to choose (`user.valid?(:update)`).
 
+## Validate Only Sometimes
+
+```crystal
+validate :summary, presence: true, if: :published?    # only while published? is true
+validate :seats, gt: 0, unless: :draft?               # not while draft? is true
+validate :slug, match: /\A[a-z-]+\z/, allow_nil: true  # nil passes; any other value is checked
+validate :title, size: 3..40, allow_blank: true       # nil, "" and "  " pass
+```
+
+`if:` and `unless:` name a method of the model (private ones too) that is called each time the rules run. With
+`allow_nil:` the predicates see a value that is not `nil`, so `match:` works on a `String?` property.
+
+## Check With a Method
+
+```crystal
+validate_with :ends_after_start
+validate_with :within_budget, on: :create, if: :priced?
+
+private def ends_after_start
+  errors.add(:ends_at, "ends_at must be after starts_at", :after_start) if ends_at <= starts_at
+end
+```
+
+A `validate_with` method calls `errors.add` for what is wrong. It runs after the `validate` rules, in declaration
+order, and takes `on:`, `if:` and `unless:`. A name that is not a method of the model fails at compile time.
+
 ## Check a Record
 
 ```crystal
@@ -47,6 +73,8 @@ user.valid?                   # => false
 user.errors.map(&.message)    # => ["name must be present", "email must match the pattern /@/",
                               #     "Age must be between 1 and 119"]
 user.errors.first.field       # => :name
+user.errors[:name]            # => ["name must be present"]
+user.errors.details[:name]    # => [{error: :presence}]
 
 begin
   user.validate!
@@ -55,7 +83,37 @@ rescue ex : CQL::ActiveRecord::Validations::ValidationError
 end
 ```
 
-`errors` runs the rules again on every call and returns an `Array(CQL::ActiveRecord::Validations::Error)`, each with a `field` (`Symbol`) and a `message`. There is no `errors.add`.
+`errors` returns a `CQL::Errors` holding what the last `valid?`, `validate!` or `save` found: each error has a
+`field` (`Symbol`), a `message` and, for a built-in predicate, its `type` (`:presence`, `:match`, ...). It is not
+recomputed when an attribute changes, so call `valid?` again after one; a record never validated is validated when
+`errors` is first read. It reads like an array (`each`, `map`, `first`, `size`, `empty?`) and adds `errors[field]`,
+`add`, `added?`, `delete`, `details`, `to_h` and `to_json`.
+
+## Add an Error From a Callback
+
+```crystal
+class User
+  before_validation :check_domain
+
+  private def check_domain
+    errors.add(:email, "email domain is not allowed", :domain) if email.ends_with?("@example.test")
+  end
+end
+
+user = User.new("Ada", "ada@example.test")
+user.save                     # => false
+user.errors[:email]           # => ["email domain is not allowed"]
+```
+
+`save` starts with no errors before `before_validation`, so an error added there, in `after_validation` or by a
+validator stops the save as a failed rule does (`save!` raises `ValidationError` with it). An error added in
+`before_save` or later does not stop it: return `false` there instead. Do not call `valid?` from a validation callback:
+it starts new errors and drops the ones added before it.
+
+{% hint style="info" %}
+A struct model's copy (from a getter, `try`, or assignment) shares its errors object until one of them is validated
+again, and `==` between two struct records also compares their errors.
+{% endhint %}
 
 ## Save With Validation
 
@@ -92,21 +150,39 @@ class PasswordValidator < CQL::ActiveRecord::Validations::CustomValidator
   end
 end
 
-# There is no uniqueness option: check it here and back it with a unique index
-class UniqueEmailValidator < CQL::ActiveRecord::Validations::CustomValidator
-  def initialize(@record : User)
-  end
-
-  def valid? : Array(Error)
-    existing = User.find_by(email: @record.email)
-    return [] of Error unless existing && existing.id != @record.id
-    [Error.new(:email, "has already been taken")]
-  end
-end
-
 class User
-  use PasswordValidator, UniqueEmailValidator
+  use PasswordValidator
 end
+```
+
+## Require a Unique Value
+
+```crystal
+class User
+  validate :email, uniqueness: true
+  validate :username, uniqueness: {case_sensitive: false}
+  validate :slug, uniqueness: {scope: :account_id}   # unique per account
+end
+
+user.save          # => false when another row has the email
+user.errors[:email] # => ["email has already been taken"]
+```
+
+Each rule runs one query for another row with the value. Two writers can both pass it, so back the rule with a
+unique index (`index [:email], unique: true`): when the index refuses the second write, `save` reports the same
+error instead of raising `CQL::RecordNotUnique`.
+
+## Validate a Subclass
+
+A subclass of a model checks the parent's rules and validators, then its own. The parent never checks a subclass's rules.
+
+```crystal
+class Admin < User
+  validate :email, match: /@example\.com\z/, message: "admins use a company address"
+end
+
+Admin.new("Ada", "ada@gmail.com").valid?   # => false
+User.new("Ada", "ada@gmail.com").valid?    # => true
 ```
 
 ## See Also

@@ -59,14 +59,14 @@ class AddEmailIndex < CQL::Migration(2)
   def up
     puts "📄 Migration 2: Adding email index..."
     schema.alter :users do
-      create_index :email_idx, [:email], unique: true
+      add_index :email, unique: true, name: "email_idx"
     end
   end
 
   def down
     puts "📄 Migration 2 (rollback): Dropping email index..."
     schema.alter :users do
-      drop_index :email_idx
+      remove_index name: "email_idx"
     end
   end
 end
@@ -108,7 +108,7 @@ class AddPublishedToPosts < CQL::Migration(4)
   def down
     puts "📄 Migration 4 (rollback): Removing published column from posts..."
     schema.alter :posts do
-      drop_column :published
+      remove_column :published
     end
   end
 end

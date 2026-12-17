@@ -14,6 +14,11 @@ module CQL
       raise ArgumentError.new("#{name} must select at least one named column") if @columns.empty?
     end
 
+    # :nodoc:
+    def unknown_column_advice : String
+      UnknownColumnError::SELECT
+    end
+
     # Derived tables have no primary key; the first column leads the select list.
     def primary : BaseColumn
       columns.first_value

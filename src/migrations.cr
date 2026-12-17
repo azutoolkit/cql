@@ -1,6 +1,7 @@
 require "./migration_lock"
 require "./migrator_config"
 require "./migration_table"
+require "./migration_ledger"
 require "./schema_dump"
 
 module CQL
@@ -28,12 +29,14 @@ module CQL
 
     getter schema : CQL::Schema
 
+    # Where `say` writes: the migrator's `MigratorConfig#output`, `STDOUT` for a migration built by hand.
+    property output : IO = STDOUT
+    # Whether `say` writes at all: the migrator's `MigratorConfig#verbose?`.
+    property? verbose : Bool = true
+
     # `Migrator` calls `new(schema)` on every registered class, which must resolve even when no
     # migration class exists.
     def initialize(@schema : CQL::Schema); end
-
-    abstract def up
-    abstract def down
 
     # Runs this migration alone, outside the DDL transaction the others share and outside the migration lock, for
     # statements a transaction refuses (PostgreSQL's `CREATE INDEX CONCURRENTLY`). Make it safe to run again: a
@@ -58,7 +61,18 @@ module CQL
   end
 
   # Migrations are used to manage changes to the database schema over time.
-  # Each migration is a subclass of `Migration(V)`, where `V` is its version, and implements `up` and `down`.
+  # Each migration is a subclass of `Migration(V)`, where `V` is its version, and implements `change`
+  # (CQL works out the rollback) or `up` and `down`.
+  #
+  # **Example** A migration that knows how to roll back
+  #
+  # ```
+  # class AddPhoneToUsers < CQL::Migration(1)
+  #   def change
+  #     add_column :users, :phone, String, null: true
+  #   end
+  # end
+  # ```
   #
   # The `up` method applies the migration, while the `down` method rolls it back.
   # Migrations run in version order. Defining the class registers it with `Migrator`, which applies,
@@ -76,7 +90,7 @@ module CQL
   #
   #   def down
   #     schema.alter :users do
-  #       drop_column :phone
+  #       remove_column :phone
   #     end
   #   end
   # end
@@ -106,7 +120,8 @@ module CQL
   # The `Migrator` class also provides methods to list applied and pending migrations.
   # It records applied migrations in its own table (`cql_schema_migrations` by default, see `MigratorConfig`),
   # creating it when missing. On PostgreSQL, building it and a run with migrations to apply or roll back first take
-  # an advisory lock, so migrators of one table take turns (see `MigratorConfig#lock_timeout`).
+  # a lock, so migrators of one table take turns (see `MigratorConfig#lock_timeout`); on MySQL a session lock
+  # (`GET_LOCK`) does the same.
   #
   # **Example** Creating a new migrator
   # ```
@@ -118,18 +133,58 @@ module CQL
   # migrator.up
   # ```
   class Migrator
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     getter schema : CQL::Schema
     getter config : MigratorConfig
     class_property migrations : Array(BaseMigration.class) = [] of BaseMigration.class
     getter repo : Repository(MigrationRecord, Int32)
+    # How many migrations this migrator has run (up or down), to tell which shard changed the declarations.
+    @migrations_run = 0
 
-    def initialize(@schema : Schema, @config = MigratorConfig.new)
+    # On a schema whose source is a `ShardedSource`, every method runs on each shard in turn (its own ledger and
+    # lock), unless called inside `CQL.connected_to(shard:)`, which picks that one shard.
+    def initialize(@schema : Schema, config = MigratorConfig.new)
+      @config = Migrator.on_first_shard(@schema) { MigrationLedger.resolve(@schema, config) }
       @lock = MigrationLock.new(@schema, @config)
       reject_duplicate_versions!
-      schema.ddl_transaction { @lock.acquire; ensure_schema_migrations_table }
+      on_each_shard { @lock.hold { ensure_schema_migrations_table } }
       @repo = Repository(MigrationRecord, Int32).new(schema, @config.migration_table_name)
+    end
+
+    # The shards a call runs on: every shard of a sharded schema outside `connected_to(shard:)`, else nil (the
+    # fiber's database).
+    def self.shards_to_migrate(schema : Schema) : Array(Symbol)?
+      source = schema.source
+      source.shards if source.is_a?(ShardedSource) && Context.shard.nil?
+    end
+
+    # :nodoc:
+    def self.on_first_shard(schema : Schema, &)
+      Context.within(shards_to_migrate(schema).try { |shards| Context::Frame.new(nil, nil, shards.first) }) { yield }
+    end
+
+    # Runs the block on each shard to migrate, one after the other (once, on the fiber's database, when there are
+    # none). A failure stops the run: the shards before it keep what they applied, and the error names the shard.
+    # The table declarations are the schema's, shared by every shard, so each shard starts from the declarations the
+    # first one started from; the last one's are kept.
+    private def on_each_shard(& : Symbol? ->) : Nil
+      shards = Migrator.shards_to_migrate(schema) || [nil] of Symbol?
+      start = schema.declarations_snapshot if shards.size > 1
+      changed = nil.as(->?) # the declarations after the last shard that ran a migration
+      shards.each_with_index do |shard, index|
+        start.try(&.call) if index > 0
+        ran = @migrations_run
+        Context.within(shard.try { |name| Context::Frame.new(nil, nil, name) }) { yield shard }
+        changed = schema.declarations_snapshot if start && @migrations_run > ran
+      rescue ex : ShardMigrationError
+        raise ex
+      rescue ex
+        raise ex unless shard
+        raise ShardMigrationError.new(shard, ex)
+      end
+      # A shard with nothing left to run leaves the declarations it started from, not the ones the others reached.
+      changed.try(&.call)
     end
 
     # Applies the oldest pending migrations, in version order.
@@ -139,7 +194,7 @@ module CQL
     # migrator.up
     # ```
     def up(steps : Int32 = Migrator.migrations.size)
-      migrate_up { pending_migrations.first(steps) }
+      on_each_shard { migrate_up { pending_migrations.first(steps) } }
     end
 
     # Rolls back the newest applied migrations, highest version first.
@@ -149,7 +204,7 @@ module CQL
     # migrator.down
     # ```
     def down(steps : Int32 = Migrator.migrations.size)
-      migrate_down { applied_migration_classes.last(steps) }
+      on_each_shard { migrate_down { applied_migration_classes.last(steps) } }
     end
 
     # Rolls back the newest applied migrations.
@@ -168,6 +223,10 @@ module CQL
     # latest version is required for rollback; it never means "whatever is last".
     # Nontransactional migrations need a separate manual operational procedure.
     def apply_reviewed(expected_applied : Array(Int64), expected_pending : Array(Int64), rollback_version : Int64? = nil) : Nil
+      on_each_shard { apply_reviewed_here(expected_applied, expected_pending, rollback_version) }
+    end
+
+    private def apply_reviewed_here(expected_applied : Array(Int64), expected_pending : Array(Int64), rollback_version : Int64?) : Nil
       reject_duplicate_versions!
       unless schema.dialect.supports_transactional_ddl?
         raise Error.new("Reviewed execution requires transactional DDL; use a manual procedure for this dialect")
@@ -186,7 +245,7 @@ module CQL
           end
           migration = applied_migration_classes.find { |item| item.version == version } || raise Error.new("Reviewed migration source is missing")
           raise Error.new("Reviewed execution does not support disable_ddl_transaction! migrations") unless migration.ddl_transaction?
-          migration.new(schema).down
+          build(migration).down
           remove_migration_record(migration)
         else
           pending = pending_migrations
@@ -205,8 +264,13 @@ module CQL
     # migrator.redo
     # ```
     def redo
-      rollback
-      up
+      on_each_shard { redo_here }
+    end
+
+    private def redo_here : Nil
+      migration = applied_migration_classes.last? || return migrate_up { pending_migrations }
+      migrate_down { applied_migration_classes.last(1) }
+      reapply(migration)
     end
 
     # Bootstraps the AppSchema.cr file from the current database state.
@@ -294,7 +358,7 @@ module CQL
     # ```
     def down_to(version : Int64)
       require_registered!(version)
-      migrate_down { applied_migration_classes.select { |migration| migration.version > version } }
+      on_each_shard { migrate_down { applied_migration_classes.select { |migration| migration.version > version } } }
     end
 
     # Applies every pending migration up to and including *version*.
@@ -306,7 +370,55 @@ module CQL
     # ```
     def up_to(version : Int64)
       require_registered!(version)
-      migrate_up { pending_migrations.select { |migration| migration.version <= version } }
+      on_each_shard { migrate_up { pending_migrations.select { |migration| migration.version <= version } } }
+    end
+
+    # Where every migration stands, oldest first: the loaded classes, applied or pending, and the ledger rows
+    # whose class is not loaded (`Missing`, named as the ledger recorded them; each such row is listed). One read of
+    # the ledger. Raises like `pending_migrations` when two loaded migrations share a version.
+    #
+    # ```
+    # migrator.status.select(&.pending?).map(&.name)
+    # ```
+    #
+    # On a sharded schema each row names its shard, and every shard lists its own rows.
+    def status : Array(Status)
+      rows = [] of Status
+      on_each_shard { |shard| rows.concat(status_here(shard)) }
+      rows
+    end
+
+    private def status_here(shard : Symbol?) : Array(Status)
+      loaded = sorted_migrations
+      records = applied_migrations
+      applied = records.map(&.version).to_set
+      rows = loaded.map do |migration|
+        Status.new(migration.version, migration.name, applied.includes?(migration.version) ? Status::State::Applied : Status::State::Pending, shard)
+      end
+      known = loaded.map(&.version).to_set
+      records.each { |record| rows << Status.new(record.version, record.name, Status::State::Missing, shard) unless known.includes?(record.version) }
+      rows.sort_by!(&.version)
+    end
+
+    # Whether a loaded migration is not applied. One read of the ledger.
+    def pending? : Bool
+      !pending_migrations.empty?
+    end
+
+    # Raises `CQL::PendingMigrationError`, naming them, when loaded migrations are not applied: for a boot
+    # check, a deploy script or a test helper. One read of the ledger.
+    #
+    # ```
+    # AppDB.migrator.check_pending!
+    # ```
+    def check_pending! : Nil
+      pending = pending_migrations
+      raise PendingMigrationError.new(pending.map { |migration| {migration.version, migration.name} }) unless pending.empty?
+    end
+
+    # Prints `status` as a table: ✔ applied, ⏱ pending, ? applied with no class loaded.
+    def print_status(io : IO = config.output) : Nil
+      MigrationTable.new(status).print(io)
     end
 
     # Prints the given migrations as rolled back.
@@ -344,9 +456,15 @@ module CQL
     # ```
     # migrator.pending_migrations
     # ```
+    #
+    # On a sharded schema, the migrations pending on any shard.
     def pending_migrations : Array(BaseMigration.class)
-      applied = applied_versions
-      sorted_migrations.reject { |migration| applied.includes?(migration.version) }
+      pending = [] of BaseMigration.class
+      on_each_shard do
+        applied = applied_versions
+        pending.concat(sorted_migrations.reject { |migration| applied.includes?(migration.version) })
+      end
+      pending.uniq.sort_by!(&.version)
     end
 
     # Returns the applied migrations.
@@ -377,23 +495,20 @@ module CQL
 
     # A health read: never creates the ledger or starts a transaction.
     def self.ready?(schema : Schema, config = MigratorConfig.new) : Bool
+      if shards = shards_to_migrate(schema)
+        return shards.all? { |shard| Context.within(Context::Frame.new(nil, nil, shard)) { ready?(schema, config) } }
+      end
       config.namespace_prefix
+      config = MigrationLedger.resolve(schema, config)
       selected = migrations.select { |migration| config.includes_migration?(migration.name) }
       selected.group_by(&.version).each do |version, items|
         raise Error.new("Duplicate migration version #{version} in selected namespace") if items.size > 1
       end
       schema.with_connection do |connection|
         table = config.migration_table_name.to_s
-        exists = case schema.adapter
-                 when .postgres_compatible?
-                   !connection.query_one("SELECT to_regclass($1)::text", table, as: String?).nil?
-                 when .sq_lite?
-                   connection.query_one("SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", table, as: Int64) > 0
-                 else
-                   connection.query_one("SELECT count(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?", table, as: Int64) > 0
-                 end
-        return false unless exists
-        quoted = schema.adapter.my_sql? ? "`#{table.gsub("`", "``")}`" : "\"#{table.gsub("\"", "\"\"")}\""
+        dialect = schema.adapter.dialect
+        return false unless connection.query_one(dialect.table_exists_query, table, as: Int64) > 0
+        quoted = dialect.quote_identifier(table)
         history = connection.query_all("SELECT name, version FROM #{quoted}", as: {String, Int64})
         selected.all? do |migration|
           history.any? { |name, version| version == migration.version && config.includes_migration?(name) } &&
@@ -405,7 +520,7 @@ module CQL
     end
 
     private def print_table(m : Array(MigrationRecord), status : String = "✔".colorize.green.to_s)
-      MigrationTable.new(m, status).print
+      MigrationTable.new(m, status).print(config.output)
     end
 
     private def build_migration_record(migration : BaseMigration.class) : MigrationRecord
@@ -420,6 +535,15 @@ module CQL
     private def applied_migration_classes : Array(BaseMigration.class)
       applied = applied_versions
       sorted_migrations.select { |migration| applied.includes?(migration.version) }
+    end
+
+    # Rolling back past a newer version whose class is gone would revert the migration beneath it instead.
+    private def require_loaded_above!(oldest_reverted : BaseMigration.class) : Nil
+      loaded = selected_migrations.map(&.version)
+      missing = applied_versions.select { |version| version > oldest_reverted.version && !loaded.includes?(version) }
+      return if missing.empty?
+      raise Error.new("Migration source is missing for applied version #{missing.min}; nothing was rolled back. " \
+                      "Load its class, or delete its #{config.migration_table_name} row if it is gone for good")
     end
 
     private def applied_versions : Set(Int64)
@@ -446,9 +570,14 @@ module CQL
 
     # Consecutive migrations share a DDL transaction; one with `disable_ddl_transaction!` runs alone between them.
     private def migrate_up(&pick : -> Array(BaseMigration.class)) : Nil
+      migrate_up(->oldest_pending(Array(BaseMigration.class)), &pick)
+    end
+
+    # *still_pending* narrows a batch, under the lock, to what is left to apply.
+    private def migrate_up(still_pending : PendingCheck, &pick : -> Array(BaseMigration.class)) : Nil
       pick.call.slice_when { |a, b| !(a.ddl_transaction? && b.ddl_transaction?) }.each do |batch|
-        next apply_alone(batch.first) unless batch.first.ddl_transaction?
-        with_migration_lock(batch) { oldest_pending(batch).each { |migration| apply(migration) } }
+        next apply_alone(batch.first, still_pending) unless batch.first.ddl_transaction?
+        with_migration_lock(batch) { still_pending.call(batch).each { |migration| apply(migration) } }
       end
 
       sync_schema_file if config.auto_sync?
@@ -459,38 +588,97 @@ module CQL
     # and stops instead of passing over an older migration the holder rolled back.
     private def oldest_pending(planned : Array(BaseMigration.class)) : Array(BaseMigration.class)
       pending = pending_migrations
-      todo = planned.select { |migration| pending.includes?(migration) }
+      todo = pending_among(planned, pending)
       return todo if pending.first(todo.size) == todo
       raise Error.new("Another migrator rolled back #{(pending - todo).first.name} while this one waited for the " \
                       "migration lock; #{todo.first.name} and newer were not applied")
     end
 
+    private def pending_among(planned : Array(BaseMigration.class), pending = pending_migrations) : Array(BaseMigration.class)
+      planned.select { |migration| pending.includes?(migration) }
+    end
+
+    # `redo`'s second half: the version it just rolled back, whatever older migrations are pending.
+    private def reapply(migration : BaseMigration.class) : Nil
+      migrate_up(->pending_among(Array(BaseMigration.class))) { [migration] of BaseMigration.class }
+    end
+
+    # The migration, saying what it says where this migrator prints.
+    private def build(migration : BaseMigration.class) : BaseMigration
+      @migrations_run += 1
+      instance = migration.new(schema)
+      instance.output = config.output
+      instance.verbose = config.verbose?
+      instance
+    end
+
     private def apply(migration : BaseMigration.class) : Nil
-      migration.new(schema).up
+      build(migration).up
       record_migration(migration)
     end
 
     # Outside the lock and any transaction of its own (`disable_ddl_transaction!`); recorded under the lock, unless a
     # migrator that ran it at the same time recorded it first.
-    private def apply_alone(migration : BaseMigration.class) : Nil
-      return if oldest_pending([migration] of BaseMigration.class).empty?
-      with_migration_lock([migration]) { reject_foreign_versions! }
-      migration.new(schema).up
-      with_migration_lock([migration]) { record_migration(migration) if oldest_pending([migration] of BaseMigration.class).any? }
+    private def apply_alone(migration : BaseMigration.class, still_pending : PendingCheck) : Nil
+      alone = [migration] of BaseMigration.class
+      return if still_pending.call(alone).empty?
+      with_migration_lock(alone) { reject_foreign_versions! }
+      build(migration).up
+      with_migration_lock(alone) { record_migration(migration) if still_pending.call(alone).any? }
     end
 
+    # Consecutive migrations are rolled back in one DDL transaction; one with `disable_ddl_transaction!` is rolled
+    # back alone, outside the lock and any transaction, as it was applied.
     private def migrate_down(&pick : -> Array(BaseMigration.class)) : Nil
       newest_first = pick.call.reverse
-      with_migration_lock(newest_first) do
-        require_unchanged!(newest_first, pick.call.reverse)
-        newest_first.each do |migration|
-          migration.new(schema).down
-          remove_migration_record(migration)
+      remaining = newest_first.dup
+      checked = false
+      check = -> do
+        if checked
+          require_applied!(remaining)
+        else
+          require_unchanged!(newest_first, pick.call.reverse)
+          newest_first.last?.try { |oldest| require_loaded_above!(oldest) }
+          checked = true
         end
+      end
+
+      newest_first.slice_when { |a, b| !(a.ddl_transaction? && b.ddl_transaction?) }.each do |batch|
+        if batch.first.ddl_transaction?
+          with_migration_lock(batch) do
+            check.call
+            batch.each { |migration| revert(migration) }
+          end
+        else
+          revert_alone(batch.first, check)
+        end
+        remaining -= batch
       end
 
       sync_schema_file if config.auto_sync?
       print_rolled_back_migrations(newest_first)
+    end
+
+    private def revert(migration : BaseMigration.class) : Nil
+      build(migration).down
+      remove_migration_record(migration)
+    end
+
+    private def revert_alone(migration : BaseMigration.class, check : ->) : Nil
+      alone = [migration] of BaseMigration.class
+      with_migration_lock(alone) { check.call }
+      build(migration).down
+      with_migration_lock(alone) { remove_migration_record(migration) }
+    end
+
+    # Between two batches of one rollback the lock is free: what is left to roll back must still be the newest
+    # applied migrations, with nothing applied above or among them meanwhile.
+    private def require_applied!(picked : Array(BaseMigration.class)) : Nil
+      return unless oldest = picked.last?
+      newest_first = applied_versions.select(&.>=(oldest.version)).sort!.reverse!
+      return if newest_first == picked.map(&.version)
+      raise Error.new("Another migrator changed the applied migrations during this rollback, between two of its " \
+                      "transactions; #{picked.map(&.name).join(", ")} were not rolled back, the newer ones were")
     end
 
     # The migrations have committed by now, so a failed dump keeps the old file instead of failing the run.
@@ -509,8 +697,7 @@ module CQL
     # Picked before the lock, so a run with nothing to pick takes no lock (building the migrator still does).
     private def with_migration_lock(picked : Array(BaseMigration.class), &) : Nil
       return if picked.empty?
-      schema.ddl_transaction do
-        @lock.acquire
+      @lock.hold do
         reject_foreign_versions!
         yield
       end
@@ -547,9 +734,28 @@ module CQL
     end
 
     private def remove_migration_record(migration : BaseMigration.class)
-      repo.delete_by(name: migration.name, version: migration.version)
+      return if repo.delete_by(version: migration.version).rows_affected > 0
+      raise Error.new("#{config.migration_table_name} has no row for #{migration.name} (version #{migration.version})")
     end
 
     class Error < CQL::Error; end
+
+    # One row of `Migrator#status`. The ledger does not record when a migration ran, so a row has no time.
+    # *shard* is the shard the row was read from, nil on an unsharded schema.
+    record Status, version : Int64, name : String, state : State, shard : Symbol? = nil do
+      enum State
+        Applied
+        Pending
+        # The ledger lists the version and no loaded migration class has it.
+        Missing
+      end
+
+      delegate applied?, pending?, missing?, to: state
+    end
+
+    private alias PendingCheck = Array(BaseMigration.class) -> Array(BaseMigration.class)
   end
 end
+
+require "./migration/change"
+require "./migration/objects"

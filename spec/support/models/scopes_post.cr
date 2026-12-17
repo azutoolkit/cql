@@ -17,7 +17,7 @@ class ScopesPost
   scope :recent, -> { limit(3).order(created_at: :asc) }
 
   scope :with_title, ->(title_param : String) do
-    where_like(:title, "%#{title_param}%")
+    where { title.like("%#{title_param}%") }
   end
 
   scope :by_category, ->(category : String) { where(category: category) }

@@ -1033,6 +1033,31 @@ describe "Custom primary key column" do
     end
   end
 
+  describe "update_all on a relation" do
+    it "updates by a custom key over the bind limit, one UPDATE per chunk" do
+      count = Ticket.adapter.dialect.max_bind_params
+      rows = (1..count).map do |key|
+        {:ticket_no => key.as(DB::Any), :name => "T#{key}".as(DB::Any), :version => 1.as(DB::Any)}
+      end
+      Ticket.insert_all(rows)
+
+      updates = count_queries(:update) { Ticket.query.update_all(name: "Same").should eq(count) }
+
+      updates.size.should eq(2)
+      Ticket.where(name: "Same").count.should eq(count)
+    end
+
+    it "updates UUID-keyed rows" do
+      kept = Badge.new.tap(&.name=("kept")).tap(&.save!)
+      Badge.new.tap(&.name=("other")).tap(&.save!)
+
+      Badge.where(name: "kept").update_all(name: "renamed").should eq(1)
+
+      Badge.find!(kept.id!).name.should eq("renamed")
+      Badge.where(name: "other").count.should eq(1)
+    end
+  end
+
   describe "touch_all over the bind limit" do
     it "touches every row with one UPDATE per chunk of keys" do
       count = Ticket.adapter.dialect.max_bind_params

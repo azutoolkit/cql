@@ -13,8 +13,7 @@ module CQL
         # User.page(1, 10)
         # ```
         def self.page(page_number : Int32, per_page = 10)
-          offset = (page_number - 1) * per_page
-          query.limit(per_page).offset(offset).all({{@type.id}})
+          query.limit(per_page).offset(CQL::Paging.offset(page_number, per_page)).all(self)
         end
 
         # Limit the number of results per page
@@ -27,7 +26,7 @@ module CQL
         # User.per_page(10)
         # ```
         def self.per_page(per_page)
-          query.limit(per_page).all({{@type.id}})
+          query.limit(CQL::Paging.limit(per_page, "per_page")).all(self)
         end
 
         # Cursor-based pagination: get records after a given cursor ID
@@ -47,10 +46,14 @@ module CQL
         # next_page = User.after_cursor(first_page.last.id!, limit: 10)
         # ```
         def self.after_cursor(cursor_id : Pk, limit : Int32 = 10)
-          query.where_gt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id))
-               .order(primary_key_column)
-               .limit(limit)
-               .all({{@type.id}})
+          {% if Pk < Tuple %}
+            raise ArgumentError.new("#{name} has a composite primary key: page it with order and where on its key columns")
+          {% else %}
+            query.tap(&.query.where_gt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
+              .order(primary_key_column)
+              .limit(CQL::Paging.limit(limit))
+              .all(self)
+          {% end %}
         end
 
         # Cursor-based pagination: get records before a given cursor ID
@@ -67,11 +70,15 @@ module CQL
         # previous_page = User.before_cursor(page.first.id!, limit: 10)
         # ```
         def self.before_cursor(cursor_id : Pk, limit : Int32 = 10)
-          query.where_lt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id))
-               .tap(&.query.order_by.[]=(table_columns[primary_key_column], ::Expression::OrderDirection::DESC))
-               .limit(limit)
-               .all({{@type.id}})
-               .reverse
+          {% if Pk < Tuple %}
+            raise ArgumentError.new("#{name} has a composite primary key: page it with order and where on its key columns")
+          {% else %}
+            query.tap(&.query.where_lt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
+              .tap(&.query.order_by.[]=(table_columns[primary_key_column], ::Expression::Ordering.desc))
+              .limit(CQL::Paging.limit(limit))
+              .all(self)
+              .reverse
+          {% end %}
         end
 
         # Keyset pagination with a custom column
@@ -89,10 +96,10 @@ module CQL
         # recent_users = User.paginate_by(:created_at, Time.utc - 1.day, limit: 20)
         # ```
         def self.paginate_by(column : Symbol, after_value, limit : Int32 = 10)
-          query.where_gt(column, after_value.as(DB::Any))
+          query.tap(&.query.where_gt(column, after_value.as(DB::Any)))
                .order(column)
-               .limit(limit)
-               .all({{@type.id}})
+               .limit(CQL::Paging.limit(limit))
+               .all(self)
         end
       end
     end

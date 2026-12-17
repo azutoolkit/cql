@@ -95,8 +95,8 @@ class AddTimestampsToPosts < CQL::Migration(20260115)
 
   def down
     schema.alter :posts do
-      drop_column :created_at
-      drop_column :updated_at
+      remove_column :created_at
+      remove_column :updated_at
     end
   end
 end

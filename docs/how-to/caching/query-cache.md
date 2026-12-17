@@ -101,6 +101,28 @@ class Post
 end
 ```
 
+## Key by What the Rows Are
+
+A relation's `cache_key_with_version` changes when its records do, so a key built from it needs no invalidation
+code. `cache_key` names the query (`app_db/posts/query-<md5 of its SQL and parameters>`; a lock, comments and hints
+leave it unchanged), and `cache_version` is the number of records and their latest `updated_at`, read in one query:
+
+```crystal
+recent = Post.where(published: true).order_by(id: :desc).limit(20)
+recent.cache_key_with_version # => "app_db/posts/query-1b2c...-20-20261215101500123000" (20 records, latest updated_at)
+
+# A hit returns the stored JSON as JSON::Any (see Cache a Result)
+CQL::Cache::Cache.with_cache(recent.cache_key_with_version) { recent.map(&.title) }
+```
+
+`cache_version` counts the model's records: a join counts each once and a select list is ignored (a window ordered
+by a select alias fails). It only sees changes that move `updated_at`: an `update_all` or raw `UPDATE` that leaves
+it alone is missed, and so is a delete followed by an insert with an older `updated_at`. The timestamp has the
+column's precision (milliseconds on SQLite, whole seconds on a MySQL `DATETIME` without fractional digits), so two
+edits within one tick look the same. A table without `updated_at` is versioned by its count alone. A grouped
+relation, and a DISTINCT one with `limit` or `offset`, raise `ArgumentError`. The key names the schema, not the
+database URL: two databases behind one schema name share keys.
+
 ## Fragment Cache and Tag Invalidation
 
 ```crystal
@@ -127,10 +149,12 @@ end
 fragments.invalidate_tags(["posts"])  # => 2, every entry tagged "posts", whichever call stored it
 
 CQL::Cache::CacheKeyBuilder.new("myapp").add_component("posts").add_param("page", 2).build
-# => "myapp:posts:<md5 of page=2>"
+# => "myapp:posts:<md5 of the parameters>"
 ```
 
-Tags work with both stores; deleting or evicting a `MemoryCache` entry also removes it from its tags. `FragmentCache` never consults its strategy: only TTLs and tags remove entries.
+Tags work with both stores; replacing an entry removes it from its tags in both stores; deleting or evicting a `MemoryCache` entry does too. Keys hash each parameter with its type, so `[1, 2]` and `["1,2"]` never share an entry.
+
+`FragmentCache` stores each value with its strategy's metadata and asks the strategy on every read: an entry the strategy calls stale is deleted and read as a miss, whatever TTL it has left. So a `TimestampInvalidation.new(10.minutes)` caps every entry at 10 minutes, and `VersionInvalidation#increment_version(key)` drops the entry stored under that key, in the process that called it: versions are kept in memory, not in the store.
 
 ## Use an Invalidation Strategy
 
@@ -145,14 +169,16 @@ stale.should_invalidate?("k", stale.generate_metadata("k"))  # => false while yo
 
 # Drop entries only once a transaction commits
 deferred = CQL::Cache::TransactionAwareInvalidation.new(CQL::Cache::TimestampInvalidation.new)
-AppDB.transaction do
-  Post.create!(title: "New", published: true)
-  deferred.mark_for_invalidation("homepage_titles")  # or an Array of keys
-  deferred.mark_tags_for_invalidation(["posts"])
+deferred.around(store) do  # invalidates when the block returns, forgets the marks when it raises
+  AppDB.transaction do
+    Post.create!(title: "New", published: true)
+    deferred.mark_for_invalidation("homepage_titles")  # or an Array of keys
+    deferred.mark_tags_for_invalidation(["posts"])
+  end
 end
-deferred.execute_pending_invalidations(store)  # after commit; CQL does not call it for you
-deferred.clear_pending_invalidations           # after a rollback instead
 ```
+
+Marks belong to the fiber that made them, so concurrent requests do not flush or clear each other's; marks made in a fiber you `spawn` inside the block are that fiber's, not the block's. A block left with `break` or `return` drops its marks, and nested `around` calls on one fiber share theirs. `around` is what ties them to a transaction: CQL does not run them on commit by itself. Without it, call `execute_pending_invalidations(store)` after the commit and `clear_pending_invalidations` after a rollback. A rollback that raises nothing (`tx.rollback` inside the block) still returns normally, so mark after the writes you keep.
 
 `CQL.fragment_cache` builds a `FragmentCache` from `CQL.config.cache`, with the strategy `c.cache.invalidation` names (`"timestamp"`, `"version"` or `"transaction_aware"`).
 

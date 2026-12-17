@@ -287,8 +287,7 @@ module CQL
     # user_repo.page(1, 10)
     # ```
     def page(page_number, per_page = 10)
-      offset = (page_number - 1) * per_page
-      query.limit(per_page).offset(offset).all(T)
+      query.limit(per_page).offset(CQL::Paging.offset(page_number, per_page)).all(T)
     end
 
     # Limit the number of results per page
@@ -301,7 +300,7 @@ module CQL
     # user_repo.per_page(10)
     # ```
     def per_page(per_page)
-      query.limit(per_page).all(T)
+      query.limit(Paging.limit(per_page, "per_page")).all(T)
     end
   end
 end

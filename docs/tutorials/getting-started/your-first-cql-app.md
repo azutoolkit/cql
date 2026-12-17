@@ -99,7 +99,7 @@ class CreateUsers < CQL::Migration(1)
       column :active, Bool, default: false
       timestamps # created_at and updated_at
 
-      unique_constraint [:email]
+      unique [:email]
     end
 
     schema.users.create!
@@ -237,7 +237,7 @@ class CreatePosts < CQL::Migration(2)
     schema.posts.create!
 
     schema.alter :posts do
-      create_index :idx_posts_user_id, [:user_id]
+      add_index :user_id
     end
   end
 
@@ -407,7 +407,7 @@ myapp/
 
 The pool opens when code first uses `AppDB`, so a bad PostgreSQL or MySQL URL raises there (for example `DB::ConnectionRefused`); `src/check_connection.cr` shows it.
 
-To reset the database in development, call `down` and then `up` on `AppSchema.migrator`, not `AppDB.migrator`: a `down` method such as `schema.posts.drop!` raises `KeyError` on `AppDB`, which knows no tables. [Rollback Migrations](../../how-to/migrations/rollback.md) covers rolling back to a version.
+To reset the database in development, call `down` and then `up` on `AppSchema.migrator`, not `AppDB.migrator`: a `down` method such as `schema.posts.drop!` raises `CQL::UnknownTableError` on `AppDB`, which knows no tables. [Rollback Migrations](../../how-to/migrations/rollback.md) covers rolling back to a version.
 
 ## Next steps
 

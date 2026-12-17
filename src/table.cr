@@ -45,7 +45,55 @@ module CQL
       timestamps(*args, **options, sql_type: SQLType.parse(sql_type.to_s))
     end
 
-    Log = CQL.config.logger
+    # `collation:`, `comment:` and `precision:` on the helpers that declare a column: each sets the
+    # option on the column the helper declares.
+    {% for helper in %w[column text varchar] %}
+      def {{helper.id}}(*args, collation : String | Symbol, **options)
+        {{helper.id}}(*args, **options).tap(&.collation=(collation))
+      end
+    {% end %}
+
+    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp timestamptz date time json interval blob decimal enum_column] %}
+      def {{helper.id}}(*args, comment : String, **options)
+        {{helper.id}}(*args, **options).tap(&.comment=(comment))
+      end
+    {% end %}
+
+    {% for helper in %w[column timestamp timestamptz time] %}
+      def {{helper.id}}(*args, precision : Int32, **options)
+        {{helper.id}}(*args, **options).tap(&.precision=(precision))
+      end
+    {% end %}
+
+    # `array: true` makes the column an array of its type (PostgreSQL and CockroachDB; the others raise
+    # when the table's SQL is built).
+    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp timestamptz date time json interval blob decimal] %}
+      def {{helper.id}}(*args, array : Bool, **options)
+        {{helper.id}}(*args, **options).tap(&.array=(array))
+      end
+    {% end %}
+
+    # `generated: "price * quantity"` makes the column one the database computes; `stored: false` computes
+    # it when read instead of keeping it in the row.
+    {% for helper in %w[column integer bigint float double real text varchar boolean timestamp timestamptz date time json interval blob decimal] %}
+      def {{helper.id}}(*args, generated : String, stored : Bool = true, **options)
+        {{helper.id}}(*args, **options).tap(&.generate(generated, stored))
+      end
+    {% end %}
+
+    # `zone: true` keeps the time zone where the database has a type for it: `timestamptz`.
+    {% for helper in %w[column timestamp] %}
+      def {{helper.id}}(*args, zone : Bool, **options)
+        {{helper.id}}(*args, **options).tap(&.zone=(zone))
+      end
+    {% end %}
+
+    def timestamps(*args, precision : Int32, **options)
+      timestamps(*args, **options)
+      {:created_at, :updated_at}.each { |name| columns[name].precision = precision }
+    end
+
+    Log = CQL::ConfiguredLog
 
     property table_name : Symbol
 
@@ -58,10 +106,17 @@ module CQL
     end
 
     # :nodoc:
-    # Captures the name and columns that `Schema#alter` may change; the returned proc puts them back.
+    # Captures the name, columns, indexes and constraints that `Schema#alter` may change; the returned proc puts them back.
     def declaration_snapshot : ->
       name, columns = @table_name, @columns.dup
-      -> { restore_declaration(name, columns) }
+      indexes, uniques, checks, keys = @indexes.dup, @unique_constraints.dup, @check_constraints.dup, @foreign_keys.dup
+      composite_key, comment = @composite_primary_key, @comment
+      -> do
+        @comment = comment
+        @indexes, @unique_constraints, @check_constraints, @foreign_keys = indexes, uniques, checks, keys
+        @composite_primary_key = composite_key
+        restore_declaration(name, columns)
+      end
     end
 
     private def restore_declaration(name : Symbol, columns : Hash(Symbol, BaseColumn)) : Nil
@@ -72,6 +127,32 @@ module CQL
       end
       @columns = columns
       columns_changed!
+    end
+
+    @comment : String? = nil
+
+    # The table's comment, nil when it has none.
+    def table_comment : String?
+      @comment
+    end
+
+    # :nodoc:
+    def table_comment=(@comment : String?)
+    end
+
+    # Gives the table a comment, kept in the database: `COMMENT ON TABLE` after the table on PostgreSQL
+    # and CockroachDB, `COMMENT='...'` in `CREATE TABLE` on MySQL. SQLite keeps none.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :posts do
+    #   table_comment "One row per published post"
+    #   primary :id, Int64
+    # end
+    # ```
+    def table_comment(text : String) : String
+      @comment = text
     end
 
     @primary : BaseColumn = PrimaryKey(Int32).new(:id)
@@ -99,17 +180,19 @@ module CQL
         copy.columns[name] = column.copy_declaration_to(copy)
       end
       @indexes.each do |index|
-        cloned = copy.index(index.columns.dup, unique: index.unique?, name: index.name)
+        cloned = copy.index(index.keys.dup, unique: index.unique?, name: index.name, where: index.where)
         @columns.each do |name, column|
           copy.columns[name].index = cloned if column.index?.try(&.same?(index))
         end
       end
       @foreign_keys.each do |key|
         copy.foreign_key(key.columns.dup, references: key.references_table, references_columns: key.references_columns.dup,
-          name: key.name, on_delete: key.on_delete, on_update: key.on_update)
+          name: key.name, on_delete: key.on_delete, on_update: key.on_update, deferrable: key.deferrable)
       end
       @unique_constraints.each { |constraint| copy.unique_constraints << UniqueConstraint.new(constraint.columns.dup, constraint.name) }
       @check_constraints.each { |constraint| copy.check_constraints << constraint.dup }
+      copy.composite_primary_key = @composite_primary_key.try(&.dup)
+      copy.table_comment = @comment
       copy
     end
 
@@ -155,9 +238,10 @@ module CQL
       columns local_columns : Array(Symbol),
       references references_table : Symbol,
       references_columns : (Array(Symbol) | Symbol)? = nil,
-      name : String? = nil,
+      name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      deferrable : Symbol? = nil,
     )
       ref_columns = referenced_columns(references_table, references_columns)
       unless local_columns.size == ref_columns.size
@@ -169,9 +253,10 @@ module CQL
         columns: local_columns,
         references_table: references_table,
         references_columns: ref_columns,
-        name: name,
+        name: name.try(&.to_s),
         on_delete: on_delete,
-        on_update: on_update
+        on_update: on_update,
+        deferrable: deferrable
       )
       @foreign_keys << fk
       fk
@@ -182,9 +267,10 @@ module CQL
       column local_column : Symbol,
       references references_table : Symbol,
       references_columns : (Array(Symbol) | Symbol)? = nil,
-      name : String? = nil,
+      name : (String | Symbol)? = nil,
       on_delete : Symbol = :no_action,
       on_update : Symbol = :no_action,
+      deferrable : Symbol? = nil,
     )
       # Call the array version
       foreign_key(
@@ -193,8 +279,100 @@ module CQL
         references_columns: references_columns,
         name: name,
         on_delete: on_delete,
-        on_update: on_update
+        on_update: on_update,
+        deferrable: deferrable
       )
+    end
+
+    # A column that points at another table: the column, its index and its foreign key in one line.
+    # The column is `<name>_id` and the table the plural of *name*; `column:` and `to:` name them
+    # when the regular plural is wrong.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :comments do
+    #   primary :id, Int64
+    #   references :post, on_delete: :cascade # post_id BIGINT NOT NULL, indexed, foreign key to posts
+    #   references :author, to: :users, null: true
+    #   references :person, to: :people, foreign_key: false
+    # end
+    # ```
+    #
+    # Options: `type` (default `Int64`), `null` (default false), `index` (default true), `foreign_key`
+    # (default true), `on_delete`, `on_update`, `deferrable` (`:immediate` or `:deferred`: the key is
+    # checked at commit; not on MySQL or CockroachDB).
+    #
+    # `polymorphic: true` declares a reference to a row of any table: `<name>_id`, `<name>_type` (the
+    # table's or model's name, a string) and one index on the pair, type first. It has no foreign key.
+    #
+    # ```
+    # schema.table :comments do
+    #   references :commentable, polymorphic: true # commentable_id, commentable_type, indexed together
+    # end
+    # ```
+    macro references(name, *, to = nil, column = nil, polymorphic = false, **options)
+      ::CQL::Inflector.reference(
+        reference_column, polymorphic_reference, {{ name }},
+        to: {{ to }}, column: {{ column }}, polymorphic: {{ polymorphic }}, {{ options.double_splat }}
+      )
+    end
+
+    # :nodoc:
+    # `deferrable:` says when a foreign key is checked, so a reference without one cannot take it.
+    def self.refuse_deferrable_without_key!(deferrable : Symbol?, constrained : Bool) : Nil
+      return if constrained || deferrable.nil?
+      raise ArgumentError.new("deferrable: applies to the foreign key, and foreign_key: false declares none: leave out one of them")
+    end
+
+    # :nodoc:
+    def self.refuse_polymorphic_key! : NoReturn
+      raise ArgumentError.new("A polymorphic reference points at any table, so it has no foreign key: leave out foreign_key: true")
+    end
+
+    # What `references ..., polymorphic: true` declares, with both columns written out.
+    def polymorphic_reference(
+      id_column : Symbol,
+      type_column : Symbol,
+      type : T.class = Int64,
+      null : Bool = false,
+      index : Bool = true,
+      foreign_key constrained : Bool = false,
+    ) forall T
+      Table.refuse_polymorphic_key! if constrained
+      declared = column(id_column, type, null: null)
+      varchar(type_column, null: null)
+      index([type_column, id_column]) if index
+      declared
+    end
+
+    # What `references` declares, with both names written out.
+    def reference_column(
+      name : Symbol,
+      references references_table : Symbol,
+      type : T.class = Int64,
+      null : Bool = false,
+      index : Bool = true,
+      foreign_key constrained : Bool = true,
+      on_delete : Symbol = :no_action,
+      on_update : Symbol = :no_action,
+      comment : String? = nil,
+      deferrable : Symbol? = nil,
+    ) forall T
+      Table.refuse_deferrable_without_key!(deferrable, constrained)
+      declared = column(name, type, null: null, index: index)
+      declared.comment = comment
+      if constrained
+        foreign_key(name, references: references_table, name: reference_key_name(name), on_delete: on_delete, on_update: on_update, deferrable: deferrable)
+      end
+      declared
+    end
+
+    # The name `add_reference` gives the key, so `remove_reference` finds it whichever declared it.
+    # A name that is no plain identifier, or too long for one, is left to the database.
+    private def reference_key_name(column : Symbol) : String?
+      name = "fk_#{@table_name}_#{column}"
+      name if Identifier.valid?(name) && name.size <= Index::MAX_NAME_LENGTH
     end
 
     # The columns a foreign key to *references_table* points at: *references_columns* when given,
@@ -228,9 +406,7 @@ module CQL
         return [:id]
       end
 
-      # Return the primary key column name(s)
-      # Tables can have composite primary keys, but typically have a single primary key
-      [referenced_table.primary_key.try(&.name) || :id]
+      referenced_table.composite_primary_key || [referenced_table.primary_key.try(&.name) || :id]
     end
 
     # Adds a new primary key column to the table.
@@ -256,6 +432,9 @@ module CQL
       auto_increment : Bool = T != UUID,
       sql_type : SQLType? = nil,
     ) forall T
+      if key = @composite_primary_key
+        raise ArgumentError.new("Table #{@table_name} already has the primary key (#{key.join(", ")}): a table has one primary key")
+      end
       primary = PrimaryKey(T).new(name: name, auto_increment: auto_increment, sql_type: sql_type)
       primary.table = self
       @primary = primary
@@ -266,6 +445,56 @@ module CQL
     # The declared primary key, or nil. Unlike `primary`, reading it never changes the table.
     def primary_key : BaseColumn?
       @columns.each_value.find(&.is_a?(PrimaryKey))
+    end
+
+    # The columns of a primary key declared over several columns, in key order, or nil.
+    getter composite_primary_key : Array(Symbol)? = nil
+
+    # The primary key's columns in key order: the `primary` column, or those of a composite key; empty when the
+    # table has none.
+    def primary_key_columns : Array(BaseColumn)
+      if names = @composite_primary_key
+        names.compact_map { |name| @columns[name]? }
+      else
+        primary_key.try { |key| [key] } || [] of BaseColumn
+      end
+    end
+
+    # :nodoc:
+    # The declaration follows a renamed or dropped column; the table's own builder calls `primary_key`.
+    def composite_primary_key=(@composite_primary_key : Array(Symbol)?)
+    end
+
+    # Declares a primary key over several columns, in the order given: `PRIMARY KEY (order_id, line)`.
+    # Write it after the columns it names. They are declared as usual and become required, as a primary
+    # key's columns are in every database. A table has this or `primary`, not both; none of the columns
+    # is generated by the database.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :order_lines do
+    #   bigint :order_id
+    #   integer :line
+    #   text :sku
+    #   primary_key [:order_id, :line]
+    # end
+    # ```
+    def primary_key(columns : Array(Symbol)) : Array(Symbol)
+      if columns.size < 2
+        raise ArgumentError.new("A primary key of one column is declared with primary: primary #{columns.first?.inspect}, Type")
+      end
+      raise ArgumentError.new("The primary key of #{@table_name} names a column twice: #{columns.join(", ")}") unless columns.uniq.size == columns.size
+      if existing = composite_primary_key.try(&.join(", ")) || primary_key.try(&.name)
+        raise ArgumentError.new("Table #{@table_name} already has the primary key (#{existing}): a table has one primary key")
+      end
+
+      columns.each do |name|
+        column = fetch_column(name)
+        @columns[name] = column.with_null(false) if column.null?
+      end
+      columns_changed!
+      @composite_primary_key = columns.dup
     end
 
     # A bare `primary` in a table block declares the default `id` (Int32) key; once a key
@@ -519,6 +748,79 @@ module CQL
       col
     end
 
+    # Adds a timestamp kept with its time zone: `TIMESTAMPTZ` on PostgreSQL and CockroachDB. MySQL and
+    # SQLite have one timestamp type and declare that. Same as `timestamp ..., zone: true`.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :sessions do
+    #   timestamptz :seen_at
+    #   timestamptz :expires_at, precision: 0, null: true
+    # end
+    # ```
+    def timestamptz(name : Symbol, as as_name : String? = nil, null : Bool = false, default : DB::Any = nil, unique : Bool = false, index : Bool = false)
+      timestamp(name, as_name, null, default, unique, index).tap(&.zone=(true))
+    end
+
+    # Adds a time of day without a date (`TIME`). Its values are text such as `"09:30:00"`.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :shops do
+    #   time :opens_at
+    #   time :closes_at, precision: 0, null: true
+    # end
+    # ```
+    def time(name : Symbol, as as_name : String? = nil, null : Bool = false, default : DB::Any = nil, unique : Bool = false, index : Bool = false)
+      col = TimeOfDayColumn(String).new(name, as_name, null, default, unique)
+      col.table = self
+      @columns[name] = col
+      col.index = index ? add_index(columns: [name], unique: unique) : nil
+      col
+    end
+
+    # Adds a column held to a fixed list of strings: `ENUM(...)` on MySQL; elsewhere a string column and a
+    # check constraint named `chk_<table>_<column>_values` (pass `check_name:` when that is longer than
+    # the database allows). The values are written as escaped literals. (`enum` is a Crystal keyword,
+    # hence the name.)
+    #
+    # With `type:` instead of `values:` the column is of an enum type the database already holds
+    # (`create_enum :mood, ...` in a migration; PostgreSQL and CockroachDB): `enum_column :mood, type: :mood`.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :posts do
+    #   enum_column :status, values: %w[draft live], default: "draft"
+    # end
+    # ```
+    def enum_column(name : Symbol, values : Array(String)? = nil, as as_name : String? = nil, null : Bool = false, default : DB::Any = nil,
+                    unique : Bool = false, index : Bool = false, check_name : (String | Symbol)? = nil,
+                    type : (String | Symbol)? = nil, array : Bool = false)
+      unless values.nil? ^ type.nil?
+        raise ArgumentError.new("enum_column #{name} takes values: (the column keeps the list) or type: (an enum type keeps it), one of them")
+      end
+      raise ArgumentError.new("enum_column #{name}: array: needs type:, an array of an enum type") if array && type.nil?
+      raise ArgumentError.new("enum_column #{name}: check_name: names the check of values:, and type: writes none") if check_name && type
+      col = EnumColumn(String).new(name, as_name, null, default, unique)
+      # Both setters validate, and run before the table holds the column.
+      type ? (col.enum_type = type) : (col.values = values.not_nil!)
+      col.array = array
+      col.table = self
+      @columns[name] = col
+      col.index = index ? add_index(columns: [name], unique: unique) : nil
+      return col if type
+      dialect = schema.adapter.dialect
+      # Named as the column's definition names it, so the check finds the column whatever its case.
+      checked = schema.quote_identifiers ? dialect.quote_identifier(name.to_s) : name.to_s
+      dialect.enum_check(checked, col.values).try do |condition|
+        check(condition, name: check_name || "chk_#{table_name}_#{name}_values")
+      end
+      col
+    end
+
     # Adds a new column to the table.
     # - **@param** name [Symbol] the name of the column to be added
     # - **@param** as [String, nil] an optional alias for the column
@@ -651,6 +953,34 @@ module CQL
       @columns.values.select(&.version_number?)
     end
 
+    # :nodoc:
+    # Whether the database computes the column *name*, so that no statement writes it.
+    def generated_column?(name : Symbol) : Bool
+      !@columns[name]?.try(&.generated).nil?
+    end
+
+    # Adds an exact decimal column: `NUMERIC(precision, scale)` (`DECIMAL` on MySQL). Without `precision:`
+    # the database's own default applies: unbounded on PostgreSQL, `DECIMAL(10, 0)` on MySQL. SQLite keeps
+    # 15 significant digits exactly. Query values are decimal text (`"19.99"`); a model reads the column as
+    # `BigDecimal` with `require "cql/decimal"`.
+    #
+    # **Example**
+    #
+    # ```
+    # schema.table :products do
+    #   decimal :price, precision: 10, scale: 2
+    #   decimal :discount, precision: 5, scale: 4, null: true, default: 0
+    # end
+    # ```
+    def decimal(name : Symbol, precision : Int32? = nil, scale : Int32? = nil, as as_name : String? = nil, null : Bool = false,
+                default : DB::Any = nil, unique : Bool = false, index : Bool = false)
+      col = DecimalColumn(String).new(name, as_name, null, default, unique).decimal(precision, scale)
+      col.table = self
+      @columns[name] = col
+      col.index = index ? add_index(columns: [name], unique: unique) : nil
+      col
+    end
+
     # Adds a new column to the table.
     #
     # **Example** Adding timestamps to the table
@@ -667,9 +997,10 @@ module CQL
 
     # Declares an index that `create!` and `Schema#build` create after the table.
     # Declaring an index with the same name again replaces the earlier one.
-    # - **@param** columns [Array(Symbol)] the columns to be indexed
+    # `index` is the same method under the name used in a table block.
+    # - **@param** columns [Symbol | Array(Symbol)] the column or columns to be indexed
     # - **@param** unique [Bool] whether the index should be unique (default: false)
-    # - **@param** name [String, nil] the index name (default: `idx_<table>_<columns>`)
+    # - **@param** name [String, Symbol, nil] the index name (default: `idx_<table>_<columns>`)
     # - **@return** [Index] the new index
     #
     # **Example** Adding a new index
@@ -678,24 +1009,38 @@ module CQL
     # schema.table :accounts do
     #   column :email, String
     #   column :username, String
-    #   add_index([:email], unique: true)
-    #   add_index([:email, :username], unique: true, name: "idx_accounts_login")
+    #   index :email, unique: true
+    #   index [:email, :username], unique: true, name: "idx_accounts_login"
     # end
     # ```
-    def add_index(columns : Array(Symbol), unique : Bool = false, name : String? = nil) : Index
-      index = Index.new(self, columns, unique, name)
+    #
+    # `where:` makes the index partial and a `String` among the columns is an expression; both are SQL
+    # you write and go into the statement as they are, so never build them from input. An index on an
+    # expression needs a `name:`. MySQL has no partial indexes and raises `CQL::MySqlUnsupportedFeatureError`.
+    #
+    # ```
+    # schema.table :accounts do
+    #   column :email, String
+    #   column :deleted_at, Time, null: true
+    #   index :email, unique: true, where: "deleted_at IS NULL"
+    #   index "lower(email)", name: "idx_accounts_lower_email"
+    # end
+    # ```
+    def add_index(columns : Symbol | String | Array, unique : Bool = false, name : (String | Symbol)? = nil, where : String? = nil) : Index
+      index = Index.new(self, [columns].flatten, unique, name.try(&.to_s), where)
       @indexes.reject! { |existing| existing.index_name == index.index_name }
       @indexes << index
       index
     end
 
-    def index(columns : Array(Symbol), unique : Bool = false, name : String? = nil) : Index
-      add_index(columns, unique, name)
+    # :ditto:
+    def index(columns : Symbol | String | Array, unique : Bool = false, name : (String | Symbol)? = nil, where : String? = nil) : Index
+      add_index(columns, unique, name, where)
     end
 
     # Adds a UNIQUE constraint to the table.
-    # - **@param** columns [Array(Symbol)] The column(s) to include in the constraint.
-    # - **@param** name [String, nil] Optional name for the constraint.
+    # - **@param** columns [Symbol | Array(Symbol)] The column(s) to include in the constraint.
+    # - **@param** name [String, Symbol, nil] Optional name for the constraint.
     # - **@return** [UniqueConstraint] The created unique constraint object.
     #
     # **Example**
@@ -704,19 +1049,39 @@ module CQL
     #   column :first_name, String
     #   column :last_name, String
     #   column :email, String
-    #   unique_constraint [:email]
-    #   unique_constraint [:first_name, :last_name], name: "uk_person_name"
+    #   unique :email
+    #   unique [:first_name, :last_name], name: "uk_person_name"
     # end
     # ```
-    def unique_constraint(columns : Array(Symbol), name : String? = nil)
-      constraint = UniqueConstraint.new(columns, name)
+    def unique(columns : Symbol | Array(Symbol), name : (String | Symbol)? = nil) : UniqueConstraint
+      constraint = UniqueConstraint.new([columns].flatten, name.try(&.to_s))
       @unique_constraints << constraint
       constraint
     end
 
+    @[Deprecated("Use `unique` instead")]
+    def unique_constraint(columns : Array(Symbol), name : String? = nil) : UniqueConstraint
+      unique(columns, name)
+    end
+
+    # Declares this table sharded by *column* (`Schema#shard_by`), declared before this call: on a
+    # `CQL::ShardedSource`, its statements run on the shard *strategy* gives for the key they filter by or insert.
+    #
+    # ```
+    # schema.table :orders do
+    #   primary :id, Int64
+    #   bigint :tenant_id
+    #   shard_by :tenant_id, CQL::Sharding::Hash.new(%i[s0 s1])
+    # end
+    # ```
+    def shard_by(column : Symbol, strategy : Sharding::Strategy) : Nil
+      fetch_column(column)
+      @schema.register_shard_key(@table_name, column, strategy)
+    end
+
     # Adds a CHECK constraint to the table.
     # - **@param** condition [String] The SQL condition for the check constraint.
-    # - **@param** name [String, nil] Optional name for the constraint.
+    # - **@param** name [String, Symbol, nil] Optional name for the constraint.
     # - **@return** [CheckConstraint] The created check constraint object.
     #
     # **Example**
@@ -724,14 +1089,19 @@ module CQL
     # schema.table :products do
     #   column :price, Float64
     #   column :email, String
-    #   check_constraint "price > 0"
-    #   check_constraint "email LIKE '%@%'", name: "chk_email_format"
+    #   check "price > 0"
+    #   check "email LIKE '%@%'", name: "chk_email_format"
     # end
     # ```
-    def check_constraint(condition : String, name : String? = nil)
-      constraint = CheckConstraint.new(condition, name)
+    def check(condition : String, name : (String | Symbol)? = nil) : CheckConstraint
+      constraint = CheckConstraint.new(condition, name.try(&.to_s))
       @check_constraints << constraint
       constraint
+    end
+
+    @[Deprecated("Use `check` instead")]
+    def check_constraint(condition : String, name : String? = nil) : CheckConstraint
+      check(condition, name)
     end
 
     # Generates the SQL to create the table.
@@ -748,7 +1118,17 @@ module CQL
 
     # The statements that create the table and its indexes, in execution order.
     def create_statements : Array(String)
-      [create_sql].concat(create_index_sqls)
+      [create_sql].concat(create_index_sqls).concat(comment_sqls)
+    end
+
+    # The table's comment, then one statement per commented column, on the dialects that set comments
+    # apart from the definition.
+    private def comment_sqls : Array(String)
+      generator = schema.new_generator
+      commented = columns.each_value.select(&.comment)
+      statements = commented.map { |column| Expression::CommentOnColumn.new(self, column, column.comment).accept(generator) }.to_a
+      @comment.try { |text| statements.unshift(Expression::CommentOnTable.new(self, text).accept(generator)) }
+      statements.reject(&.empty?)
     end
 
     # Generates the SQL to drop the table.
@@ -828,9 +1208,25 @@ module CQL
       Expression::Table.new(self)
     end
 
+    # The declared column *name*. Raises `CQL::UnknownColumnError`, which names the declared columns and
+    # the closest one, when there is none; `columns[name]?` answers nil instead.
+    def fetch_column(name : Symbol) : BaseColumn
+      columns[name]? || raise unknown_column(name)
+    end
+
+    # :nodoc:
+    def unknown_column(name : Symbol | String) : UnknownColumnError
+      UnknownColumnError.new(name.to_s, table_name.to_s, columns.keys.map(&.to_s), advice: unknown_column_advice)
+    end
+
+    # :nodoc:
+    def unknown_column_advice : String
+      UnknownColumnError::DECLARE
+    end
+
     macro method_missing(call)
       def {{call.id}}
-        columns[:{{call.id}}]
+        fetch_column(:{{call.id}})
       end
     end
   end

@@ -51,7 +51,20 @@ user.email    # => "ada@example.com"
 user.slug     # => "ada-lovelace"
 ```
 
-The macros are `before_validation`, `after_validation`, `before_save`, `after_save`, `before_create`, `after_create`, `before_update`, `after_update`, `before_destroy` and `after_destroy`. Each takes one method name; the method may be private.
+The macros are `before_validation`, `after_validation`, `before_save`, `after_save`, `before_create`, `after_create`, `before_update`, `after_update`, `before_destroy` and `after_destroy`, the wrapping forms `around_save`, `around_create`, `around_update` and `around_destroy`, and `after_commit` and `after_rollback`. Each takes one method name (the method may be private) and the options below.
+
+## Run a Callback Only Sometimes
+
+```crystal
+before_save :notify_followers, if: :published?
+before_save :refresh_cache, unless: :draft?
+after_save :send_welcome, on: :create   # the insert only
+after_save :log_change, on: :update     # updates only
+```
+
+`if:` and `unless:` name a method that is called when the event comes; every macro takes them. `on:` is for
+`before_validation`, `after_validation`, `before_save`, `after_save` and `around_save`, which run for both kinds of save; any other
+option, an `on:` other than `:create` or `:update`, or a condition that is not a method name fails at compile time.
 
 ## Know the Order
 
@@ -77,11 +90,72 @@ user.status = "banned"
 
 user.save         # => false: reject_banned returned false, nothing is written
 user.persisted?   # => false
-user.errors       # => [] (a halt adds no error)
+user.errors.empty? # => true (a halt adds no error)
 user.save!        # raises CQL::RecordNotSaved: Failed to save the record
 ```
 
 Only `false` halts; `nil` continues. A `false` from an `after_*` callback skips the later callbacks of that event, but the row is already written.
+
+To undo the write from an `after_create`, `after_update` or `after_save`, raise: `save` runs the write and those callbacks in one transaction (a savepoint inside a transaction of yours), so the exception rolls the row back before it reaches the caller. `raise DB::Rollback.new` rolls back without an exception: `save` returns `false` and `save!` raises `CQL::RecordNotSaved`.
+
+{% hint style="warning" %}
+These callbacks run before `COMMIT`, and a transaction of yours around the `save` can still roll back after them. Send mail, enqueue jobs and notify other processes from `after_commit`, below.
+{% endhint %}
+
+## Act Once the Write Is Committed
+
+```crystal
+class User
+  after_commit :send_welcome_email, on: :create   # after COMMIT; never if it rolls back
+  after_rollback :forget_pending_upload
+end
+
+AppDB.transaction do
+  user.save!        # send_welcome_email waits for this block's COMMIT
+  account.save!
+end
+```
+
+`after_commit` runs once the outermost transaction commits, or right after `save` / `delete!` when there is none.
+`after_rollback` runs when that transaction (or a savepoint around the write) rolls back. `on:` takes `:create`,
+`:update` or `:destroy`. Exceptions from either are logged, not raised. They do not run for a record bound to a
+`DB::Transaction` you began yourself: CQL cannot see that commit.
+
+## Wrap the Write
+
+An `around_*` callback is a method that takes a block and yields to run the write it wraps:
+
+```crystal
+class User
+  around_save :log_timing
+  around_destroy :keep_audit_row
+
+  private def log_timing(&)
+    started = Time.instant
+    yield                         # the INSERT or UPDATE and its after_create / after_update
+    Log.info { "user #{id} saved in #{Time.instant - started}" }
+  end
+
+  private def keep_audit_row(&)
+    yield unless legal_hold?      # not yielding stops the delete: delete! returns false
+  end
+end
+```
+
+`around_save` runs inside the save's transaction, after every `before_*` callback, and wraps `around_create` or
+`around_update`, which wrap the `INSERT` or `UPDATE` alone. A method that does not yield stops the save (`save` returns
+`false`); an exception after the yield rolls the write back. In a subclass the parent's around callbacks are the
+outer ones.
+
+## Callbacks in a Subclass
+
+A subclass of a model keeps its own callbacks. Saving it runs the parent's callbacks of each event first, then its own; saving the parent never runs a subclass's.
+
+```crystal
+class Admin < User
+  before_save :log_admin_change   # runs after User's before_save callbacks, for admins only
+end
+```
 
 ## Know What Skips Callbacks
 

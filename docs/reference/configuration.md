@@ -11,7 +11,7 @@ description: "Every setting on CQL::Configure::Config, its default in each envir
 | **`CQL.configure { \|c\| ... }`** | `Config` | Yields the shared config, runs `validate!`, then calls `CQL::Performance.enable_monitoring` when `monitor_performance` is true. An invalid value raises `ArgumentError` and stays assigned. |
 | **`CQL.config`** | `Config` | The shared config, built on first use from `CRYSTAL_ENV`. Same as `CQL::Configure.current`. |
 | **`CQL.reset_config!`** | `Nil` | Drops the shared config (`CQL::Configure.reset!`); the next `CQL.config` builds a fresh one. |
-| **`CQL::Configure.configured?`** | `Bool` | `true` once the shared config exists. Loading CQL already builds it (`Schema`, `Table` and `Migrator` read `CQL.config.logger`), so this is `true` unless `reset_config!` ran since. |
+| **`CQL::Configure.configured?`** | `Bool` | `true` once the shared config exists: after the first `CQL.configure` or `CQL.config` call, or the first line `Schema`, `Table` or `Migrator` logs. Loading CQL alone does not build it, and `reset_config!` discards it. |
 | **`config.validate!`** | `Nil` | Runs the validators in order: built-in, `pool`, `ssl`, the block for the adapter in `db`, `cache`. The first failure raises. |
 | **`config.add_validator(v)`** | `Nil` | Adds a `CQL::Configure::ConfigValidator` subclass. It lives on this config instance, so `reset_config!` drops it. |
 
@@ -40,7 +40,7 @@ CQL.configure do |c|
   c.adapter_options = {"application_name" => "web"}
   c.logger = Log.for("myapp.db")
   c.log_level = Log::Severity::Warn
-  c.migrations_table = :schema_migrations
+  c.migrations_table = :cql_schema_migrations
   c.schema_dir = "src/schemas"
   c.schema_file = "app_schema.cr"
   c.schema_class = :AppSchema
@@ -60,9 +60,10 @@ end
 | `db` | `String` | `"sqlite3://./db/development.db"` (`"sqlite3::memory:"` in test) | Database URL. The scheme picks the adapter: `postgres://`, `postgresql://`, `cockroachdb://`, `mysql://`, `sqlite3://` (or the opaque `sqlite3::memory:`). `DATABASE_URL` is not read for you. |
 | `env` | `String` | `ENV["CRYSTAL_ENV"]? \|\| "development"` | Read when the config is built. Assigning it later changes `env` and the `sql_logging` default only; it does not re-apply the [environment strategy](#environment-strategies). |
 | `adapter_options` | `Hash(String, String)` | `{}` | Extra URL parameters, appended after the configured ones. A key the config already emits appears twice and crystal-db reads the first; to override a configured parameter put it in `db`. |
-| `logger` | `Log` | `Log.for("CQL::<Env>")`, e.g. `CQL::Development` | `Schema`, `Table`, `AlterTable` and `Migrator` capture it when CQL loads (`Log = CQL.config.logger`); a logger assigned later reaches only `effective_logger` (the `CQL.build_*` helpers). |
+| `logger` | `Log` | `Log.for("CQL::<Env>")`, e.g. `CQL::Development` | `Schema`, `Table`, `AlterTable` and `Migrator` read it each time they log, so a logger assigned at any time receives their lines. |
 | `log_level` | `Log::Severity` | `Debug` (development and unknown), `Error` (test), `Info` (production) | Applied to `logger` by `effective_logger`. |
-| `migrations_table` | `Symbol` | `:schema_migrations` (`:test_migrations` in test) | Table `CQL.build_migrator` records migrations in. |
+| `migrations_table` | `Symbol` | `:cql_schema_migrations` | Table `CQL.build_migrator` records migrations in. A database migrated under an earlier default (`schema_migrations`, `test_migrations`) keeps that table, with a warning, until you set its name here or rename it: see [Run Migrations](../how-to/migrations/run-migrations.md). |
+| `protected_environments` | `Array(String)` | `["production"]` | Environments in which `CQL::Database.drop`, `.reset` and `structure_load` raise `CQL::ProtectedEnvironmentError` unless `CQL_ALLOW_DESTRUCTIVE=1` is set: see [Create and drop the database](api/database-introspection.md#create-and-drop-the-database). |
 | `schema_dir` | `String` | `"src/schemas"` | Directory of the generated schema file. |
 | `schema_file` | `String` | `"app_schema.cr"` (`"test_schema.cr"` in test) | Generated schema file name; must end in `.cr`. |
 | `schema_class` | `Symbol` | `:AppSchema` (`:TestSchema` in test) | Constant written into the schema file (`MigratorConfig#schema_name`). |
@@ -74,6 +75,8 @@ end
 | `sql_logging_colorize` | `Bool` | `true` | Passed as `enable_sql_logging(colorize:)`. |
 | `pool_size` | `Int32` | `10`, then 5 / 1 / 25 by environment | Writes `pool.size` too, and lowers `pool.initial_size` and `pool.max_idle_size` to at most the new size. Must be positive. |
 | `monitor_performance` | `Bool` | `false` | `CQL.configure` turns the global performance monitor on. One-way: `false` never turns it off. |
+| `signed_id_secret` | `String?` | `nil` | The secret `signed_id` tokens are signed with, at least 32 bytes; read it from the environment. See [Sign Record Ids](../how-to/models/signed-ids.md). |
+| `strict_loading_violation` | `CQL::Configure::StrictLoadingViolation` | `:raise` | What a strict record does when it reads an association that was not preloaded: `:raise` raises `CQL::StrictLoadingViolationError`, `:log` warns on the `cql.strict_loading` log source and reads it. See [Refuse Lazy Loads With Strict Loading](../how-to/performance/strict-loading.md). |
 
 Predicates: `auto_load?`, `auto_sync?`, `bootstrap?`, `verify_schema?`, `sql_logging?`, `monitor_performance?`. Read-only blocks: `pool`, `ssl`, `postgres`, `mysql`, `sqlite`, `cache`; set their properties (`c.pool.checkout_timeout = 5.seconds`).
 
@@ -82,7 +85,7 @@ Predicates: `auto_load?`, `auto_sync?`, `bootstrap?`, `verify_schema?`, `sql_log
 | Check | `ArgumentError` message |
 | :--- | :--- |
 | `db` empty | `db (database_url) cannot be empty` |
-| `db` scheme unknown | `Unsupported database URL: <url>` |
+| `db` scheme unknown | `Unsupported database URL: <url>` (the URL's password shown as `***`) |
 | `schema_dir` empty | `schema_dir cannot be empty` |
 | `schema_file` empty | `schema_file cannot be empty` |
 | `schema_file` without `.cr` | `schema_file must end with .cr extension` |
@@ -163,7 +166,7 @@ end
 {% tab title="PostgreSQL and CockroachDB" %}
 ```crystal
 CQL.configure do |c|
-  c.postgres.auth_methods = "scram-sha-256" # auth_methods=scram-sha-256 (ignored by the native driver)
+  c.postgres.auth_methods = "scram-sha-256" # auth_methods=scram-sha-256 (the only method the client answers)
 end
 ```
 {% endtab %}
@@ -253,7 +256,7 @@ These settings are accepted, and `timezone` is validated, but nothing in `src/` 
 | Setting | development | test | production |
 | :--- | :--- | :--- | :--- |
 | `db` | unchanged | `"sqlite3::memory:"` | unchanged |
-| `migrations_table` | `:schema_migrations` | `:test_migrations` | `:schema_migrations` |
+| `migrations_table` | `:cql_schema_migrations` | `:cql_schema_migrations` | `:cql_schema_migrations` |
 | `pool_size` / `pool.size` | 5 | 1 | 25 |
 | `pool.initial_size` | 2 | 1 | 5 |
 | `pool.max_idle_size` | 3 | 1 | 10 |
@@ -311,7 +314,7 @@ The test strategy's `db` is an in-memory SQLite database, one per connection; it
 | `config.schema_path` | `String` | `File.join(schema_dir, schema_file)`. |
 | `config.effective_logger` | `Log` | `logger` with `log_level` applied. |
 | `config.migrator_config(schema_path:, schema_class:, schema_name:, migrations_table:, auto_sync:)` | `CQL::MigratorConfig` | Built from the settings; every keyword is optional and overrides one. |
-| `config.migrator_config_for(env)` | `CQL::MigratorConfig` | `"production"`: `production_schema.cr`, `:ProductionSchema`, `:production_schema`, `:schema_migrations`, `auto_sync: false`. `"test"`: `test_schema.cr`, `:TestSchema`, `:test_schema`, `:test_migrations`, `auto_sync: true`. `"development"`: the configured values with `auto_sync: true`. Anything else: `migrator_config`. |
+| `config.migrator_config_for(env)` | `CQL::MigratorConfig` | `"production"`: `production_schema.cr`, `:ProductionSchema`, `:production_schema`, `auto_sync: false`. `"test"`: `test_schema.cr`, `:TestSchema`, `:test_schema`, `auto_sync: true`. `"development"`: the configured values with `auto_sync: true`. Anything else: `migrator_config`. |
 | `config.build_migrator(schema)` | `CQL::Migrator` | `schema.migrator(migrator_config)`, then `bootstrap` or `verify_schema` as configured. |
 | `config.setup_sql_logging` | `Nil` | `CQL::Performance.enable_sql_logging(colorize: sql_logging_colorize)` when `sql_logging?`. |
 | `config.setup_cache_system` | `Nil` | Applies `on`, `ttl` and `name` to `CQL::Cache::Cache` when `cache.on`. |

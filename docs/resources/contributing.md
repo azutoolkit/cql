@@ -29,12 +29,12 @@ The `structure_dump` specs put a fake `pg_dump` / `mysqldump` on `PATH`, so the 
 
 ## What CI Runs
 
-`.github/workflows/crystal.yml` runs on every push and pull request to `master`, in the `crystallang/crystal:1.22.1` image:
+`.github/workflows/crystal.yml` runs on every push to `master` and on manual runs, not on pull requests, in the `crystallang/crystal:1.22.1` image. A push that only touches documentation runs only the docs checks:
 
 - installs SQLite, the PostgreSQL client and the MySQL client;
 - `shards install --ignore-crystal-version`;
-- `crystal tool format --check ./src ./spec`;
-- `crystal run lib/ameba/bin/ameba.cr -- -f progress ./src ./spec`;
+- `crystal tool format --check ./src ./spec ./validation`;
+- `crystal run lib/ameba/bin/ameba.cr -- -f progress ./src ./spec ./validation`;
 - `crystal spec` against a PostgreSQL service, with `DATABASE_URL=postgres://example:example@postgres:5432/example`;
 - `crystal spec` again on Crystal 1.19.1, the oldest version CI tests;
 - the docs checks and `compile_snippets.py` from `script/docs/`.
@@ -77,6 +77,6 @@ Always build with `--release`. Timings drift by several percent between runs, so
 
 ## Open a Pull Request
 
-Branch from `master` in your fork, ship the change with its specs, changelog entry and docs, run the checks above, and open the pull request against `master`. It is merged after review and a green CI run.
+Branch from `master` in your fork, ship the change with its specs, changelog entry and docs, run the checks above, and open the pull request against `master`. CI does not run on pull requests, so run the checks above yourself and say so in the pull request; it is merged after review.
 
 Questions about a contribution can go in an [issue](https://github.com/azutoolkit/cql/issues).

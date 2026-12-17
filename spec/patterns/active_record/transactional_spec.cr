@@ -28,6 +28,18 @@ describe "CQL::ActiveRecord::Transactional" do
   end
 
   describe ".transaction" do
+    it "undoes a record's state when only the nested transaction rolls back" do
+      user = TestUserTransactional.new("Inner")
+      TestUserTransactional.transaction do |outer|
+        TestUserTransactional.transaction(outer) { user.save!; raise DB::Rollback.new("undo") }
+        {user.new_record?, user.id}.should eq({true, nil})
+        TestUserTransactional.create!(name: "Outer")
+      end
+
+      TestUserTransactional.all.map(&.name).should eq(["Outer"])
+      user.save!.should be_true
+    end
+
     it "commits operations if the block executes successfully" do
       TestUserTransactional.transaction do |_|
         TestUserTransactional.create!(name: "Alice Transactional")

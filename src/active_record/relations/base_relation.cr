@@ -22,6 +22,12 @@ module CQL::ActiveRecord::Relations
       %id.as({{pk_type}})
     end
 
+    # The id of a saved target *record*, in the target's own key type (which may differ from the owner's).
+    # - **raise** : UnsavedRecord if the record has no id
+    macro target_record_id(record)
+      ({{record}}.id || raise UnsavedRecord.new("Cannot operate on unsaved record"))
+    end
+
     # Safely retrieves a foreign key value with proper error handling
     # - **param** : record (T) - The record to get foreign key from
     # - **param** : key (Symbol) - The foreign key field name
@@ -79,7 +85,12 @@ module CQL::ActiveRecord::Relations
     # - **return** : CQL::Query - A configured query builder
     macro build_query(model_class)
       safe_db_operation do
-        CQL::Query.new({{model_class}}.on(binding).schema).from({{model_class}}.table)
+        %query = CQL::Query.new({{model_class}}.on(binding).schema).from({{model_class}}.table)
+        # A subclass of a single-table inheritance hierarchy reads only its own rows
+        if %condition = {{model_class}}.cql_sti_condition
+          %query.where(%condition)
+        end
+        %query
       end
     end
   end

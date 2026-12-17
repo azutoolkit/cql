@@ -10,7 +10,7 @@ module CQL
   # `DatabaseSource` (crystal-db's pool) is the default. `Postgres::EngineSource`
   # runs a schema on the native `AsyncEngine`'s pool.
   abstract class ConnectionSource
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     # :nodoc: Called even when a schema has an active transaction frame.
     def validate! : Nil
@@ -18,6 +18,53 @@ module CQL
 
     # Lends one connection to the block and takes it back afterwards.
     abstract def using_connection(& : DB::Connection -> _)
+
+    # :nodoc:
+    # The source that serves *role* (nil: the fiber's role, see `CQL.connected_to`): this one for a source without
+    # roles. It returns a source rather than yielding a connection so a `RoutedSource` never yields through itself.
+    def pick(role : Symbol?) : ConnectionSource
+      self
+    end
+
+    # Whether every borrower gets the same connection (a borrowed connection or transaction): work started for another
+    # fiber (`CQL::Promise`) must then run on the caller's fiber. A `RoutedSource` answers false: give its roles
+    # pools, not borrowed connections.
+    def lends_one_connection? : Bool
+      false
+    end
+
+    # :nodoc:
+    # The role a fiber must keep for its reads to see its own writes (`RoutedSource` with *automatic*, within
+    # *sticky_for* of a write), nil when any will do: a promise started for it runs there.
+    def sticky_role : Symbol?
+      nil
+    end
+
+    # :nodoc:
+    # The role a transaction opened now runs on, kept for every statement in it until `unpin_transaction`; nil for a
+    # source without roles. Not a yielding method: a block given here would be inlined once per source type, and the
+    # transaction body inside it once more per type.
+    def pin_transaction : TransactionPin?
+      nil
+    end
+
+    # :nodoc:
+    def unpin_transaction(pin : TransactionPin) : Nil
+    end
+
+    # :nodoc:
+    record TransactionPin, role : Symbol?, begun : Time::Instant, owner : Bool
+
+    # :nodoc:
+    # The role a statement of kind *operation* goes to, or nil for a source without roles.
+    def role_for(operation : Symbol, sql : String) : Symbol?
+    end
+
+    # Whether a transaction opened here is known to be the connection's first. False for a connection the
+    # caller lent: it may be inside a transaction of theirs, and crystal-db refuses to begin a second one.
+    def begins_transactions? : Bool
+      true
+    end
 
     # Runs the block in a transaction on one connection: committed when the
     # block returns, rolled back when it raises. `DB::Rollback` rolls back
@@ -46,11 +93,19 @@ module CQL
       end
     rescue ex
       if begun.nil?
-        connection.close if before_begin
+        before_begin ? connection.close : release_failed_begin(connection, ex)
       elsif !begun.closed?
         roll_back_or_release(begun)
       end
       raise ex
+    end
+
+    # crystal-db marks the connection as in a transaction before it sends BEGIN, and keeps the mark when BEGIN
+    # fails: the next borrower would be told of an existing transaction. Its own refusal of a second transaction
+    # raises before anything changed, and the mark it found is another transaction's to keep.
+    private def release_failed_begin(connection : DB::Connection, error : Exception) : Nil
+      return if error.class == DB::Error && error.message.to_s.starts_with?("There is an existing transaction")
+      connection.release_from_transaction
     end
 
     # ROLLBACK also releases crystal-db's transaction flag. When it fails (SQLite rolled back by itself after a disk

@@ -208,7 +208,7 @@ describe CQL::Table do
         column :email, String
       end
       alter = CQL::AlterTable.new(table, TableDB)
-      alter.create_index(:idx_accounts_email, [:email])
+      alter.add_index(:email, name: "idx_accounts_email")
 
       alter.to_sql(Expression::Generator.new).should eq("CREATE INDEX idx_accounts_email ON indexed_accounts (email);\n")
       table.indexes.should be_empty
@@ -812,8 +812,8 @@ describe CQL::Table do
         primary :id, Int64
         column :sku, String
         column :supplier_code, String
-        unique_constraint [:sku]
-        unique_constraint [:supplier_code, :sku], name: "uk_product_supplier"
+        unique [:sku]
+        unique [:supplier_code, :sku], name: "uk_product_supplier"
       end
 
       products_table.unique_constraints.size.should eq 2
@@ -832,8 +832,8 @@ describe CQL::Table do
         primary :id, Int64
         integer :price
         integer :stock_level
-        check_constraint "price > 0"
-        check_constraint "stock_level >= 0", name: "chk_stock"
+        check "price > 0"
+        check "stock_level >= 0", name: "chk_stock"
       end
 
       products_table.check_constraints.size.should eq 2
@@ -910,7 +910,7 @@ describe CQL::Table do
       users_table = TableDB.table(:users) do
         primary :id, Int64
         column :email, String
-        unique_constraint [:email], name: "uk_user_email"
+        unique [:email], name: "uk_user_email"
       end
 
       sql = users_table.create_sql
@@ -925,8 +925,8 @@ describe CQL::Table do
         primary :id, Int64
         column :sku, String
         column :upc, String
-        unique_constraint [:sku]
-        unique_constraint [:upc], name: "uk_product_upc"
+        unique [:sku]
+        unique [:upc], name: "uk_product_upc"
       end
 
       sql = products_table.create_sql
@@ -938,7 +938,7 @@ describe CQL::Table do
       products_table = TableDB.table(:products) do
         primary :id, Int64
         integer :price
-        check_constraint "price > 10", name: "chk_product_price"
+        check "price > 10", name: "chk_product_price"
       end
 
       sql = products_table.create_sql
@@ -953,8 +953,8 @@ describe CQL::Table do
         primary :id, Int64
         integer :price
         integer :discount
-        check_constraint "price > 0"
-        check_constraint "discount < price", name: "chk_discount_logic"
+        check "price > 0"
+        check "discount < price", name: "chk_discount_logic"
       end
 
       sql = products_table.create_sql
@@ -970,9 +970,9 @@ describe CQL::Table do
         varchar :status
 
         foreign_key :user_id, references: :users
-        unique_constraint [:user_id, :id] # Example composite unique key
-        check_constraint "total_amount >= 0"
-        check_constraint "status IN ('pending', 'completed', 'cancelled')", name: "chk_order_status"
+        unique [:user_id, :id] # Example composite unique key
+        check "total_amount >= 0"
+        check "status IN ('pending', 'completed', 'cancelled')", name: "chk_order_status"
       end
 
       # Need a dummy users table for the foreign key reference

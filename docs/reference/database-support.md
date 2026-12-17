@@ -42,7 +42,8 @@ generated-SQL tests cover the broader dialect syntax. See the tested versions an
 | `supports_returning?` (`create!` reads the row from its INSERT) | `false` | `true` | `false` | `true` |
 | `supports_transactional_ddl?` (`ddl_transaction`, used by `alter`, `build`, `create!`/`drop!`/`truncate!` and the migrator, rolls DDL back) | `true` | `true` | `false` | `false` |
 | `current_timestamp` | `datetime('now')` | `CURRENT_TIMESTAMP` | `NOW(3)` | `CURRENT_TIMESTAMP` |
-| `structure_dump(uri)` | `""` | the DDL `pg_dump` prints; `CQL::Error` when it fails. Password in `PGPASSWORD`, `sslmode` in `PGSSLMODE`; other query parameters ignored | the DDL `mysqldump` prints; `CQL::Error` when it fails. Password in a 0600 option file, never an argument; `--protocol=tcp` when the URI has a port | raises |
+| `structure_dump(uri)` (`db.structure_dump` adds the migration ledger's rows) | `""`; `db.structure_dump` reads `sqlite_master` | the DDL `pg_dump` prints; `CQL::Error` when it fails. Password in `PGPASSWORD`, `sslmode` in `PGSSLMODE`; other query parameters ignored | the DDL `mysqldump` prints; `CQL::Error` when it fails. Password in a 0600 option file, never an argument; `--protocol=tcp` when the URI has a port | raises |
+| `db.structure_load(path)` | each statement of the file, in one transaction | `psql --single-transaction` with `ON_ERROR_STOP`; same password and TLS handling as the dump | the `mysql` client reads the file; same option file as the dump; a failed load keeps what ran | raises |
 | Identifier quoting (`quote_identifiers: true`) | `"name"` | `"name"` | `` `name` `` | `"name"` |
 
 ## Queries
@@ -83,7 +84,7 @@ for supported options and limitations. Do not weaken a deployment's authenticati
 | `explain` | `EXPLAIN QUERY PLAN` | `EXPLAIN` | `EXPLAIN` | `EXPLAIN` |
 | `explain(analyze: true)` | raises | `EXPLAIN ANALYZE` | `EXPLAIN ANALYZE` (8.0.18+) | `EXPLAIN ANALYZE` |
 
-CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuilder`. On MySQL, quote aliases such as `rank` or `row_number` (`quote_identifiers: true`). `lock` raises `ArgumentError` for both `skip_locked:` and `nowait:`.
+Window functions and recursive CTEs are on `CQL::Query` (`AppDB.query`); model relations have `with`, `from`, `lock` and `explain`. On MySQL, quote aliases such as `rank` or `row_number` (`quote_identifiers: true`). `lock` raises `ArgumentError` for both `skip_locked:` and `nowait:`.
 
 ## Schema changes
 
@@ -91,22 +92,57 @@ CTEs and window functions are on `CQL::Query` (`AppDB.query`), not on `QueryBuil
 | :--- | :--- | :--- | :--- | :--- |
 | `create!` | `CREATE TABLE IF NOT EXISTS` | same | same | same |
 | Declared indexes | `CREATE INDEX IF NOT EXISTS` | same | `CREATE INDEX` | same as PostgreSQL |
+| Partial index (`where:`) | `CREATE INDEX ... WHERE` | same | raises `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| Index on an expression | `(lower(email))` as written | same | functional key part `(lower(email))`, MySQL 8.0.13+ | same as PostgreSQL |
+| `concurrently: true` | ignored | `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`; no transaction | ignored | ignored (every index build is online) |
 | `drop!` | `DROP TABLE IF EXISTS` | same | same | same |
+| `CQL::Database.create` | creates the file and its directories | `CREATE DATABASE`, over a connection to `postgres` | `CREATE DATABASE`, over a connection to no database | as PostgreSQL, over `defaultdb` |
+| `CQL::Database.drop` | deletes the file and its `-wal`, `-shm`, `-journal` | `DROP DATABASE IF EXISTS`; `force: true` adds `WITH (FORCE)` (13+) | `DROP DATABASE IF EXISTS` | `DROP DATABASE IF EXISTS ... CASCADE` |
 | `truncate!` | `DELETE FROM` | `TRUNCATE TABLE` | `TRUNCATE TABLE` | `TRUNCATE TABLE` |
 | Auto-increment key | `INTEGER PRIMARY KEY AUTOINCREMENT` | `GENERATED ALWAYS AS IDENTITY` | `AUTO_INCREMENT` | `GENERATED ALWAYS AS IDENTITY` |
 | `Bool` default | `1` / `0` | `TRUE` / `FALSE` | `TRUE` / `FALSE` | `TRUE` / `FALSE` |
-| `check_constraint` | yes | yes | raises `MySqlUnsupportedFeatureError` | yes |
+| `check` | yes | yes | raises `MySqlUnsupportedFeatureError` | yes |
 | Unnamed `foreign_key` in a table | unnamed | unnamed | `fk_<t>_<columns>` | unnamed |
+| `collation:` on a column | `COLLATE NOCASE` (bare name) | `COLLATE "C"` (quoted) | `COLLATE utf8mb4_bin` (bare name) | as PostgreSQL |
+| `comment:` on a column | not stored | `COMMENT ON COLUMN`, a statement after the table or the `ADD COLUMN` | `COMMENT '...'` in the column definition | as PostgreSQL |
+| `change_comment` | nothing runs; the declaration changes | `COMMENT ON COLUMN` | `MODIFY COLUMN`, restating the column | as PostgreSQL |
+| Table comment (`comment:`, `table_comment`) | not stored | `COMMENT ON TABLE`, a statement after the table | `COMMENT='...'` in `CREATE TABLE` | as PostgreSQL |
+| `change_table_comment` | nothing runs; the declaration changes | `COMMENT ON TABLE` | `ALTER TABLE <t> COMMENT = '...'` | as PostgreSQL |
+| `precision:` on a timestamp | type stays `TIMESTAMP` | `TIMESTAMP(p)` | `DATETIME(p)`, default `NOW(p)` | as PostgreSQL |
+| `decimal` column | `NUMERIC(p, s)`: stored as a 64-bit integer or float; saving a record refuses a value neither holds exactly (more than 15 significant digits, unless they are a float's own shortest form) | `NUMERIC(p, s)`, exact | `DECIMAL(p, s)`, stored exactly but read by the `mysql` shard as `Float64`: saving a record refuses a value a float does not hand back as written | as PostgreSQL |
+| `timestamptz` column (`zone: true`) | the one `TIMESTAMP` | `TIMESTAMPTZ` | the one `DATETIME` | as PostgreSQL |
+| `time` column | `TIME`, kept and read as text | `TIME(p)`, read as `Time::Span` by CQL's driver | `TIME(p)`, read as `Time::Span`; read back by introspection as an interval | as PostgreSQL |
+| `enum_column` | `TEXT` and a check constraint | `VARCHAR` and a check constraint | `ENUM(...)`, no check | as PostgreSQL |
+| `enum_column ..., type:` | raises `SQLiteUnsupportedFeatureError` | a column of the enum type | raises `MySqlUnsupportedFeatureError` | as PostgreSQL |
+| `generated:` | `GENERATED ALWAYS AS (...) STORED` | same | same | `AS (...) STORED` |
+| `generated:` with `stored: false` | `... VIRTUAL` | raises `CQL::DialectError`: stored only | `... VIRTUAL` | `AS (...) VIRTUAL` |
+| `add_column ..., generated:` | virtual only: a stored one raises `SQLiteUnsupportedFeatureError`, also when a rollback adds back a removed stored column | yes | yes | yes |
+| `array: true` | raises `SQLiteUnsupportedFeatureError` | `<type>[]`: declared, read back and dumped; values are not bound or read by the query builder | raises `MySqlUnsupportedFeatureError` | as PostgreSQL |
+| `create_view`, `drop_view` | `CREATE VIEW` / `DROP VIEW` | same | same | same |
+| `create_view ..., or_replace: true` | raises `SQLiteUnsupportedFeatureError` | `CREATE OR REPLACE VIEW` | same | same |
+| `create_materialized_view`, `refresh_materialized_view`, `drop_materialized_view` | raise `SQLiteUnsupportedFeatureError` | `CREATE` / `REFRESH [CONCURRENTLY]` / `DROP MATERIALIZED VIEW` | raise `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| `create_enum`, `drop_enum`, `add_enum_value`, `rename_enum_value` | raise `SQLiteUnsupportedFeatureError` | `CREATE TYPE ... AS ENUM` / `DROP TYPE` / `ALTER TYPE ... ADD VALUE` / `RENAME VALUE` | raise `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| `enable_extension`, `disable_extension` | raise `SQLiteUnsupportedFeatureError` | `CREATE EXTENSION IF NOT EXISTS` / `DROP EXTENSION IF EXISTS` | raise `MySqlUnsupportedFeatureError` | raise `CQL::DialectError` |
+| `create_schema`, `drop_schema` | raise `SQLiteUnsupportedFeatureError` | `CREATE SCHEMA` / `DROP SCHEMA` | raise `MySqlUnsupportedFeatureError` | same as PostgreSQL |
 | `add_column` | `ADD COLUMN`, with `DEFAULT`; `index: true` adds `CREATE INDEX` | same | same | same |
-| `drop_column` | `DROP COLUMN` (3.35+) | yes | yes | yes |
+| `remove_column` | `DROP COLUMN` (3.35+) | yes | yes | yes |
 | `rename_column` | `RENAME COLUMN` | `RENAME COLUMN` | `CHANGE old new <type> [DEFAULT ...] [NOT NULL] [AUTO_INCREMENT]` | `RENAME COLUMN` |
 | `change_column` | raises `SQLiteUnsupportedFeatureError` | `ALTER COLUMN ... TYPE` | `MODIFY COLUMN <name> <type> [DEFAULT ...] [NOT NULL] [AUTO_INCREMENT]` | `ALTER COLUMN ... TYPE` |
 | `foreign_key` in `schema.alter` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT` | `ADD CONSTRAINT` | `ADD CONSTRAINT` |
-| `drop_foreign_key` | raises `SQLiteUnsupportedFeatureError` | `DROP CONSTRAINT` | `DROP FOREIGN KEY` | `DROP CONSTRAINT` |
-| `drop_index` | `DROP INDEX IF EXISTS` | `DROP INDEX IF EXISTS` | `DROP INDEX ... ON <t>` | `DROP INDEX IF EXISTS` |
+| `remove_foreign_key` | raises `SQLiteUnsupportedFeatureError` | `DROP CONSTRAINT` | `DROP FOREIGN KEY` | `DROP CONSTRAINT` |
+| `remove_index` | `DROP INDEX IF EXISTS` | `DROP INDEX IF EXISTS` | `DROP INDEX ... ON <t>` | `DROP INDEX IF EXISTS` |
+| `deferrable:` on a foreign key | `DEFERRABLE INITIALLY ...` in a table block | `DEFERRABLE INITIALLY DEFERRED` / `IMMEDIATE` | raises `MySqlUnsupportedFeatureError` | raises `DialectError` |
+| `validate: false`, `validate_foreign_key`, `validate_check` | raises `SQLiteUnsupportedFeatureError` | `NOT VALID`, `VALIDATE CONSTRAINT` | raises `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| `add_exclusion`, `remove_exclusion` | raise `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT ... EXCLUDE` / `DROP CONSTRAINT` | raise `MySqlUnsupportedFeatureError` | raise `DialectError` |
+| `add_check`, `remove_check` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT ... CHECK` / `DROP CONSTRAINT` | raises `MySqlUnsupportedFeatureError` | same as PostgreSQL |
+| `add_unique`, `remove_unique` | raises `SQLiteUnsupportedFeatureError` | `ADD CONSTRAINT ... UNIQUE` / `DROP CONSTRAINT` | `ADD CONSTRAINT ... UNIQUE` / `DROP INDEX` | same as PostgreSQL |
+| `change_default` | raises `SQLiteUnsupportedFeatureError` | `ALTER COLUMN ... SET DEFAULT` / `DROP DEFAULT` | same | same |
+| `change_null` | raises `SQLiteUnsupportedFeatureError` | `ALTER COLUMN ... SET NOT NULL` / `DROP NOT NULL` | `MODIFY COLUMN <name> <type> [DEFAULT ...] [NOT NULL]` | same as PostgreSQL |
+| `rename_index` | raises `SQLiteUnsupportedFeatureError` | `ALTER INDEX ... RENAME TO` | `ALTER TABLE ... RENAME INDEX ... TO` | same as PostgreSQL |
 | `rename_table` | `ALTER TABLE ... RENAME TO` | same | `RENAME TABLE ... TO` | same as PostgreSQL |
 | Schema change inside an open transaction | SAVEPOINT | SAVEPOINT | raises | raises |
 | Failed migration run | rolled back | rolled back | earlier statements stay | earlier statements stay |
+| Lock between concurrent migrators | none (one writer) | `pg_advisory_xact_lock`, held by the run's transaction | `GET_LOCK` / `RELEASE_LOCK` on one connection for the run | none |
 
 See the [Migration DSL](api/migration-dsl.md) for the full statements.
 

@@ -355,29 +355,29 @@ describe CQL::ActiveRecord::Queryable do
       end
     end
 
-    # describe ".find_in_batches" do
-    #   it "processes records in batches" do
-    #     batch_count = 0
-    #     total_records = 0
-    #     TestUser.find_in_batches(batch_size: 2) do |batch|
-    #       batch_count += 1
-    #       total_records += batch.size
-    #       batch.should be_a(Array(TestUser))
-    #       batch.size.should be <= 2
-    #     end
-    #     batch_count.should eq(3) # 2 + 2 + 1
-    #     total_records.should eq(5)
-    #   end
+    describe ".find_in_batches" do
+      it "processes records in batches" do
+        batch_count = 0
+        total_records = 0
+        TestUser.find_in_batches(batch_size: 2) do |batch|
+          batch_count += 1
+          total_records += batch.size
+          batch.should be_a(Array(TestUser))
+          batch.size.should be <= 2
+        end
+        batch_count.should eq(3) # 2 + 2 + 1
+        total_records.should eq(5)
+      end
 
-    #   it "uses default batch size when not specified" do
-    #     batch_count = 0
-    #     TestUser.find_in_batches do |batch|
-    #       batch_count += 1
-    #       batch.should be_a(Array(TestUser))
-    #     end
-    #     batch_count.should eq(1) # All 5 records in one batch
-    #   end
-    # end
+      it "uses default batch size when not specified" do
+        batch_count = 0
+        TestUser.find_in_batches do |batch|
+          batch_count += 1
+          batch.should be_a(Array(TestUser))
+        end
+        batch_count.should eq(1) # All 5 records in one batch
+      end
+    end
 
     describe ".pluck" do
       it "extracts single column values" do
@@ -534,7 +534,7 @@ describe CQL::ActiveRecord::Queryable do
         TestUser.create!(name: "Frank", email: "frank@example.com", age: 25, password: "pass6")
         TestUser.create!(name: "Grace", email: "grace@example.com", age: 30, password: "pass7")
 
-        distinct_ages = TestUser.distinct(:age)
+        distinct_ages = TestUser.distinct_values(:age)
         distinct_ages.should be_a(Array(DB::Any))
         distinct_ages.size.should eq(5) # 25, 30, 35, 40, 45
         distinct_ages.should contain(25)

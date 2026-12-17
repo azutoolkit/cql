@@ -115,6 +115,17 @@ describe "CQL::ActiveRecord::Relations::HasMany Enhanced Tests" do
     UserDB.users.drop!
   end
 
+  describe "reload!" do
+    it "forgets the loaded association, so it is read again" do
+      user = TestUser.new("Reloader", "reload@example.com", 30, "password123", "password123")
+      user.save!
+      user.posts.to_a.should be_empty
+      Post.new("Later", "Written after the first read", user.id!).save!
+
+      user.reload!.posts.to_a.size.should eq(1)
+    end
+  end
+
   describe "dependency strategies" do
     it "destroys associated records when dependent: :destroy" do
       user = TestUser.new(

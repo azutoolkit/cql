@@ -81,19 +81,19 @@ migrator.up
 
 ### `build_migrator` versus `schema.migrator`
 
-They track migrations in different tables and write the schema file to different places, so pick one and use it everywhere.
+They read their settings from different places and can write the schema file to different paths, so pick one and use it everywhere. Both record migrations in `cql_schema_migrations` unless you set another table.
 
 | | `CQL.build_migrator(schema)` | `schema.migrator` |
 |---|---|---|
 | Settings from | `CQL.config` | `CQL::MigratorConfig` defaults |
-| Tracking table | `config.migrations_table` (`:schema_migrations`; `:test_migrations` in test) | `:cql_schema_migrations` |
+| Tracking table | `config.migrations_table` (`:cql_schema_migrations`) | `:cql_schema_migrations` |
 | Schema file | `config.schema_dir` + `config.schema_file` (`src/schemas/app_schema.cr`; `test_schema.cr` in test) | `src/schemas/app_schema.cr` |
 | `auto_sync` | `config.auto_sync` (off in production) | `true` |
 | `bootstrap` / `verify_schema` | honoured | not available |
 
 ```crystal
 CQL.build_migrator(AppDB)  # reads CQL.config
-AppDB.migrator             # ignores CQL.config; a migration applied here is invisible to build_migrator
+AppDB.migrator             # ignores CQL.config: with another migrations_table set there, it records elsewhere
 
 # Only the migrator differs; skips the bootstrap / verify_schema step
 CQL.build_migrator(AppDB, CQL.migrator_config(migrations_table: :my_migrations))
@@ -165,9 +165,9 @@ User.new("Ada").save!
 
 puts "env=#{CQL.config.env} users=#{User.count}"
 puts "table=#{migrator.config.migration_table_name} file=#{migrator.config.schema_file_path}"
-# CRYSTAL_ENV=development -> env=development users=1 / table=schema_migrations file=db/app_schema.cr
-# CRYSTAL_ENV=test        -> env=test users=1        / table=test_migrations file=db/test_schema.cr
-# CRYSTAL_ENV=production  -> env=production users=1  / table=schema_migrations file=db/app_schema.cr
+# CRYSTAL_ENV=development -> env=development users=1 / table=cql_schema_migrations file=db/app_schema.cr
+# CRYSTAL_ENV=test        -> env=test users=1        / table=cql_schema_migrations file=db/test_schema.cr
+# CRYSTAL_ENV=production  -> env=production users=1  / table=cql_schema_migrations file=db/app_schema.cr
 #                            (file not written: auto_sync is off in production, so commit it)
 ```
 {% endcode %}

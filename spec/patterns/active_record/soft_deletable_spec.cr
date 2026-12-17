@@ -154,6 +154,16 @@ describe CQL::ActiveRecord::SoftDeletable do
   end
 
   describe "restore functionality" do
+    it "leaves the record deleted when its row no longer exists" do
+      user = SoftDeletableUser.new("Gone", "gone@example.com", 35)
+      user.create!
+      user.delete!
+      SoftDeletableUser.with_deleted.find!(user.id!).force_delete!
+
+      user.restore!.should be_false
+      user.deleted?.should be_true
+    end
+
     it "allows restoring soft-deleted records" do
       user = SoftDeletableUser.new("Restored User", "restore@example.com", 35)
       user.create!

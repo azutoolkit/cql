@@ -7,8 +7,27 @@ module CQL
     include Executable
 
     getter schema : Schema
+    @shard : Symbol? = nil
 
-    def initialize(@schema : Schema, @sql : String, @params : Array(DB::Any))
+    # *table*: the table the SQL reads, for a sharded schema to refuse it without a shard (its WHERE is not parsed).
+    def initialize(@schema : Schema, @sql : String, @params : Array(DB::Any), @table : Symbol? = nil)
+    end
+
+    # :nodoc:
+    # The shard of the query this select was rendered from (`Query#first`), which has the WHERE this one lacks.
+    def routed_to(shard : Symbol?) : self
+      @shard = shard
+      self
+    end
+
+    # :nodoc:
+    def shard_target : Symbol?
+      @shard || super
+    end
+
+    # :nodoc:
+    def shard_scope : Sharding::Scope?
+      @table.try { |table| Sharding::Scope.new([{table, nil.as(Expression::Condition?)}]) }
     end
 
     def to_sql(gen : Expression::Generator? = nil)
@@ -44,7 +63,7 @@ module CQL
     def bind(value : DB::Any) : PreparedSelect
       params = @params.dup
       params[@value_index] = value
-      PreparedSelect.new(@schema, @sql, params)
+      PreparedSelect.new(@schema, @sql, params, @table)
     end
   end
 end

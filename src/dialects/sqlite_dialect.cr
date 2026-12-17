@@ -1,4 +1,5 @@
 require "./dialect"
+require "./sqlite_script"
 
 module Expression
   # SQLite specific dialect implementation - optimized for performance
@@ -27,18 +28,30 @@ module Expression
       ""
     end
 
-    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String) : String
-      # SQLite AUTOINCREMENT requires the type to be INTEGER.
-      if pk_col = column.as?(CQL::PrimaryKey)
-        if pk_col.auto_increment?
-          "#{column.name} #{@@cached_strings["sqlite_integer_pk_autoincr"]}"
-        else
-          # Not auto-incrementing, use the determined type (e.g., BIGINT)
-          "#{column.name} #{col_type}#{@@cached_strings["sqlite_primary_key"]}"
-        end
+    private STRUCTURE_QUERY = <<-SQL
+      SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite!_%' ESCAPE '!'
+      ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END, rowid
+      SQL
+
+    # SQLite has no dump tool to run: the statements it keeps in `sqlite_master`, tables first, then
+    # indexes, views and triggers.
+    def structure_dump(schema : CQL::Schema) : String
+      statements = schema.with_connection(&.query_all(STRUCTURE_QUERY, as: String))
+      statements.join { |statement| "#{statement};\n" }
+    end
+
+    # Runs the file's statements one by one in a transaction.
+    def structure_load(schema : CQL::Schema, path : String) : Nil
+      statements = SqliteScript.statements(File.read(path))
+      schema.transaction { statements.each { |statement| schema.exec(statement) } }
+    end
+
+    # SQLite AUTOINCREMENT requires the type to be INTEGER; any other key keeps its own type.
+    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String, quote : Bool = false) : String
+      if column.is_a?(CQL::PrimaryKey) && column.auto_increment?
+        "#{ddl_name(column.name, quote)} #{@@cached_strings["sqlite_integer_pk_autoincr"]}"
       else
-        # Fallback if not a PrimaryKey somehow (shouldn't happen via generator)
-        "#{column.name} #{col_type}#{@@cached_strings["sqlite_primary_key"]}"
+        "#{ddl_name(column.name, quote)} #{col_type}#{@@cached_strings["sqlite_primary_key"]}"
       end
     end
 
@@ -81,22 +94,52 @@ module Expression
       "ALTER TABLE #{old_name} RENAME TO #{new_name}"
     end
 
+    REBUILD_WORKAROUND = <<-MSG
+      SQLite changes a table's constraints, defaults and nullability only by rebuilding it:
+
+        1. Create a new table with the desired schema.
+        2. Copy data from the old table to the new table.
+        3. Drop the old table.
+        4. Rename the new table to the original table name.
+      MSG
+
+    def add_constraint(definition : String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("adding a constraint to an existing table",
+        "For uniqueness, use add_index with unique: true.\n#{REBUILD_WORKAROUND}")
+    end
+
+    def drop_constraint(name : String, kind : CQL::ConstraintKind) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("dropping a constraint", REBUILD_WORKAROUND)
+    end
+
+    def not_valid_constraint : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("adding a constraint without checking existing rows (validate: false)")
+    end
+
+    def validate_constraint(name : String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("validating a constraint after it was added")
+    end
+
+    def define_exclusion_constraint(constraint : CQL::ExclusionConstraint, quote : Bool = false) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("exclusion constraints")
+    end
+
+    def change_default(column_name : String, default : DB::Any, expression : String? = nil) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("changing a column's default", REBUILD_WORKAROUND)
+    end
+
+    def change_null(column_name : String, null : Bool, & : -> String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("changing whether a column allows NULL", REBUILD_WORKAROUND)
+    end
+
+    def rename_index(table_name : String, old_name : String, new_name : String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("renaming an index", "Drop the index and add it under the new name: remove_index, then add_index.")
+    end
+
     # Table operations using cached strings
     def truncate_table(table_name : String) : String
       # SQLite doesn't have TRUNCATE, so we use DELETE FROM
       "#{@@cached_strings["sqlite_delete_from_prefix"]}#{table_name}"
-    end
-
-    def create_table_prefix(table_name : String) : String
-      "CREATE TABLE IF NOT EXISTS #{table_name}"
-    end
-
-    def drop_table(table_name : String) : String
-      "DROP TABLE IF EXISTS #{table_name}"
-    end
-
-    def alter_table(table_name : String, action : String) : String
-      "ALTER TABLE #{table_name} #{action}"
     end
 
     # Column operations - using optimized helper methods
@@ -184,26 +227,14 @@ module Expression
       raise CQL::SQLiteUnsupportedFeatureError.new("adding foreign keys to an existing table", workaround)
     end
 
-    def define_foreign_key(fk : CQL::ForeignKey) : String
-      on_delete = fk.on_delete.to_s.upcase.gsub("_", " ")
-      on_update = fk.on_update.to_s.upcase.gsub("_", " ")
-
+    def define_foreign_key(fk : CQL::ForeignKey, quote : Bool = false) : String
       build_sql(256) do |str|
-        str << "CONSTRAINT #{fk.name} " if fk.name
-        str << "FOREIGN KEY (" << fk.columns.join(", ") << ")"
-        str << " REFERENCES " << fk.references_table
-        str << " (" << fk.references_columns.join(", ") << ")"
-        str << " ON DELETE " << on_delete
-        str << " ON UPDATE " << on_update
-      end
-    end
-
-    # Query components - optimized implementations
-    def format_limit_offset(limit : DB::Any, offset : DB::Any?) : String
-      if offset
-        " LIMIT #{limit} OFFSET #{offset}"
-      else
-        " LIMIT #{limit}"
+        fk.name.try { |name| str << "CONSTRAINT " << ddl_name(name, quote) << " " }
+        str << "FOREIGN KEY (" << ddl_names(fk.columns, quote) << ")"
+        str << " REFERENCES " << ddl_name(fk.references_table, quote)
+        str << " (" << ddl_names(fk.references_columns, quote) << ")"
+        str << " ON DELETE " << referential_action(fk.on_delete)
+        str << " ON UPDATE " << referential_action(fk.on_update)
       end
     end
 
@@ -232,6 +263,34 @@ module Expression
         end
       {% end %}
       false
+    end
+
+    # SQLite reports every violation as SQLITE_CONSTRAINT (19; the driver does not ask for extended codes), so the
+    # kind, table and columns come from the message: `UNIQUE constraint failed: users.email`,
+    # `NOT NULL constraint failed: users.name`, `FOREIGN KEY constraint failed`, `CHECK constraint failed: chk_age`.
+    def constraint_error(error : Exception) : CQL::ConstraintError?
+      {% if @top_level.has_constant?(:SQLite3) %}
+        return unless error.is_a?(SQLite3::Exception) && error.code & 0xff == 19
+        message = error.message.to_s
+        if match = message.match(/\A(UNIQUE|NOT NULL) constraint failed: (.+)\z/)
+          kind = match[1] == "UNIQUE" ? CQL::ConstraintError::Kind::Unique : CQL::ConstraintError::Kind::NotNull
+          return sqlite_constraint_on(kind, error, match[2])
+        end
+        return CQL::ConstraintError.build(:foreign_key, error) if message.starts_with?("FOREIGN KEY constraint failed")
+        if match = message.match(/\ACHECK constraint failed: (.+)\z/)
+          return CQL::ConstraintError.build(:check, error, constraint: match[1])
+        end
+      {% end %}
+      nil
+    end
+
+    # `index 'name'` for an expression index, else `table.column, table.column`.
+    private def sqlite_constraint_on(kind : CQL::ConstraintError::Kind, error : Exception, target : String) : CQL::ConstraintError
+      if match = target.match(/\Aindex '(.+)'\z/)
+        return CQL::ConstraintError.build(kind, error, constraint: match[1])
+      end
+      qualified = target.split(", ").map(&.split('.', 2))
+      CQL::ConstraintError.build(kind, error, table: qualified.first.first, columns: qualified.map(&.last))
     end
 
     def format_json_text(column : String, path_placeholder : String) : String
@@ -316,9 +375,86 @@ module Expression
       value ? "1" : "0"
     end
 
+    # SQLite keeps what it is given whatever the declared digits, so the type stays as it is.
+    def timestamp_type(column_type : String, precision : Int32?) : String
+      column_type
+    end
+
+    # Declared `TIME`, which SQLite keeps as the text it is given.
+    def time_of_day_type(precision : Int32?) : String
+      "TIME"
+    end
+
+    def time_of_day_value_type : String
+      "String"
+    end
+
+    def array_type(element_type : String) : String
+      raise CQL::SQLiteUnsupportedFeatureError.new("array columns", "store the list as JSON (`json`) or in a table of its own")
+    end
+
+    # SQLite's collations (`NOCASE`, `RTRIM`, `BINARY`, or one the application registers) are bare names.
+    def collated_type(column_type : String, collation : String) : String
+      "#{column_type} COLLATE #{collation}"
+    end
+
+    # SQLite has no column comments: the comment stays in the schema declaration only.
+    def comment_on_column(table : String, column : String, comment : String?) : String?
+      nil
+    end
+
+    def create_view(name : String, query : String, or_replace : Bool = false) : String
+      return super unless or_replace
+      raise CQL::SQLiteUnsupportedFeatureError.new("CREATE OR REPLACE VIEW", "Drop the view first: drop_view, then create_view.")
+    end
+
+    protected def enum_types_unsupported : CQL::DialectError
+      CQL::SQLiteUnsupportedFeatureError.new("enum types", ENUM_TYPE_WORKAROUND)
+    end
+
+    # SQLite cannot fill a stored column for the rows a table already has.
+    def check_added_generated_column(stored : Bool) : Nil
+      return unless stored
+      raise CQL::SQLiteUnsupportedFeatureError.new("adding a stored generated column to an existing table", "Add it with stored: false.")
+    end
+
+    protected def extensions_unsupported : CQL::DialectError
+      CQL::SQLiteUnsupportedFeatureError.new("extensions", EXTENSION_WORKAROUND)
+    end
+
+    protected def namespaces_unsupported : CQL::DialectError
+      CQL::SQLiteUnsupportedFeatureError.new("schemas (namespaces)", NAMESPACE_WORKAROUND)
+    end
+
+    protected def materialized_views_unsupported : CQL::DialectError
+      CQL::SQLiteUnsupportedFeatureError.new("materialized views", MATERIALIZED_VIEW_WORKAROUND)
+    end
+
+    # Nor table comments.
+    def comment_on_table(table : String, comment : String?) : String?
+      nil
+    end
+
     # Returns the SQL function for the current timestamp (evaluated by database)
     def current_timestamp : String
       "datetime('now')"
+    end
+
+    def table_exists_query : String
+      "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?"
+    end
+
+    def table_columns_query : String?
+      "SELECT name FROM pragma_table_info(?)"
+    end
+
+    # The file the URL names, by the rule the driver opens it with.
+    def database_admin(uri : URI) : CQL::DatabaseAdmin
+      CQL::DatabaseAdmin::SqliteFile.new(URI.decode_www_form((uri.host || "") + uri.path))
+    end
+
+    def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
+      CQL::SchemaDump::SqliteInspector.new(reader)
     end
   end
 end

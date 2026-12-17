@@ -317,6 +317,18 @@ describe CQL::Postgres::Pool do
       broken.stats.idle.should eq 0
     end
 
+    it "resets a connection under a zero checkout_timeout instead of dropping it on an expired deadline" do
+      statements = [] of String
+      server = idle_server { |sql| statements << sql }
+      config = PG::Config.parse(server.url(query: "sslmode=disable&pool_size=1&checkout_timeout=0"))
+      pool = PG::Pool.new(config, PG::Pool::Options.from(config).copy_with(reset_sql: "DISCARD ALL"))
+      first = pool.with_connection(&.itself)
+
+      statements.should contain "DISCARD ALL"
+      first.closed?.should be_false
+      pool.with_connection(&.itself).should be first
+    end
+
     it "runs the setup hook again after the reset statement, since a reset undoes it" do
       statements = [] of String
       server = idle_server { |sql| statements << sql }

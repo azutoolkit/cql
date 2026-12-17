@@ -43,7 +43,7 @@ Table, column, alias and constraint names are part of the statement's structure,
 
 ### Resolved Against the Schema
 
-Column names given to `where(attr: value)`, `order`, `where_like` and similar methods are looked up in the query's tables. An unknown name raises `ArgumentError` ("Column 'bogus' not found in any tables/aliases: users") before any SQL exists, so `order(params["sort"])` with a bogus value fails instead of injecting. You still handle the error and keep an allow list: a real column the user should not sort by is still a real column.
+Column names given to `where(attr: value)`, `order` and similar methods are looked up in the query's tables. An unknown name raises `CQL::UnknownColumnError` ("Table :users declares no column :bogus ...") before any SQL exists, so `order(params["sort"])` with a bogus value fails instead of injecting. You still handle the error and keep an allow list: a real column the user should not sort by is still a real column. Do not send the error's message to the caller: it lists the declared columns (up to 12) and the closest name, which is help for a developer and a map of the schema for anyone else.
 
 ### Validated With `CQL::Identifier`
 
@@ -62,13 +62,13 @@ CQL::Identifier.validate!("a b", "alias")
 
 - aliases: aggregates (`count(:id, as: :n)`), subqueries (`from(subquery, as: :recent)`) and window functions;
 - CTE names;
-- DDL names: index, foreign key, unique and check constraint names, rename targets, the column `drop_column` drops, and the table and column names a foreign key references, in `CREATE`/`DROP INDEX`, `ADD`/`DROP FOREIGN KEY`, `RENAME TABLE`/`COLUMN`, `DROP COLUMN` and the constraints of `CREATE TABLE`. `DROP INDEX` also accepts a schema qualifier.
+- DDL names: index, foreign key, unique and check constraint names, rename targets, the column `remove_column` drops, and the table and column names a foreign key references, in `CREATE`/`DROP INDEX`, `ADD`/`DROP FOREIGN KEY`, `RENAME TABLE`/`COLUMN`, `DROP COLUMN` and the constraints of `CREATE TABLE`. `DROP INDEX` also accepts a schema qualifier.
 
 A name with a hyphen, dot, space or non-ASCII character fails early with a message instead of producing broken SQL; create such an object with a plain name and rename it in the database by hand.
 
 ### Quoted, When You Opt In
 
-With `quote_identifiers: true`, table, column and alias names in queries and DML are wrapped by the dialect's `quote_identifier`, which doubles any embedded quote character:
+With `quote_identifiers: true`, table, column and alias names in queries, DML and DDL (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, indexes and constraints) are wrapped by the dialect's `quote_identifier`, which doubles any embedded quote character. A table or column named after a reserved word, or a column whose name holds a space, can then be created, altered and dropped through CQL. Index and constraint names must still be plain identifiers; they are checked first and then quoted, so an index or foreign key on a column like `"line item"` needs an explicit `name:`. The condition of a `check` is SQL you write and goes into the statement as it is, so never build it from input:
 
 ```crystal
 AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::MySql, uri: ENV["DATABASE_URL"], quote_identifiers: true) do
@@ -87,7 +87,7 @@ AppDB.query.from(:orders).select(:order).where(order: 1).to_sql
 | PostgreSQL, SQLite, CockroachDB | `"order"` |
 | MySQL | `` `order` `` |
 
-Quoting lets reserved words such as `order` work as names. It is off by default so existing SQL does not change, and it covers queries and DML, not DDL, whose names rely on validation.
+Quoting lets reserved words such as `order` work as names. It is off by default so existing SQL does not change. `schema_dump` still refuses a database whose names need quoting: the schema file it writes does not set the flag.
 
 ## Raw SQL Is a Deliberate Exit
 
@@ -95,7 +95,7 @@ Quoting lets reserved words such as `order` work as names. It is off by default 
 
 ## The Compiler Catches Shape Mistakes
 
-An unknown column or a wrongly typed value in a typed `where { }` or `order_by`, a value that cannot be bound, and an association whose foreign key is missing or has the wrong type (even when the target model is defined later) are compile errors; [Write Typed Queries](../how-to/querying/typed-where-dsl.md#let-the-compiler-catch-mistakes) shows the query errors and [Error Codes](../reference/error-codes.md#compile-time-errors) lists every message.
+An unknown column or a wrongly typed value in a typed `where { }` or `order_by`, a keyword key that is not a column (`where(agee: 30)`, `create!(nmae: "A")`), a value that cannot be bound, and an association whose foreign key is missing or has the wrong type (even when the target model is defined later) are compile errors; [Write Typed Queries](../how-to/querying/typed-where-dsl.md#let-the-compiler-catch-mistakes) shows the query errors and [Error Codes](../reference/error-codes.md#compile-time-errors) lists every message.
 
 ## An Opt-In Check Compares Models With the Schema
 
@@ -119,7 +119,7 @@ Drivers echo values unquoted too (a trigger's `RAISE` text, `Key (email)=(alice@
 ### What Can Still Carry Values
 
 - **Cause chains.** A wrapped error keeps its message, and `Log.error(exception: ex)` or an unhandled exception prints it after `Caused by:`.
-- **Driver exceptions.** A rejected statement raises the driver's own exception, also telemetry's `event.error`: `SQLite3::Exception`, `PQ::PQError`, MySQL's `Duplicate entry 'alice@example.com'`. Redact its message before you log it. The native driver's `ServerError#server_message` and `#detail` keep the server's wording.
+- **Driver exceptions.** A rejected statement raises the driver's own exception, and telemetry's statement `event.error` is always that one: `SQLite3::Exception`, `PQ::PQError`, MySQL's `Duplicate entry 'alice@example.com'`. A [constraint violation](../reference/error-codes.md#constraint-violations) is raised as a `CQL::ConstraintError` instead (also a transaction event's `error`), with the same message and the driver's error as `cause`, so MySQL's duplicate value is still in it. Redact its message before you log it. The native driver's `ServerError#server_message` and `#detail` keep the server's wording.
 - **crystal-db's Debug log.** The SQLite, MySQL and `pg` shard drivers list bound values when `db` logs at Debug, and a linked `pg` shard takes `postgres://` whatever the require order. Bind `db` at Info or above in production.
 - **The opt-ins.** `capture_params` and `include_params` put values back in events and logs; keep them for development. See [Telemetry](../how-to/observability/telemetry.md#capture-parameters-and-tag-events).
 

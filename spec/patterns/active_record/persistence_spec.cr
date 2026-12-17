@@ -233,7 +233,7 @@ describe CQL::ActiveRecord::Persistence do
       user = PersistenceUser.new("John Doe", "john@example.com", 30)
       user.create!
 
-      expect_raises(CQL::Error, "Unknown column: unknown_field") do
+      expect_raises(CQL::UnknownColumnError, "declares no column :unknown_field") do
         user.touch(:unknown_field)
       end
     end
@@ -369,7 +369,7 @@ describe CQL::ActiveRecord::Persistence do
       article = PersistenceArticle.new("Title", "Content", 1_i64)
       article.create!
 
-      expect_raises(CQL::Error, "Unknown column: unknown_field") do
+      expect_raises(CQL::UnknownColumnError, "declares no column :unknown_field") do
         PersistenceArticle.touch_all([article.id!], :unknown_field)
       end
     end

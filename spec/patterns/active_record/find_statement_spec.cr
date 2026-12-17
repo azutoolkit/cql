@@ -130,7 +130,7 @@ describe "find with a reused statement" do
     item = FsItem.create!(name: "before alter", tenant_id: 1)
     FsItem.find?(item.id!).should_not be_nil
 
-    FindStatementDB.alter(:fs_items) { drop_column :note }
+    FindStatementDB.alter(:fs_items) { remove_column :note }
 
     FsItem.find?(item.id!).try(&.name).should eq("before alter")
   ensure

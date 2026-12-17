@@ -7,7 +7,12 @@ module CQL
   # strings and nested block comments are, so they can mislabel a `WITH` query;
   # E'...' strings are).
   module OperationKind
-    ROW_LOCK = /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b/i
+    ROW_LOCK = /\bfor\s+(?:no\s+key\s+|key\s+)?(?:update|share)\b|\block\s+in\s+share\s+mode\b/i
+
+    # Whether *sql* takes row locks (`FOR UPDATE`, `FOR SHARE`, `LOCK IN SHARE MODE`): a read that only a primary serves.
+    def self.locks_rows?(sql : String) : Bool
+      sql.matches?(ROW_LOCK)
+    end
 
     def self.of(sql : String) : Symbol
       case first_word(sql)

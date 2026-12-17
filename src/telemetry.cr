@@ -37,9 +37,15 @@ module CQL
       # transaction connection. Included in `duration`; measured by
       # `CQL::Execution.run` (zero in events built by `Telemetry.observe`).
       getter pool_wait : Time::Span
+      # The role the statement ran on (`CQL::RoutedSource`), nil on an executor without roles.
+      getter role : Symbol?
+      # The name of the schema that ran it (`Schema#name`), nil for an executor that is not a schema.
+      getter database : Symbol?
+      # The shard the statement ran on (`CQL::ShardedSource`), nil on an executor without shards.
+      getter shard : Symbol?
 
       def initialize(@sql, @param_count, @params, @duration, @error, @adapter, @operation, @rows_affected, @context,
-                     @pool_wait = Time::Span.zero)
+                     @pool_wait = Time::Span.zero, @role = nil, @database = nil, @shard = nil)
       end
 
       def success? : Bool
@@ -356,8 +362,10 @@ module CQL
 
     # :nodoc:
     def self.query_event(adapter : Adapter, operation : Symbol, sql : String, params : Array(DB::Any),
-                         duration : Time::Span, error : Exception?, result, pool_wait : Time::Span = Time::Span.zero) : QueryEvent
-      QueryEvent.new(sql, params.size, (params.map(&.dup) if @@capture_params), duration, error, adapter, operation, rows_affected(result), current_context, pool_wait)
+                         duration : Time::Span, error : Exception?, result, pool_wait : Time::Span = Time::Span.zero,
+                         role : Symbol? = nil, database : Symbol? = nil, shard : Symbol? = nil) : QueryEvent
+      QueryEvent.new(sql, params.size, (params.map(&.dup) if @@capture_params), duration, error, adapter, operation,
+        rows_affected(result), current_context, pool_wait, role, database, shard)
     end
 
     # :nodoc:

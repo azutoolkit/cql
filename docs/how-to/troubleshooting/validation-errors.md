@@ -34,7 +34,7 @@ user.errors.each { |error| puts "#{error.field}: #{error.message}" }
 # age: age must be greater than 0
 ```
 
-`errors` returns `Array(CQL::ActiveRecord::Validations::Error)`, one per failing predicate; [Validation Options Reference](../../reference/api/validation-options.md) lists each predicate's default message and `message:`.
+`errors` returns a `CQL::Errors` with one error per failing predicate, as the last `valid?` or `save` found them (call `valid?` again after changing an attribute); [Validation Options Reference](../../reference/api/validation-options.md) lists each predicate's default message and `message:`.
 
 ## Handle a save that fails
 
@@ -72,16 +72,30 @@ User.update_all({:age => 0})                                  # one UPDATE, no v
 ## Catch duplicates
 
 ```text
-SQLite3::Exception: UNIQUE constraint failed: users.email
+CQL::ConstraintError::Unique: UNIQUE constraint failed: users.email
 CQL::Postgres::UniqueViolation: ERROR: duplicate key value violates unique constraint "idx_users_email" (SQLSTATE 23505)
 ```
 
-There is no `uniqueness` predicate, so a unique index raises these; to report a duplicate as a validation error, write a custom validator as in [Add Validations](../models/add-validations.md#write-a-custom-validator).
+A unique index raises these on save; every engine's error is a `CQL::RecordNotUnique`, so one `rescue` catches it:
+
+```crystal
+begin
+  user.save!
+rescue ex : CQL::RecordNotUnique
+  user.errors.add(:email, "email is already taken", :taken)
+  render_errors user.errors.to_h
+end
+```
+
+To report a duplicate before the insert, declare `validate :email, uniqueness: true` (see
+[Add Validations](../models/add-validations.md#require-a-unique-value)); `save` then also turns the unique index's
+refusal into that error, so the rescue above is only needed for a constraint no rule covers. Foreign key, not-null and check violations
+have their own names: see [Constraint violations](../../reference/error-codes.md#constraint-violations).
 
 ## Fix validations that do not compile
 
 ```text
-Error: CQL validation error in Signup: unsupported predicate `format` for `:email`. Supported predicates: "eq, exclude, gt, gte, in, lt, lte, match, size, presence, required, confirmation, accept".
+Error: CQL validation error in Signup: unsupported predicate `format` for `:email`. Supported predicates: eq, exclude, gt, gte, in, lt, lte, match, size, presence, required, confirmation, accept, uniqueness; options: message, on, if, unless, allow_nil, allow_blank.
 Error: CQL validation error in Signup: unknown attribute `:emial`. Define a readable property or getter for `:emial` before calling `validate ::emial`.
 ```
 

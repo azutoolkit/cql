@@ -1,6 +1,7 @@
 require "uri"
 require "./errors"
 require "./protocol_version"
+require "./auth/methods"
 
 module CQL::Postgres
   enum SSLMode
@@ -44,8 +45,8 @@ module CQL::Postgres
     DEFAULT_CONNECT_WAIT = 10.0
 
     # Accepted for configuration written for the `pg` shard or crystal-db's pool (`CQL.configure` emits both):
-    # this driver negotiates SCRAM/MD5 itself, and its pool has no idle cap, connect retries or unprepared mode.
-    COMPAT_IGNORED_KEYS = {"auth_methods", "max_idle_pool_size", "retry_attempts", "retry_delay", "prepared_statements", "prepared_statements_cache"}
+    # this driver's pool has no idle cap, connect retries or unprepared mode.
+    COMPAT_IGNORED_KEYS = {"max_idle_pool_size", "retry_attempts", "retry_delay", "prepared_statements", "prepared_statements_cache"}
     # crystal-db pool keys with an equivalent here; the native key wins when the URL names both.
     CRYSTAL_DB_POOL_KEYS = {"max_pool_size" => "pool_size", "initial_pool_size" => "pool_min_size"}
 
@@ -67,6 +68,8 @@ module CQL::Postgres
     getter statement_cache_size : Int32
     getter startup_options : Hash(String, String)
     getter driver_options : Hash(String, String)
+    # The password methods the client answers; every one it knows unless the URL's `auth_methods` narrows them.
+    getter auth_methods : Auth::Methods
     # The URL said `cockroachdb://`.
     getter? cockroachdb : Bool
     protected getter password : String?
@@ -125,7 +128,7 @@ module CQL::Postgres
                    @ssl_mode = SSLMode::Prefer, @ssl_root_cert = nil, @connect_timeout = DEFAULT_CONNECT_WAIT.seconds,
                    @application_name = "cql", @statement_cache_size = 256,
                    @startup_options = {} of String => String, @driver_options = {} of String => String, @cockroachdb = false,
-                   @query_timeout = nil, @ssl_cert = nil, @ssl_key = nil)
+                   @query_timeout = nil, @ssl_cert = nil, @ssl_key = nil, @auth_methods = Auth::Methods.all)
       check_binary_params
       check_client_certificate
       raise ArgumentError.new("min_protocol_version #{min_protocol_version} is newer than max_protocol_version #{max_protocol_version}") if min_protocol_version > max_protocol_version
@@ -162,6 +165,7 @@ module CQL::Postgres
       ssl_root_cert = pop(params, "sslrootcert")
       raise ArgumentError.new("sslrootcert needs sslmode=verify-full; other modes do not verify the server") if ssl_root_cert && !ssl_mode.verify_full?
       driver_options["max_protocol_version"] ||= "3.0" if uri.scheme == "cockroachdb"
+      auth_methods = Auth::Methods.parse(pop(params, "auth_methods"))
       new(
         host: pop(params, "host") || uri.hostname.presence.try { |host| URI.decode(host) } || ENV["PGHOST"]? || "localhost",
         port: number(pop(params, "port"), "port") || uri.port || ENV["PGPORT"]?.try(&.to_i?) || 5432,
@@ -178,7 +182,8 @@ module CQL::Postgres
         statement_cache_size: number(pop(params, "statement_cache_size"), "statement_cache_size") || 256,
         startup_options: startup_options(params),
         driver_options: driver_options,
-        cockroachdb: uri.scheme == "cockroachdb"
+        cockroachdb: uri.scheme == "cockroachdb",
+        auth_methods: auth_methods
       )
     end
 

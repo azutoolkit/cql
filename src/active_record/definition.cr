@@ -42,6 +42,21 @@ module CQL
           :id
         end
 
+        # The primary key's columns, in key order: one for a single-column key.
+        def self.primary_key_columns : Array(Symbol)
+          [primary_key_column]
+        end
+
+        # The key's column and *key*, bound: the WHERE of the row *key* names (one pair per column for a composite key).
+        def self.primary_key_conditions(key) : Hash(Symbol, DB::Any)
+          {primary_key_column => CQL::ActiveRecord::IdChunks.bound(key)} of Symbol => DB::Any
+        end
+
+        # Whether the primary key is several columns (`db_context ..., primary_key: [...]`).
+        def self.composite_primary_key? : Bool
+          {% if Pk < Tuple %} true {% else %} false {% end %}
+        end
+
         # The primary key column as an expression, for conditions a where-hash cannot express (`IN`).
         protected def self.primary_key_expression : ::Expression::Column
           ::Expression::Column.new(cql_column(primary_key_column))
@@ -49,18 +64,64 @@ module CQL
 
         {% verbatim do %}
           macro db_context(schema = nil, table = nil, primary_key = :id)
-            {% raise "db_context for #{@type}: primary_key must be a Symbol, got #{primary_key}" unless primary_key.is_a?(SymbolLiteral) %}
+            {% composite = primary_key.is_a?(ArrayLiteral) %}
+            {% key_type = ([@type] + @type.ancestors.reject(&.module?)).map(&.constant(:CQL_PRIMARY_KEY_TYPE)).find { |kind| kind }.resolve %}
+            {% if composite %}
+              {% raise "db_context for #{@type}: a composite primary_key needs at least two columns, got #{primary_key}" unless primary_key.size >= 2 && primary_key.all?(&.is_a?(SymbolLiteral)) %}
+              {% raise "db_context for #{@type}: primary_key #{primary_key} needs Model({#{primary_key.map { "T" }.join(", ").id}}) with one type per column, got Model(#{key_type})" unless key_type < Tuple && key_type.type_vars.size == primary_key.size %}
+            {% else %}
+              {% raise "db_context for #{@type}: primary_key must be a Symbol or an array of Symbols, got #{primary_key}" unless primary_key.is_a?(SymbolLiteral) %}
+              {% raise "db_context for #{@type}: Model(#{key_type}) is a composite key: give primary_key: [...] with one column per type" if key_type < Tuple %}
+            {% end %}
             {% if schema %}
               CQL_SCHEMA_CONTEXT = {{schema}}
             {% end %}
             {% if table %}
               CQL_TABLE_NAME = {{table}}
             {% end %}
-            CQL_PRIMARY_KEY_COLUMN = {{primary_key}}
+            CQL_PRIMARY_KEY_COLUMN = {{composite ? primary_key.first : primary_key}}
+            {% if composite %}
+              CQL_PRIMARY_KEY_COLUMNS = {{primary_key}}
+            {% end %}
 
             self.db_context(schema: {{schema}}, table: {{table}})
 
-            {% if primary_key != :id %}
+            {% if composite %}
+              def self.primary_key_column : Symbol
+                raise ArgumentError.new("#{name} has a composite primary key: use primary_key_columns")
+              end
+
+              def self.primary_key_columns : Array(Symbol)
+                {{primary_key}}
+              end
+
+              # The key's columns and *key*'s values, bound: the WHERE of the row *key* names.
+              def self.primary_key_conditions(key : {{key_type}}) : Hash(Symbol, DB::Any)
+                {
+                  {% for column, index in primary_key %}
+                    {{column}} => CQL::ActiveRecord::IdChunks.bound(key[{{index}}]),
+                  {% end %}
+                } of Symbol => DB::Any
+              end
+
+              # The values of the key's properties, as a tuple, whether or not the record has a row yet.
+              def primary_key_value : {{key_type}}
+                { {% for column in primary_key %} {{column.id}}, {% end %} }
+              end
+
+              # Sets the key's properties from *key*.
+              def primary_key_value=(key : {{key_type}})
+                {% for column, index in primary_key %}
+                  self.{{column.id}} = key[{{index}}]
+                {% end %}
+              end
+
+              def self.new(rs : ::DB::ResultSet)
+                record = previous_def
+                record._cql_loaded!
+                record
+              end
+            {% elsif primary_key != :id %}
               def self.primary_key_column : Symbol
                 {{primary_key}}
               end
@@ -94,11 +155,11 @@ module CQL
         {% end %}
 
         def self.table_columns
-          schema.tables[table].columns
+          schema.fetch_table(table, model: name).columns
         end
 
         def self.table_column(column : Symbol)
-          table_columns[column].expression
+          schema.fetch_table(table, model: name).fetch_column(column).expression
         end
 
         # Return the adapter for the schema
@@ -123,6 +184,22 @@ module CQL
         #
         def self.build(**fields)
           new(**fields)
+        end
+
+        # :nodoc:
+        # The values of *fields* as an insert or update binds them: normalized (`normalizes`), enum members as their
+        # column stores them.
+        def self.cql_bindings(fields) : Hash(Symbol, DB::Any)
+          CQL::EnumStorage.bindings(cql_normalized(fields), schema.tables[table]?)
+        end
+
+        # As `build`, then yields the record so the block can set what the initializer does not take. A class
+        # model only: a struct's block would get a copy.
+        def self.build(**fields, & : self ->)
+          CQL::ActiveRecord::BlockRecord.check!(self)
+          record = new(**fields)
+          yield record
+          record
         end
 
         # Builds a new, unsaved object from a hash of column values. The primary key is ignored, so a
@@ -228,6 +305,13 @@ module CQL
                     {% return_type = @type.constant(:CQL_PRIMARY_KEY_TYPE).stringify + " | ::Nil" %}
                   {% else %}
                     {% return_type = method.return_type.stringify %}
+                    {% parts = return_type.split("|").map(&.strip).reject { |part| part == "::Nil" || part == "Nil" } %}
+                    {% node = parts.size == 1 && parts[0] =~ /\A(::)?[A-Z]\w*(::[A-Z]\w*)*\z/ ? parse_type(parts[0]) : nil %}
+                    {% resolved = node.is_a?(Path) ? node.resolve? : nil %}
+                    # An enum is stored as a name or a number (`CQL::EnumStorage`)
+                    {% if resolved && resolved < ::Enum %}
+                      {% return_type = "Enum" %}
+                    {% end %}
                   {% end %}
                   {% getter_types[method.name] = return_type %}
                 {% end %}
@@ -243,7 +327,7 @@ module CQL
                       {{name.stringify}} => {{type}},
                     {% end %}
                   } of String => String,
-                  primary_key: {{@type.constant(:CQL_PRIMARY_KEY_COLUMN) || :id}}
+                  primary_key: {{@type.constant(:CQL_PRIMARY_KEY_COLUMNS) || @type.constant(:CQL_PRIMARY_KEY_COLUMN) || :id}}
                 )
               end
             {% end %}

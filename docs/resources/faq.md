@@ -78,7 +78,7 @@ Set `CQL_VALIDATE_SCHEMA_MAPPINGS=1`: each model's getter types are compared wit
 
 ### How do I eager load associations?
 
-`User.preload(:posts).all` loads a `has_many`, `belongs_to` or `has_one` association with one extra query. `preload` ignores `many_to_many`; [Avoid N+1 Queries](../how-to/performance/n-plus-one.md) shows how to load those through the join model.
+`User.preload(:posts).all` loads a `has_many`, `belongs_to`, `has_one`, `many_to_many` or `through:` association with one extra query (two for the last two), and `User.preload(posts: :comments)` goes deeper; see [Avoid N+1 Queries](../how-to/performance/n-plus-one.md). `User.eager_load(:posts)` reads a `belongs_to`, `has_one` or `has_many` in the same query through a join; see [Load Associations in One Query With eager_load](../how-to/performance/eager-load.md).
 
 ## Migrations
 
@@ -102,7 +102,7 @@ Preload the association, `Post.preload(:user).all`, instead of reading it inside
 
 ### Should I add indexes?
 
-Index foreign key columns, and the columns your `WHERE` and `ORDER BY` clauses use most. Declare them in the schema (`index: true` on a column, or `index [...]`) or add them in a migration with `create_index`. See [Create Indexes](../how-to/migrations/indexes.md).
+Index foreign key columns, and the columns your `WHERE` and `ORDER BY` clauses use most. Declare them in the schema (`index: true` on a column, or `index [...]`) or add them in a migration with `add_index`. See [Create Indexes](../how-to/migrations/indexes.md).
 
 ## Troubleshooting
 

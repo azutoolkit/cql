@@ -1,5 +1,5 @@
 ---
-description: "Lock the rows a query reads with CQL::Query#lock, to claim jobs from a queue or to update a balance safely."
+description: "Lock the rows a query or a model relation reads with lock, to claim jobs from a queue or to update a balance safely."
 ---
 
 # Lock Rows
@@ -53,14 +53,19 @@ end
 
 ## Lock Model Queries
 
-`QueryBuilder` has no `lock`. Apply it to the underlying `CQL::Query` with `with_query`, which returns a new builder:
+Relations and model classes take the same `lock` arguments; `lock(false)` drops a lock, for example one a
+`default_scope` adds:
 
 ```crystal
-job = Job.query
-  .where { status == "pending" }
-  .with_query { |query| query.limit(1).lock(skip_locked: true) }
-  .first
-# SELECT jobs.id, jobs.status FROM jobs WHERE jobs.status = $1 LIMIT $2 FOR UPDATE SKIP LOCKED
+AppDB.transaction do
+  job = Job.where { status == "pending" }.order_by(id: :asc).lock(skip_locked: true).first
+  # SELECT jobs.id, jobs.status FROM jobs WHERE jobs.status = $1 ORDER BY jobs.id ASC LIMIT $2 FOR UPDATE SKIP LOCKED
+  job.try { |claimed| Job.where(id: claimed.id!).update_all(status: "running") }
+end
+
+Job.lock(:share, nowait: true)   # FOR SHARE NOWAIT
+Job.lock.lock(false)             # no lock
+Job.lock.count                   # SELECT COUNT(*) ...: counts and aggregates leave the lock out; exists? keeps it
 ```
 
 For optimistic concurrency without database locks, see [Add Optimistic Locking](../models/optimistic-locking.md).

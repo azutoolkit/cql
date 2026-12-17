@@ -37,6 +37,17 @@ module CQL
     # Action to perform on update (e.g., :cascade, :restrict, :set_null, :no_action).
     getter on_update : Symbol
 
+    # When the key is checked: nil at each statement (not deferrable), `:immediate` at each statement
+    # unless a transaction defers it, `:deferred` at commit.
+    getter deferrable : Symbol?
+
+    DEFERRABLE_MODES = %i[immediate deferred]
+
+    # The name `schema.alter` gives the constraint: its own, or `fk_<table>_<columns>`.
+    def constraint_name : String
+      name || "fk_#{table.table_name}_#{columns.join("_")}"
+    end
+
     def initialize(
       @table : CQL::Table,
       @columns : Array(Symbol),
@@ -45,8 +56,12 @@ module CQL
       @name : String? = nil,
       @on_delete : Symbol = :no_action,
       @on_update : Symbol = :no_action,
+      @deferrable : Symbol? = nil,
     )
       # Basic validation
+      @deferrable.try do |mode|
+        raise ArgumentError.new("deferrable: takes :immediate or :deferred, not #{mode.inspect}") unless DEFERRABLE_MODES.includes?(mode)
+      end
       raise ArgumentError.new("Foreign key columns cannot be empty") if @columns.empty?
       raise ArgumentError.new("Referenced table cannot be empty") if @references_table.to_s.empty?
       raise ArgumentError.new("Referenced columns cannot be empty") if @references_columns.empty?

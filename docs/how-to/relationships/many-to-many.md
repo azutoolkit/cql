@@ -84,10 +84,38 @@ post.tags << crystal                # find-or-creates the join row, so duplicate
 post.add_tag(orm)                   # => Bool
 post.tags.create(name: "Databases") # Tag.new + validated INSERT, then the join row
 PostTag.create!(post_id: post.id!, tag_id: Tag.create!(name: "SQL").id!) # or write the join row
-post.tags_ids = [crystal.id!, orm.id!]   # replaces the whole set; also post.tags.ids = [...]
+post.tags_ids = [crystal.id!, orm.id!]   # replaces the whole set in one transaction; also post.tags.ids = [...]
 ```
 
-Linking needs both records saved, or `UnsavedRecord` is raised. A soft-deleted record counts as saved: it is linked, and stays hidden from the collection.
+Linking needs both records saved, or `UnsavedRecord` is raised (with `autosave: true`, see below). A soft-deleted record counts as saved: it is linked, and stays hidden from the collection.
+
+## Save Tags With a New Post
+
+With `autosave: true`, `build` and `<<` work on a new post, and `<<` takes a new tag; `save` saves the tags waiting
+in `post.tags.built` after the post, writes their join rows, and saves the loaded tags that changed, all in one
+transaction:
+
+```crystal
+class Post
+  many_to_many :tags, Tag, join_through: PostTag, autosave: true # in place of the declaration above
+end
+
+post = Post.new
+post.title = "Hello"
+post.tags.build(name: "Draft")   # waits in post.tags.built
+post.tags << Tag.new("ORM")      # a new tag waits too
+post.tags << crystal             # a saved tag waits while the post is new
+post.save!                       # INSERT the post, then each new tag and every join row
+
+post.tags << Tag.create!(name: "SQL") # both saved: linked at once, as without autosave
+post.tags << Tag.new("Draft 2")       # a new tag waits for post's next save
+```
+
+A tag that is not saved rolls the whole save back: `save` returns false with `post.errors[:tags]`, and the tags stay
+in `built` for the next save; a join row the database refuses makes `save` raise. Only `save` and `save!` save what
+waits (`Post.create!` runs no callbacks), and `reload` or `clear_tags_cache` drops it. On a new post, `create` raises
+`UnsavedRecord` before writing, and the reads (`ids`, `find`, `includes?`) answer as for no tags. `delete` takes a
+waiting class tag out of the queue; a new struct tag given twice to `<<` is inserted twice. `accepts_nested_attributes_for` does not take a many-to-many association.
 
 ## Read Linked Records
 

@@ -22,13 +22,26 @@ module Expression
     end
 
     def structure_dump(uri : URI) : String
-      args = [
-        "--no-comments",
-        "--schema-only",
-        "--username=#{uri.user}",
-        "--dbname=#{uri.path[1..-1]}",
-      ] + server_options(uri)
+      args = ["--no-comments", "--schema-only"]
+      uri.user.presence.try { |user| args << "--username=#{user}" }
+      args << "--dbname=#{dump_database(uri)}"
+      args.concat(server_options(uri))
       run_dump("pg_dump", args, env: dump_env(uri))
+    end
+
+    # psql stops at the first error and applies the file in one transaction, so a failed load leaves nothing.
+    # It never prompts: a server that wants a password the URL does not give fails the load.
+    def structure_load(schema : CQL::Schema, path : String) : Nil
+      uri = URI.parse(schema.adapter.driver_uri(schema.uri))
+      args = ["--no-psqlrc", "--no-password", "--quiet", "--set=ON_ERROR_STOP=1", "--single-transaction", "--file=#{path}"]
+      uri.user.presence.try { |user| args << "--username=#{user}" }
+      args << "--dbname=#{dump_database(uri)}"
+      args.concat(server_options(uri))
+      run_dump("psql", args, env: dump_env(uri))
+    end
+
+    def structure_rows_prelude : String
+      "RESET search_path;\n"
     end
 
     private DUMP_SSL_VARIABLES = {"sslmode" => "PGSSLMODE", "sslrootcert" => "PGSSLROOTCERT", "sslcert" => "PGSSLCERT", "sslkey" => "PGSSLKEY"}
@@ -44,9 +57,9 @@ module Expression
       env
     end
 
-    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String) : String
+    def auto_increment_primary_key(column : CQL::BaseColumn, col_type : String, quote : Bool = false) : String
       build_sql(64) do |str|
-        str << column.name << " " << col_type
+        str << ddl_name(column.name, quote) << " " << col_type
         if column.auto_increment?
           str << " GENERATED ALWAYS AS IDENTITY PRIMARY KEY"
         else
@@ -68,6 +81,14 @@ module Expression
       "#{@@cached_strings["postgres_drop_index_prefix"]}#{index_name}"
     end
 
+    def concurrent_index? : Bool
+      true
+    end
+
+    def drop_index_concurrently(index_name : String, table_name : String) : String
+      "DROP INDEX CONCURRENTLY IF EXISTS #{index_name}"
+    end
+
     def drop_foreign_key(table_name : String, constraint_name : String) : String
       "DROP CONSTRAINT #{constraint_name}"
     end
@@ -79,18 +100,6 @@ module Expression
     # Table operations using cached strings
     def truncate_table(table_name : String) : String
       "TRUNCATE TABLE #{table_name}"
-    end
-
-    def create_table_prefix(table_name : String) : String
-      "CREATE TABLE IF NOT EXISTS #{table_name}"
-    end
-
-    def drop_table(table_name : String) : String
-      "DROP TABLE IF EXISTS #{table_name}"
-    end
-
-    def alter_table(table_name : String, action : String) : String
-      "#{@@cached_strings["postgres_alter_table_prefix"]}#{table_name} #{action}"
     end
 
     # Column operations - using optimized helper methods
@@ -149,28 +158,19 @@ module Expression
       end
     end
 
-    def define_foreign_key(fk : CQL::ForeignKey) : String
-      constraint_name = fk.name
-      on_delete = fk.on_delete.to_s.upcase.gsub("_", " ")
-      on_update = fk.on_update.to_s.upcase.gsub("_", " ")
-
+    def define_foreign_key(fk : CQL::ForeignKey, quote : Bool = false) : String
       build_sql(256) do |str|
-        str << "CONSTRAINT #{constraint_name} " if constraint_name
-        str << "FOREIGN KEY (" << fk.columns.join(", ") << ")"
-        str << " REFERENCES " << fk.references_table
-        str << " (" << fk.references_columns.join(", ") << ")"
-        str << " ON DELETE " << on_delete unless fk.on_delete == :no_action
-        str << " ON UPDATE " << on_update unless fk.on_update == :no_action
+        fk.name.try { |name| str << "CONSTRAINT " << ddl_name(name, quote) << " " }
+        str << "FOREIGN KEY (" << ddl_names(fk.columns, quote) << ")"
+        str << " REFERENCES " << ddl_name(fk.references_table, quote)
+        str << " (" << ddl_names(fk.references_columns, quote) << ")"
+        str << " ON DELETE " << referential_action(fk.on_delete) unless fk.on_delete == :no_action
+        str << " ON UPDATE " << referential_action(fk.on_update) unless fk.on_update == :no_action
       end
     end
 
-    # Query components - optimized implementations
-    def format_limit_offset(limit : DB::Any, offset : DB::Any?) : String
-      if offset
-        " LIMIT #{limit} OFFSET #{offset}"
-      else
-        " LIMIT #{limit}"
-      end
+    def define_exclusion_constraint(constraint : CQL::ExclusionConstraint, quote : Bool = false) : String
+      "CONSTRAINT #{ddl_name(constraint.name, quote)} EXCLUDE #{constraint.definition}"
     end
 
     def display_name : String
@@ -254,6 +254,18 @@ module Expression
       error.is_a?(CQL::Postgres::TransactionAborted | CQL::Postgres::ConnectionClosed)
     end
 
+    # The `pg` shard's error, by SQLSTATE. CQL's own driver raises classes that already carry the names.
+    def constraint_error(error : Exception) : CQL::ConstraintError?
+      {% if @top_level.has_constant?(:PQ) %}
+        if error.is_a?(PQ::PQError) && (kind = CQL::ConstraintError::SQLSTATE_KINDS[error.field_message(:code).to_s]?)
+          column = error.field_message(:column_name)
+          return CQL::ConstraintError.build(kind, error, constraint: error.field_message(:constraint_name),
+            table: error.field_message(:table_name), columns: column ? [column] : [] of String)
+        end
+      {% end %}
+      nil
+    end
+
     private def definite_refusal?(severity : String, sqlstate : String) : Bool
       severity == "ERROR" && !sqlstate.starts_with?("08") && sqlstate != "40003"
     end
@@ -295,6 +307,14 @@ module Expression
       format_returning(columns)
     end
 
+    def zoned_timestamp_type(column_type : String, precision : Int32?) : String
+      timestamp_type("TIMESTAMPTZ", precision)
+    end
+
+    def array_type(element_type : String) : String
+      "#{element_type}[]"
+    end
+
     # A value holding a backslash becomes an `E'...'` literal with backslashes doubled, which reads the same
     # whether `standard_conforming_strings` is on or off; a plain literal would treat `\` as an escape when off.
     protected def quote_string_literal(value : String) : String
@@ -306,6 +326,94 @@ module Expression
     # Returns the SQL function for the current timestamp (evaluated by database)
     def current_timestamp : String
       "CURRENT_TIMESTAMP"
+    end
+
+    def table_exists_query : String
+      "SELECT count(to_regclass($1))"
+    end
+
+    def table_columns_query : String?
+      "SELECT attname::text FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped"
+    end
+
+    # CQL's PostgreSQL driver percent-decodes the path.
+    def database_name(uri : URI) : String
+      URI.decode(uri.path.lstrip('/'))
+    end
+
+    def maintenance_database : String
+      "postgres"
+    end
+
+    def database_exists_query : String
+      "SELECT count(*) FROM pg_database WHERE datname = $1"
+    end
+
+    # `WITH (FORCE)` is PostgreSQL 13 and later.
+    def drop_database_sql(name : String, force : Bool = false) : String
+      "DROP DATABASE IF EXISTS #{quote_identifier(name)}#{" WITH (FORCE)" if force}"
+    end
+
+    def create_enum(name : String, values : Array(String)) : String
+      "CREATE TYPE #{name} AS ENUM (#{values.join(", ") { |value| quote_string_literal(value) }})"
+    end
+
+    def drop_enum(name : String) : String
+      "DROP TYPE #{name}"
+    end
+
+    # A value added inside a transaction cannot be used before that transaction commits.
+    def add_enum_value(name : String, value : String, before : String? = nil, after : String? = nil) : String
+      place = before ? " BEFORE #{quote_string_literal(before)}" : (after ? " AFTER #{quote_string_literal(after)}" : "")
+      "ALTER TYPE #{name} ADD VALUE #{quote_string_literal(value)}#{place}"
+    end
+
+    def rename_enum_value(name : String, from : String, to : String) : String
+      "ALTER TYPE #{name} RENAME VALUE #{quote_string_literal(from)} TO #{quote_string_literal(to)}"
+    end
+
+    def enum_type_name(name : String) : String
+      name
+    end
+
+    # PostgreSQL keeps every generated column in the row (up to version 17).
+    def generated_column(expression : String, stored : Bool) : String
+      return super if stored
+      raise CQL::DialectError.new(display_name, "virtual generated columns", "Leave out stored: false: the column is kept in the row.")
+    end
+
+    def enable_extension(name : String) : String
+      "CREATE EXTENSION IF NOT EXISTS #{quote_identifier(name)}"
+    end
+
+    def disable_extension(name : String) : String
+      "DROP EXTENSION IF EXISTS #{quote_identifier(name)}"
+    end
+
+    def create_namespace(name : String) : String
+      "CREATE SCHEMA #{name}"
+    end
+
+    def drop_namespace(name : String) : String
+      "DROP SCHEMA #{name}"
+    end
+
+    # The clause starts a line of its own: a query may end in a `--` comment.
+    def create_materialized_view(name : String, query : String, with_data : Bool = true) : String
+      "CREATE MATERIALIZED VIEW #{name} AS #{query}#{"\nWITH NO DATA" unless with_data}"
+    end
+
+    # *concurrently* keeps the view readable while it refreshes; PostgreSQL asks for a unique index on it.
+    def refresh_materialized_view(name : String, concurrently : Bool = false) : String
+      "REFRESH MATERIALIZED VIEW #{"CONCURRENTLY " if concurrently}#{name}"
+    end
+
+    def drop_materialized_view(name : String) : String
+      "DROP MATERIALIZED VIEW #{name}"
+    end
+
+    def schema_inspector(reader : CQL::SchemaDump::Reader) : CQL::SchemaDump::Inspector
+      CQL::SchemaDump::PostgresInspector.new(reader)
     end
   end
 end

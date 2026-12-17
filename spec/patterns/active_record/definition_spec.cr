@@ -53,7 +53,7 @@ describe CQL::ActiveRecord::Definition do
     end
 
     it "raises an error for non-existent column" do
-      expect_raises(KeyError) do
+      expect_raises(CQL::UnknownColumnError, "declares no column :nonexistent") do
         TestUser.table_column(:nonexistent)
       end
     end

@@ -45,7 +45,7 @@ authors = User.query.joins(:posts) { posts.published == true }.distinct.all
 ```
 
 {% hint style="info" %}
-**`preload`** runs only through `all` / `to_a`, ignores `many_to_many`, and raises `ArgumentError` after a partial `select` or for an association the model does not declare. A join filters rows but does not populate the association.
+**`preload`** runs only through `all` / `to_a`, loads nested associations with one query per level (`preload(posts: :comments)`), and raises `ArgumentError` after a partial `select` or for an association the model does not declare. A join filters rows but does not populate the association.
 {% endhint %}
 
 ---
@@ -109,7 +109,7 @@ User.where(email: "ada@example.com").exists?
 # ✅ SELECT SUM(users.age) / AVG(users.age) / DISTINCT users.age FROM users
 User.sum(:age)
 User.average(:age)
-User.distinct(:age, as: Int32)
+User.distinct_values(:age, as: Int32)
 
 # ✅ Comment counts for every post in one grouped query
 counts = AppDB.query
@@ -165,7 +165,7 @@ end
 
 schema.alter :posts do
   # where(user_id: ...).order(published_at: :desc), and preload/joins through user_id
-  create_index :idx_posts_user_published, [:user_id, :published_at]
+  add_index [:user_id, :published_at], name: "idx_posts_user_published"
 end
 ```
 

@@ -70,8 +70,8 @@ module CQL
           end
         end
 
-        # Every record, soft-deleted ones included. It starts a query: once `query` has filtered out
-        # the soft-deleted rows, no later call can bring them back.
+        # Every record, soft-deleted ones included. It starts a query, since a relation from `query`
+        # already filters the soft-deleted rows out (only `unscope(:where)` and friends drop that filter).
         def self.with_deleted
           query_without_soft_delete_filter
         end
@@ -81,9 +81,9 @@ module CQL
           query_without_soft_delete_filter.where { {{@type.id}}.table_column(:deleted_at).not_null }
         end
 
-        # Helper method to get query without soft delete filter
+        # The model's query without the soft-delete filter, its `default_scope` kept.
         def self.query_without_soft_delete_filter
-          QueryBuilder({{@type.id}}).from_model({{@type.id}})
+          default_scoped(QueryBuilder(self).from_model(self))
         end
 
         # Check if this record is soft deleted
@@ -100,6 +100,7 @@ module CQL
         # still apply, and `restore!` does not undo them. An already soft deleted record is left as it
         # is (false, no callbacks), so it keeps its first `deleted_at`.
         def delete! : Bool
+          check_writable!("delete")
           return false if id.nil? || deleted?
 
           check_delete_restrictions
@@ -110,26 +111,30 @@ module CQL
           timestamp = Time.utc
 
           # Update the record in the database
-          where_attrs = {self.class.primary_key_column => CQL::ActiveRecord::IdChunks.bound(id!)}
+          where_attrs = self.class.primary_key_conditions(id!)
 
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = timestamp.as(DB::Any)
 
-          success = delete_with_dependents { persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0 }
-
-          # Run after destroy callbacks
-          if success
-            undo_soft_delete_on_rollback
-            @deleted_at = timestamp
-            run_callbacks(:after_destroy)
-            self.destroyed = true
+          destroy_in_transaction do
+            success = false
+            ran = cql_run_around_destroy do
+              watch_rollback(:destroy)
+              success = delete_with_dependents { persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0 }
+            end
+            if success && ran
+              undo_soft_delete_on_rollback
+              @deleted_at = timestamp
+              run_callbacks(:after_destroy)
+              self.destroyed = true
+            end
+            success && ran
           end
-
-          success
         end
 
         # Permanently delete the record from the database, applying the `dependent:` strategies
         def force_delete! : Bool
+          check_writable!("delete")
           return false if id.nil?
 
           check_delete_restrictions
@@ -137,17 +142,20 @@ module CQL
           # Run before destroy callbacks
           return false unless run_callbacks(:before_destroy)
 
-          success = delete_with_dependents { persistence_model.force_delete!(id!).rows_affected > 0 }
-
-          # Run after destroy callbacks and clear the ID if successful
-          if success
-            run_callbacks(:after_destroy)
-            undo_delete_on_rollback
-            clear_id!
-            self.destroyed = true
+          destroy_in_transaction do
+            success = false
+            ran = cql_run_around_destroy do
+              watch_rollback(:destroy)
+              success = delete_with_dependents { persistence_model.force_delete!(id!).rows_affected > 0 }
+            end
+            if success && ran
+              run_callbacks(:after_destroy)
+              undo_delete_on_rollback
+              clear_id!
+              self.destroyed = true
+            end
+            success && ran
           end
-
-          success
         end
 
         # A rollback undoes a soft delete or a restore, so the record's `deleted_at` is what its row holds again.
@@ -158,38 +166,42 @@ module CQL
 
         # Restore a soft-deleted record
         def restore! : Bool
+          check_writable!("restore")
           return false unless deleted?
 
-          undo_soft_delete_on_rollback
-          @deleted_at = nil
-
-          # Update the record in the database
-          where_attrs = {self.class.primary_key_column => CQL::ActiveRecord::IdChunks.bound(id!)}
-
+          where_attrs = self.class.primary_key_conditions(id!)
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = nil.as(DB::Any)
 
-          result = persistence_model.update_by(where_attrs, update_attrs)
-
-          success = result.rows_affected > 0
-
-          if success
-            self.destroyed = false
+          # The record changes only once the row did: a failed or empty UPDATE leaves it deleted. Its counter caches
+          # count it again and its touched parents are touched, in the same transaction.
+          restored = false
+          if self.class.cql_writes_parents?
+            persistence_schema.atomically do
+              restored = persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
+              _cql_write_parents(1_i64) if restored
+            end
+          else
+            restored = persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
           end
+          return false unless restored
 
-          success
+          undo_soft_delete_on_rollback
+          @deleted_at = nil
+          self.destroyed = false
+          true
         end
 
         # Class method to restore a record by ID
         def self.restore!(id : Pk) : Bool
-          record = with_deleted.find(id)
+          record = unscoped.find(id)
           return false unless record && record.deleted?
           record.restore!
         end
 
         # Delete a record by ID (soft delete)
         def self.delete!(id : Pk)
-          record = with_deleted.find(id)
+          record = unscoped.find(id)
           return false unless record
 
           success = record.delete!
@@ -206,7 +218,7 @@ module CQL
           rows_affected = 0_i64
 
           schema.transaction do
-            with_deleted.where(**fields).all.each do |record|
+            unscoped.where(**fields).all.each do |record|
               rows_affected += 1 if record.delete!
             end
           end
@@ -216,10 +228,9 @@ module CQL
 
         # Force delete records matching specific fields
         def self.force_delete_by!(**fields)
-          CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
-            .where(**fields)
+          CQL::ActiveRecord::ColumnCheck.keys!(self, fields, CQL::ActiveRecord::ColumnCheck::Unjoined)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
+            .where(**cql_normalized(fields))
             .commit
         end
 
@@ -234,7 +245,7 @@ module CQL
           keys = primary_key_expression.in(ids)
           deleted_at = ::Expression::Column.new(cql_column(:deleted_at))
           rows = value ? keys & deleted_at.null : keys
-          CQL::Update.new(schema).table(table).set({:deleted_at => value.as(DB::Any)})
+          cql_sti_scoped(CQL::Update.new(schema).table(table)).set({:deleted_at => value.as(DB::Any)})
             .where { rows }
             .commit.rows_affected
         end
@@ -247,15 +258,17 @@ module CQL
 
         # Force delete all records in the table
         def self.force_delete_all
-          CQL::Delete
-            .new({{@type.id}}.schema)
-            .from({{@type.id}}.table)
+          cql_sti_scoped(CQL::Delete.new(schema).from(table))
             .commit
         end
 
         # Restores every soft-deleted record with one UPDATE per chunk of ids and returns how many.
         def self.restore_all : Int64
-          sum_over_id_chunks(only_deleted.ids(as: stored_id_type)) { |chunk| set_deleted_at(chunk, nil) }
+          {% if Pk < Tuple %}
+            CQL::ActiveRecord::BoundModel(self).new(schema.binding).restore_all
+          {% else %}
+            sum_over_id_chunks(only_deleted.ids(as: stored_id_type)) { |chunk| set_deleted_at(chunk, nil) }
+          {% end %}
         end
 
         # Count including soft-deleted records

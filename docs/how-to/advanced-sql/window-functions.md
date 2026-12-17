@@ -39,7 +39,7 @@ query.window(:rank, as: :r, partition_by: [:dept, :name], order_by: [:salary, :i
 # RANK() OVER (PARTITION BY staff.dept, staff.name ORDER BY staff.salary ASC, staff.id ASC) AS r
 ```
 
-Each call adds one column to `query`. Column names resolve against the query's tables; an unknown one raises `ArgumentError`.
+Each call adds one column to `query`. Column names resolve against the query's tables; an unknown one raises `CQL::UnknownColumnError`.
 
 ## Aggregate Over a Window
 

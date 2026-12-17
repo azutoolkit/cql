@@ -1,5 +1,5 @@
 ---
-description: "Build WITH queries, recursive CTEs and subqueries in FROM on CQL::Query (AppDB.query); QueryBuilder and model classes do not have them."
+description: "Build WITH queries, recursive CTEs and subqueries in FROM on CQL::Query (AppDB.query), and with/from on model relations."
 ---
 
 # Use CTEs and Recursive CTEs
@@ -102,12 +102,28 @@ AppDB.query.from(ages, as: :a).where { a.age >= 40 }.all(as: {String, Int32})
 # A later from(:users) replaces the subquery with the plain table
 ```
 
+## Use Them on Model Queries
+
+Model relations and classes have `with` and `from` too. `from` reads the records from a subquery aliased as the
+model's table, so the relation's conditions and order, including those added before `from`, apply to the
+subquery's rows; the subquery must select the model's columns. `from` replaces the FROM clause and the select list:
+call it before `joins` and `select` (a relation that already joins raises `ArgumentError`). `with_recursive` stays on `CQL::Query`:
+
+```crystal
+top = Order.order_by(total: :desc).limit(100)
+Order.from(top).where(paid: true).order_by(total: :asc).to_a
+# SELECT orders.id, ... FROM (SELECT orders.id, ... FROM orders ORDER BY orders.total DESC LIMIT ?) AS orders WHERE ...
+
+big = AppDB.query.from(:customers).select(:id).where { customers.vip == true }
+Order.with(:big, big).where("orders.customer_id IN (SELECT id FROM big)").count
+```
+
 ## Avoid These Errors
 
 ```crystal
 AppDB.query.with(:"x; DROP TABLE y", spend)       # ArgumentError: Invalid CTE name ...
 AppDB.query.with(:t, spend).with(:t, spend)        # ArgumentError: CTE t is already declared
-AppDB.query.with(:t, spend).from(:t).select(:nope) # ArgumentError: Column 'nope' not found ...: t
+AppDB.query.with(:t, spend).from(:t).select(:nope) # CQL::UnknownColumnError: Table :t declares no column :nope ...
 AppDB.query.with(:t, spend).merge(AppDB.query.with(:t, spend))
 # ArgumentError: Merge conflict: CTE t is defined differently in both queries (each query declares its own :t)
 AppDB.query.with_recursive(:r, anchor) { |step| step.from(:r).select(:id, :parent_id, :name).limit(1) }

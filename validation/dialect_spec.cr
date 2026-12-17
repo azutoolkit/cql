@@ -54,6 +54,36 @@ describe "live #{V1_ADAPTER} release contract" do
     V1_DATABASE.close
   end
 
+  # Not on SQLite (spec/core/constraint_errors_spec.cr covers it live): the sqlite3 driver raises a failed
+  # statement's error again when it finalizes the statement, so `after_all`'s close would raise.
+  it "raises CQL's names for constraint violations" do
+    next if V1_ADAPTER.sq_lite?
+    owners, items = "cql_v1_ce_owners", "cql_v1_ce_items"
+    V1_DATABASE.exec("CREATE TABLE #{owners} (id BIGINT PRIMARY KEY, email VARCHAR(100) NOT NULL, " \
+                     "CONSTRAINT uq_#{owners}_email UNIQUE (email))")
+    V1_DATABASE.exec("CREATE TABLE #{items} (id BIGINT PRIMARY KEY, owner_id BIGINT, quantity INTEGER, " \
+                     "CONSTRAINT fk_#{items}_owner FOREIGN KEY (owner_id) REFERENCES #{owners} (id), " \
+                     "CONSTRAINT chk_#{items}_quantity CHECK (quantity > 0))")
+    V1_DATABASE.exec("INSERT INTO #{owners} (id, email) VALUES (1, 'a@example.com')")
+
+    unique = expect_raises(CQL::RecordNotUnique) { V1_DATABASE.exec("INSERT INTO #{owners} (id, email) VALUES (2, 'a@example.com')") }
+    unique.constraint.should eq("uq_#{owners}_email")
+    expect_raises(CQL::RecordNotUnique) { V1_DATABASE.exec("INSERT INTO #{owners} (id, email) VALUES (1, 'b@example.com')") }
+    expect_raises(CQL::NotNullViolation) { V1_DATABASE.exec("INSERT INTO #{owners} (id, email) VALUES (3, NULL)") }
+    expect_raises(CQL::NotNullViolation) { V1_DATABASE.exec("INSERT INTO #{owners} (id) VALUES (3)") }
+    check = expect_raises(CQL::CheckViolation) { V1_DATABASE.exec("INSERT INTO #{items} (id, owner_id, quantity) VALUES (1, 1, 0)") }
+    check.constraint.should eq("chk_#{items}_quantity")
+    foreign = expect_raises(CQL::InvalidForeignKey) { V1_DATABASE.exec("INSERT INTO #{items} (id, owner_id, quantity) VALUES (1, 9, 1)") }
+    foreign.constraint.should eq("fk_#{items}_owner")
+    expect_raises(CQL::InvalidForeignKey) do
+      V1_DATABASE.exec("INSERT INTO #{items} (id, owner_id, quantity) VALUES (1, 1, 1)")
+      V1_DATABASE.exec("DELETE FROM #{owners} WHERE id = 1")
+    end
+  ensure
+    V1_DATABASE.exec("DROP TABLE IF EXISTS cql_v1_ce_items")
+    V1_DATABASE.exec("DROP TABLE IF EXISTS cql_v1_ce_owners")
+  end
+
   it "rejects stale model updates and deletes" do
     winner = V1Record.find!(1_i64)
     stale = V1Record.find!(1_i64)

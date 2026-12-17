@@ -26,19 +26,19 @@ CQL::Postgres::SyntaxOrAccessError: ERROR: syntax error or access rule violation
 **Cause:** a raw `CREATE TABLE` ran on a table that exists. `Table#create!` emits `CREATE TABLE IF NOT EXISTS`, so it never raises this. If the table is correct and only the record is missing, record the version by hand (CQL has no helper):
 
 ```crystal
-# CQL.build_migrator records in schema_migrations (test_migrations in test), AppDB.migrator in cql_schema_migrations
-AppDB.exec("INSERT INTO schema_migrations (name, version) VALUES ('CreateUsers', 1)")
+# the table is migrator.config.migration_table_name: cql_schema_migrations unless you set another
+AppDB.exec("INSERT INTO cql_schema_migrations (name, version) VALUES ('CreateUsers', 1)")
 ```
 
 ## Table not found
 
 ```text
-CQL::Schema::Error: Table 'comments' not found
+CQL::UnknownTableError: Schema :app declares no table :comments. It declares: posts, users. ...
 SQLite3::Exception: no such table: comments
 CQL::Postgres::UndefinedTable: ERROR: undefined table (SQLSTATE 42P01)
 ```
 
-**Cause:** the first comes from `schema.alter :comments` when the schema block does not declare `comments`; declare it. The others mean the table was never created: run the migration that creates it first (versions run in ascending order).
+**Cause:** the first comes from `schema.comments`, `schema.alter :comments` or a model bound to `comments` when the schema does not declare the table; declare it, or use the name the message suggests. The others mean the table was never created: run the migration that creates it first (versions run in ascending order).
 
 ## Column already exists
 
@@ -81,15 +81,15 @@ CQL::SQLiteUnsupportedFeatureError: SQLite does not support dropping foreign key
 
 ```crystal
 schema.alter :posts do
-  drop_foreign_key :fk_posts_user_id # name CQL gives a key added with alter; a key declared in a
+  remove_foreign_key :fk_posts_user_id # name CQL gives a key added with alter; a key declared in a
                                      # table block is named by the database (PostgreSQL: posts_user_id_fkey)
-  drop_index :idx_posts_user_id      # the default name for index [:user_id] on posts
-  drop_column :user_id
+  remove_index :user_id              # drops idx_posts_user_id, the default name for an index on user_id
+  remove_column :user_id
 end
 # ALTER TABLE posts DROP CONSTRAINT fk_posts_user_id; DROP INDEX IF EXISTS idx_posts_user_id; ALTER TABLE posts DROP COLUMN user_id;
 ```
 
-`drop_column` emits `DROP COLUMN` whether or not the schema declares the column; the database raises if the table has no such column. SQLite cannot drop foreign keys or change column types (`SQLite does not support ALTER COLUMN syntax`), so rebuild the table:
+`remove_column` emits `DROP COLUMN` whether or not the schema declares the column; the database raises if the table has no such column. SQLite cannot drop foreign keys or change column types (`SQLite does not support ALTER COLUMN syntax`), so rebuild the table:
 
 ```crystal
 # SQLite, in a migration: rebuild posts without user_id (or with a new column type)
@@ -102,11 +102,11 @@ schema.exec("ALTER TABLE posts_new RENAME TO posts")
 ## Foreign key violation
 
 ```text
-SQLite3::Exception: FOREIGN KEY constraint failed
+CQL::ConstraintError::ForeignKey: FOREIGN KEY constraint failed
 CQL::Postgres::ForeignKeyViolation: ERROR: insert or update on table "posts" violates foreign key constraint "posts_user_id_fkey" (SQLSTATE 23503)
 ```
 
-**Cause:** a row points at a parent that does not exist. Insert parents first, or make the column nullable and use `on_delete: :set_null`. SQLite checks foreign keys only with `foreign_keys=1`, which `CQL.build_schema` adds.
+**Cause:** a row points at a parent that does not exist. Insert parents first, or make the column nullable and use `on_delete: :set_null`. Both are a `CQL::InvalidForeignKey`. SQLite checks foreign keys only with `foreign_keys=1`, which `CQL.build_schema` adds.
 
 ## Schema update failed
 
@@ -147,7 +147,7 @@ Each statement commits, so earlier migrations of the run stay applied. Recover b
 
 ```crystal
 schema.tables.keys                                        # tables the schema declares (not the live database)
-schema.exec("DELETE FROM schema_migrations WHERE version = 5") # table: migrator.config.migration_table_name
+schema.exec("DELETE FROM cql_schema_migrations WHERE version = 5") # table: migrator.config.migration_table_name
 schema.partial_table.drop!                                # DROP TABLE IF EXISTS partial_table
 migrator.up
 ```

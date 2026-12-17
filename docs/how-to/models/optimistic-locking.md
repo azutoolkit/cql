@@ -29,7 +29,7 @@ class AddVersionToUsers < CQL::Migration(20260115)
 
   def down
     schema.alter :users do
-      drop_column :version
+      remove_column :version
     end
   end
 end

@@ -59,7 +59,9 @@ A record inserted with `save!` or `Model.create!(record)` in a transaction or sa
 its `id` is nil, and with dirty tracking its attributes count as unsaved, so a later `save!` inserts it. A record
 deleted in it (`delete!`, `force_delete!`) gets its `id` back, and a soft-deleted one is not deleted any more. A
 record updated in it keeps its new values, but with dirty tracking they count as unsaved again, and an
-optimistic-locking version goes back. To undo state of your own, register a block with `AppDB.on_rollback`; it runs
+optimistic-locking version goes back. Model callbacks `after_commit` and `after_rollback`, and `AppDB.on_commit { }`,
+run code once the outcome is known (see [Use Callbacks](../models/use-callbacks.md)). To undo state of your own,
+register a block with `AppDB.on_rollback`; it runs
 when the transaction rolls back, but not after the block ended it itself (`tx.commit`, `tx.rollback`), nor after a
 COMMIT whose outcome is unknown (a lost reply), nor for a transaction passed in with `AppDB.transaction(tx)` from
 another connection. CQL cannot see a COMMIT or ROLLBACK the block sends as SQL, or a statement that commits implicitly
@@ -90,6 +92,24 @@ An inner exception undoes the inner block. If the outer block rescues it, the ou
 propagates, everything rolls back. To go on after a statement that may fail, run it in a nested transaction as above.
 On PostgreSQL a statement that fails outside one aborts the whole transaction: a block that rescues its error and
 returns gets `CQL::Postgres::TransactionAborted` from the native driver at COMMIT, and nothing is committed.
+
+## Skip a Duplicate and Go On
+
+```crystal
+AppDB.transaction do
+  emails.each do |email|
+    AppDB.transaction do              # a savepoint per row
+      User.create!(name: "", email: email)
+    end
+  rescue CQL::RecordNotUnique         # same name on every database and driver
+    next                              # only this row's savepoint was undone
+  end
+end
+```
+
+A unique violation raises an error that is a `CQL::RecordNotUnique` on every database; foreign key, not-null and
+check violations have their own names ([Constraint violations](../../reference/error-codes.md#constraint-violations)).
+The savepoint is what lets the transaction go on, on PostgreSQL in particular.
 
 ## Change the Schema Inside a Transaction
 

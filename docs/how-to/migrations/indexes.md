@@ -53,37 +53,81 @@ CREATE INDEX IF NOT EXISTS idx_accounts_by_status ON accounts (status)
 class AddUserIndexes < CQL::Migration(5)
   def up
     schema.alter :users do
-      create_index :idx_users_email, [:email], unique: true            # CREATE UNIQUE INDEX idx_users_email ON users (email)
-      create_index :idx_users_status_created, [:status, :created_at]   # composite: filter on status, sort by created_at
-      create_index :idx_users_deleted_at, [:deleted_at]                # SoftDeletable filters on deleted_at
+      add_index :email, unique: true            # CREATE UNIQUE INDEX idx_users_email ON users (email)
+      add_index [:status, :created_at], name: "idx_users_status_created"   # composite: filter on status, sort by created_at
+      add_index :deleted_at                # SoftDeletable filters on deleted_at
     end
 
     schema.alter :posts do
-      create_index :idx_posts_user_id, [:user_id]                      # foreign keys: joins and preload
-      create_index :idx_posts_user_published, [:user_id, :published]
+      add_index :user_id                      # foreign keys: joins and preload
+      add_index [:user_id, :published], name: "idx_posts_user_published"
     end
   end
 
   def down
     schema.alter :users do
-      drop_index :idx_users_email          # DROP INDEX IF EXISTS idx_users_email (MySQL: DROP INDEX idx_users_email ON users)
-      drop_index :idx_users_status_created
-      drop_index :idx_users_deleted_at
+      remove_index :email          # DROP INDEX IF EXISTS idx_users_email (MySQL: DROP INDEX idx_users_email ON users)
+      remove_index name: "idx_users_status_created"
+      remove_index :deleted_at
     end
 
     schema.alter :posts do
-      drop_index :idx_posts_user_id
-      drop_index :idx_posts_user_published
+      remove_index :user_id
+      remove_index name: "idx_posts_user_published"
     end
   end
 end
 ```
 {% endcode %}
 
-`create_index` takes an explicit name and emits no `IF NOT EXISTS`, so running it again fails
+`add_index` names the index `idx_<table>_<columns>` unless you pass `name:`, and `remove_index` with the same columns
+drops that name. It emits no `IF NOT EXISTS`, so running it again fails
 (`index idx_users_email already exists` on SQLite). A unique index also rejects duplicate rows:
 `UNIQUE constraint failed: users.email`. The table must be declared on the schema, or `schema.alter` raises
 `CQL::Schema::Error`.
+
+## Index Some Rows, or an Expression
+
+{% code title="db/migrations/006_add_live_email_index.cr" %}
+```crystal
+class AddLiveEmailIndex < CQL::Migration(6)
+  def change
+    change_table :users do
+      # one live account per email; deleted rows are not in the index
+      add_index :email, unique: true, where: "deleted_at IS NULL"
+      # serves WHERE lower(email) = ?; an expression needs a name
+      add_index "lower(email)", name: "idx_users_lower_email"
+    end
+  end
+end
+```
+{% endcode %}
+
+The same options work on `index` in a table block. A partial index (`where:`) exists on SQLite, PostgreSQL and
+CockroachDB; MySQL raises `CQL::MySqlUnsupportedFeatureError`. The condition and the expression are sent as written,
+so keep user input out of them. Rolling the migration back drops both indexes.
+
+## Build an Index Without Blocking Writes
+
+On PostgreSQL a plain `CREATE INDEX` blocks writes to the table until it is done. `concurrently: true` builds it
+while writes go on. PostgreSQL refuses that inside a transaction, so the migration opts out of its DDL transaction:
+
+{% code title="db/migrations/007_add_orders_customer_index.cr" %}
+```crystal
+class AddOrdersCustomerIndex < CQL::Migration(7)
+  disable_ddl_transaction!
+
+  def change
+    add_index :orders, :customer_id, concurrently: true
+  end
+end
+```
+{% endcode %}
+
+Without `disable_ddl_transaction!` the migration raises `CQL::DialectError` before anything is sent. Rolling back
+drops the index with `DROP INDEX CONCURRENTLY`. If the build fails (a duplicate under a unique index, a cancelled
+session), PostgreSQL leaves an invalid index: drop it with `remove_index :customer_id, concurrently: true` and run
+again. The other databases ignore the option and build the index their usual way.
 
 ## Choose What to Index
 

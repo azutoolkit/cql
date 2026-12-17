@@ -34,6 +34,14 @@
 - [Add Optimistic Locking](how-to/models/optimistic-locking.md)
 - [Track Changes and Update Only Changed Columns](how-to/models/dirty-tracking.md)
 - [Use UUID and ULID Primary Keys](how-to/models/uuid-ulid-primary-keys.md)
+- [Use Composite Primary Keys](how-to/models/composite-primary-keys.md)
+- [Store Exact Decimals](how-to/models/decimals.md)
+- [Store Enums](how-to/models/enums.md)
+- [Store JSON Documents](how-to/models/json-attributes.md)
+- [Store Passwords and Secure Tokens](how-to/models/secure-passwords-and-tokens.md)
+- [Sign Record Ids](how-to/models/signed-ids.md)
+- [Use Single-Table Inheritance](how-to/models/single-table-inheritance.md)
+- [Normalize Attributes](how-to/models/normalize-attributes.md)
 
 ### Relationships
 
@@ -41,6 +49,9 @@
 - [Set Up Has One](how-to/relationships/has-one.md)
 - [Set Up Has Many](how-to/relationships/has-many.md)
 - [Set Up Many-to-Many](how-to/relationships/many-to-many.md)
+- [Set Up Through Associations](how-to/relationships/through.md)
+- [Set Up Polymorphic Associations](how-to/relationships/polymorphic.md)
+- [Save Nested Records](how-to/relationships/nested-attributes.md)
 
 ### Querying
 
@@ -52,6 +63,7 @@
 - [Paginate Results](how-to/querying/pagination.md)
 - [Use Cursor Pagination](how-to/querying/cursor-pagination.md)
 - [Inspect Queries with to_sql and explain](how-to/querying/explain-and-to-sql.md)
+- [Run Queries in Parallel](how-to/querying/async-queries.md)
 
 ### Advanced SQL
 
@@ -79,6 +91,8 @@
 - [Add Columns](how-to/migrations/add-columns.md)
 - [Create Indexes](how-to/migrations/indexes.md)
 - [Dump and Validate Your Schema](how-to/migrations/schema-dump-and-validation.md)
+- [Run Database Tasks](how-to/migrations/database-tasks.md)
+- [Create Views and Other Database Objects](how-to/migrations/database-objects.md)
 
 ### Configuration
 
@@ -86,6 +100,8 @@
 - [Configure Database Connection](how-to/configuration/database-connection.md)
 - [Bind Models to a Database or Transaction](how-to/configuration/explicit-binding.md)
 - [Set Up Connection Pooling](how-to/configuration/connection-pooling.md)
+- [Use a Read Replica](how-to/configuration/read-replicas.md)
+- [Shard Tables Across Databases](how-to/configuration/sharding.md)
 - [Configure Multiple Environments](how-to/configuration/environments.md)
 - [Enable SSL Connections](how-to/configuration/ssl.md)
 - [Use MySQL 8.4 with Verified TLS](how-to/configuration/mysql.md)
@@ -110,6 +126,8 @@
 
 - [Optimizing Queries in CQL](how-to/performance/optimize-queries.md)
 - [Avoid N+1 Queries](how-to/performance/n-plus-one.md)
+- [Load Associations in One Query With eager_load](how-to/performance/eager-load.md)
+- [Refuse Lazy Loads With Strict Loading](how-to/performance/strict-loading.md)
 
 ### Observability
 
@@ -135,10 +153,13 @@
 - [Configuration Reference](reference/configuration.md)
 - [Database Support](reference/database-support.md)
 - [Error Codes](reference/error-codes.md)
+- [Deprecations](reference/deprecations.md)
+- [ActiveRecord Parity](reference/parity.md)
 
 ### API Reference
 
 - [Migration DSL Reference](reference/api/migration-dsl.md)
+- [Database Introspection Reference](reference/api/database-introspection.md)
 - [Validation Options Reference](reference/api/validation-options.md)
 - [Callback Hooks Reference](reference/api/callback-hooks.md)
 

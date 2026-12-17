@@ -517,7 +517,7 @@ describe CQL::ActiveRecord::Relations::Collection do
       )
 
       query = collection.where(title: "Test Post")
-      query.should be_a(CQL::Query)
+      query.should be_a(CQL::ActiveRecord::Queryable::QueryBuilder(Post))
     end
   end
 
@@ -534,7 +534,7 @@ describe CQL::ActiveRecord::Relations::Collection do
       )
 
       query = collection.limit(5)
-      query.should be_a(CQL::Query)
+      query.should be_a(CQL::ActiveRecord::Queryable::QueryBuilder(Post))
     end
   end
 
@@ -551,7 +551,7 @@ describe CQL::ActiveRecord::Relations::Collection do
       )
 
       query = collection.offset(10)
-      query.should be_a(CQL::Query)
+      query.should be_a(CQL::ActiveRecord::Queryable::QueryBuilder(Post))
     end
   end
 
@@ -568,7 +568,7 @@ describe CQL::ActiveRecord::Relations::Collection do
       )
 
       query = collection.order(title: :asc)
-      query.should be_a(CQL::Query)
+      query.should be_a(CQL::ActiveRecord::Queryable::QueryBuilder(Post))
     end
   end
 

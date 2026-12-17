@@ -36,6 +36,7 @@ module CQL
   # ```
   class Insert
     include Pinnable
+    include Renderable
 
     @table : Table? = nil
     @columns : Set(Expression::Column) = Set(Expression::Column).new
@@ -57,6 +58,14 @@ module CQL
     def initialize(@schema : Schema)
     end
 
+    # :nodoc:
+    def shard_scope : Sharding::Scope?
+      table = @table || return
+      reads = @query.try { |query| Sharding::Scan.scope(query.build).reads } || [] of {Symbol, Expression::Condition?}
+      written = @overrides.map { |setter| {table.table_name, setter.column.column.name} }
+      Sharding::Scope.new(reads, written, table.table_name, @column_names, (@values unless @query))
+    end
+
     # Inserts and gets the last inserted ID from the database
     # Works with SQLite, PostgreSQL and MySQL.
     # The query execution is automatically tracked by CQL::Performance when enabled.
@@ -68,6 +77,7 @@ module CQL
     # AcmeDB.insert.into(:users).values(name: "John", email: "john@example.com").last_insert_id
     # ```
     def last_insert_id(as type : PrimaryKeyType = Int64)
+      refuse_composite_key!("last_insert_id")
       return commit.last_insert_id unless adapter.dialect.supports_returning?
       back(primary_key.name).get!(type)
     end
@@ -83,7 +93,7 @@ module CQL
     def get(as kind)
       require_returning!
       query, params = to_sql
-      CQL::Execution.run(executor, query, params, :insert) { |connection| connection.query_one?(query, args: params, as: kind) }
+      CQL::Execution.run(executor, query, params, :insert, shard: shard_target) { |connection| connection.query_one?(query, args: params, as: kind) }
     end
 
     def get!(as kind)
@@ -101,6 +111,7 @@ module CQL
     # The insert with `RETURNING` the table's declared primary key (`id` when none is declared),
     # as `{sql, params}`. PostgreSQL and CockroachDB fetch the new key this way.
     def returning_primary_key_sql
+      refuse_composite_key!("returning_primary_key_sql")
       own_back = @back
       @back = [Expression::Column.new(primary_key)]
       begin
@@ -108,6 +119,14 @@ module CQL
       ensure
         @back = own_back
       end
+    end
+
+    private def refuse_composite_key!(call : String) : Nil
+      table = @table || return
+      key = table.composite_primary_key || return
+      raise ArgumentError.new(
+        "Table #{table.table_name} has the composite primary key (#{key.join(", ")}), so #{call} has no single key to return: " \
+        "insert with commit, or name the columns to return with back")
     end
 
     private def primary_key : BaseColumn
@@ -134,7 +153,7 @@ module CQL
     def commit
       query, params = to_sql
 
-      CQL::Execution.run(executor, query, params, :insert) { |connection| connection.exec(query, args: params) }
+      CQL::Execution.run(executor, query, params, :insert, shard: shard_target) { |connection| connection.exec(query, args: params) }
     end
 
     # Set the table to insert into
@@ -287,24 +306,6 @@ module CQL
       )
     end
 
-    # Convert the insert object to a SQL query
-    # - **@param** gen [Generator] The generator to use
-    # - **@return** [{String, Array(DB::Any)}] The query and parameters
-    # - **@raise** [Exception] If the table does not exist
-    #
-    # **Example** Generating a SQL query
-    #
-    # ```
-    # AcmeDB.insert.into(:users).values(name: "John", email: "john@example.com").to_sql
-    # # => {"INSERT INTO users (name, email) VALUES (?, ?)", ["John", "john@example.com"]}
-    # ```
-    def to_sql(gen : Expression::Generator? = nil)
-      generator = gen || @schema.new_generator
-      generator.reset
-      build.accept(generator)
-      {generator.query, generator.params}
-    end
-
     private def conflict_target(columns) : self
       raise ArgumentError.new("on_conflict needs at least one column") if columns.empty?
       @conflict_target = column_expressions(columns)
@@ -316,10 +317,10 @@ module CQL
 
     private def update_columns(refresh, set) : self
       require_conflict_target!("do_update")
-      @refreshed = column_expressions(refresh)
+      @refreshed = column_expressions(refresh).tap(&.each(&.column.writable!))
       @refresh_all = refresh.empty? && set.empty?
       @overrides.clear
-      set.each { |column, value| @overrides << Expression::Setter.new(Expression::Column.new(find_column(column)), value.as(DB::Any)) }
+      set.each { |column, value| @overrides << Expression::Setter.new(Expression::Column.new(find_column(column).writable!), value.as(DB::Any)) }
       self
     end
 
@@ -357,7 +358,7 @@ module CQL
     end
 
     private def build_values(fields)
-      @column_index.empty? ? add_first_row(fields) : add_row(fields)
+      @values.empty? ? add_first_row(fields) : add_row(fields)
     end
 
     # The first row fixes the columns. Every column is resolved before touching state, so a bad
@@ -366,7 +367,7 @@ module CQL
       columns = [] of Expression::Column
       row = [] of DB::Any
       fields.each do |field, value|
-        columns << Expression::Column.new(find_column(field))
+        columns << Expression::Column.new(find_column(field).writable!)
         row << db_value(value)
       end
       columns.each_with_index do |column, index|
@@ -405,12 +406,11 @@ module CQL
     end
 
     private def find_table(table : Symbol) : Table
-      @schema.tables[table]? || raise ArgumentError.new("Table #{table} not found")
+      @schema.fetch_table(table)
     end
 
     private def find_column(column : Symbol) : BaseColumn
-      table = @table.not_nil!
-      table.columns[column]? || raise ArgumentError.new("Column #{column} not found in #{table.table_name}")
+      @table.not_nil!.fetch_column(column)
     end
   end
 end

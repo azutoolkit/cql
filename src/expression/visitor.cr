@@ -21,6 +21,7 @@ module Expression
     abstract def visit(node : Between) : String
     abstract def visit(node : Like) : String
     abstract def visit(node : NotLike) : String
+    abstract def visit(node : EqualsIgnoreCase) : String
     abstract def visit(node : EscapedLike) : String
     abstract def visit(node : InCondition) : String
     abstract def visit(node : OrderBy) : String
@@ -40,6 +41,7 @@ module Expression
     abstract def visit(node : IsNot) : String
     abstract def visit(node : IsNotNull) : String
     abstract def visit(node : EmptyNode) : String
+    abstract def visit(node : AliasedColumn) : String
     abstract def visit(node : Count) : String
     abstract def visit(node : Max) : String
     abstract def visit(node : Min) : String
@@ -62,5 +64,29 @@ module Expression
     abstract def visit(node : RenameTable) : String
     abstract def visit(node : AddForeignKey) : String
     abstract def visit(node : DropForeignKey) : String
+    abstract def visit(node : AddCheck) : String
+    abstract def visit(node : AddUnique) : String
+    abstract def visit(node : AddExclusion) : String
+    abstract def visit(node : ValidateConstraint) : String
+    abstract def visit(node : DropConstraint) : String
+    abstract def visit(node : ChangeDefault) : String
+    abstract def visit(node : ChangeNull) : String
+    abstract def visit(node : FillNulls) : String
+    abstract def visit(node : RenameIndex) : String
+    abstract def visit(node : CommentOnColumn) : String
+    abstract def visit(node : ChangeComment) : String
+    abstract def visit(node : CommentOnTable) : String
+    abstract def visit(node : ChangeTableComment) : String
+    abstract def visit(node : CreateView) : String
+    abstract def visit(node : DropView) : String
+    abstract def visit(node : RefreshMaterializedView) : String
+    abstract def visit(node : CreateEnum) : String
+    abstract def visit(node : DropEnum) : String
+    abstract def visit(node : AddEnumValue) : String
+    abstract def visit(node : RenameEnumValue) : String
+    abstract def visit(node : EnableExtension) : String
+    abstract def visit(node : DisableExtension) : String
+    abstract def visit(node : CreateNamespace) : String
+    abstract def visit(node : DropNamespace) : String
   end
 end

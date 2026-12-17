@@ -143,6 +143,23 @@ describe CQL::ActiveRecord::DirtyTracking do
     DtLockedPerson.before_save_age = nil
   end
 
+  it "is clean after touch, which has already written the timestamp" do
+    DtPerson.create!(name: "Ada", email: "ada@example.com", age: 36)
+    person = DtPerson.find_by!(name: "Ada")
+
+    person.touch.should be_true
+
+    person.changed?.should be_false
+  end
+
+  it "is clean after reload!, whatever was changed before" do
+    DtPerson.create!(name: "Ada", email: "ada@example.com", age: 36)
+    person = DtPerson.find_by!(name: "Ada")
+    person.name = "Grace"
+
+    person.reload!.changed?.should be_false
+  end
+
   it "starts clean when loaded and reports what changed since" do
     DtPerson.create!(name: "Ada", email: "ada@example.com", age: 36)
     person = DtPerson.find_by!(name: "Ada")

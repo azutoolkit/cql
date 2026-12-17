@@ -36,8 +36,17 @@ users = User.preload(:posts, :profile).all
 users.each { |user| puts user.posts.size }  # no query
 ```
 
+Name what to load below an association as a key, as `joins` does. Each level costs one query (two for a
+`through:` or `many_to_many` association), whatever the number of records:
+
+```crystal
+# 4 queries: users, their posts, those posts' comments, those comments' authors
+users = User.preload(posts: {comments: :author}).all
+users.each { |user| user.posts.each { |post| post.comments.each(&.author) } }  # no query
+```
+
 {% hint style="info" %}
-**`preload`** handles `has_many`, `belongs_to` and `has_one`, splits the `IN` list at the database's bind limit, and shares one instance per `belongs_to` target. It skips associations declared with `cache: false` and ignores `many_to_many`, and raises `ArgumentError` for a name the model does not declare; [Optimize Queries](optimize-queries.md) lists its other limits.
+**`preload`** handles `has_many`, `belongs_to`, `has_one`, `many_to_many` and `through:`, splits the `IN` list at the database's bind limit, and shares one instance per `belongs_to` target. It skips associations declared with `cache: false` and refuses a name the model does not declare: a literal (`:postz`) does not compile, a String or a name below the first level raises `ArgumentError` before any query. Nothing loads below a polymorphic `belongs_to` or below struct records (`ArgumentError`); [Optimize Queries](optimize-queries.md) lists its other limits.
 {% endhint %}
 
 ## Filter Through a Join
@@ -47,11 +56,12 @@ users.each { |user| puts user.posts.size }  # no query
 posts = Post.query.joins(:user) { user.active == true }.all
 ```
 
-The join filters rows but does not populate `post.user`. Use `left_joins` to keep posts without a match.
+The join filters rows but does not populate `post.user`. Use `left_joins` to keep posts without a match, and
+[`eager_load`](eager-load.md) to filter and load the users in the same query.
 
 ## Load by Hand
 
-For `many_to_many` or a relation CQL does not model, load the targets once and index them:
+For a relation CQL does not model, load the targets once and index them:
 
 ```crystal
 posts = Post.all
@@ -142,7 +152,8 @@ Without `preload(:user)` the block runs 4 queries (the posts, then one per post)
 ## See Also
 
 - [Optimize Queries](optimize-queries.md)
+- [Refuse Lazy Loads With Strict Loading](strict-loading.md)
 - [Profile Queries and Detect N+1](../observability/query-profiler.md)
 - [Telemetry](../observability/telemetry.md)
 - [Set Up Has Many](../relationships/has-many.md)
-- [Add Columns](../migrations/add-columns.md)
+- [Load Associations in One Query With eager_load](eager-load.md)

@@ -45,7 +45,7 @@ describe CQL::Postgres::Driver do
     #  ["application_name", "client_encoding", "database", "protocol", "user"]
   end
 
-  it "accepts the auth_methods option written for the pg shard without sending it to the server" do
+  it "accepts the auth_methods option without sending it to the server" do
     startup = nil
     server = FakePG.start do |client|
       startup = client.read_startup
@@ -54,7 +54,7 @@ describe CQL::Postgres::Driver do
       client.ok_handshake
       client.idle
     end
-    build_through_driver("postgres://a:b@127.0.0.1:#{server.port}/app?sslmode=disable&auth_methods=scram-sha-256%2Cmd5").close
+    build_through_driver("postgres://a:b@127.0.0.1:#{server.port}/app?sslmode=disable&auth_methods=cleartext%2Cscram-sha-256%2Cmd5").close
     startup.not_nil!.has_key?("auth_methods").should be_false
   end
 

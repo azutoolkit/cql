@@ -60,10 +60,20 @@ end
 {% endcode %}
 
 - SQLite, MySQL, PostgreSQL and CockroachDB (through the PostgreSQL path) are read. Unknown types become `text`.
-- A one-column primary key gets `primary`; a composite key gets none. SQLite reports every `INTEGER PRIMARY KEY` as
+- A one-column primary key gets `primary`. A composite primary key is written as ordinary columns followed by
+  `primary_key [...]` in key order; its columns are written as required, also where SQLite let them be null. SQLite reports every `INTEGER PRIMARY KEY` as
   `Int32`, including keys declared `Int64`; edit those lines for `Model(Int64)` models.
+- A text column's `collation:`, a timestamp's `precision:` (when it is not the default CQL declares) and a column's
+  `comment:` are written, and a table's comment as `table_comment "..."` at the top of its block. SQLite keeps no
+  comment and no precision, and a collation on a SQLite column that is not text leaves a `#` comment instead.
+- A PostgreSQL foreign key that is deferrable is written with `deferrable: :deferred` or `:immediate` (SQLite's is not
+  read). A foreign key or check added with `validate: false` and not validated since is written like any other and
+  leaves a `#` comment saying so.
+- A `NUMERIC` or `DECIMAL` column becomes `decimal`, with its `precision:` and `scale:` when it declares them. MySQL's
+  `UNSIGNED` and `ZEROFILL` on one are not written: the table DSL has no word for them.
 - `created_at` plus `updated_at` become `timestamps`. Defaults are copied as the database reports them, as strings.
-- Foreign keys are written one column each, without their `no_action` rules.
+- Foreign keys are written without their `no_action` rules; a composite key is one `foreign_key` line. On SQLite a
+  key declared without a column list points at the parent's primary key.
 - A table, column or foreign-key name that is not a plain identifier (letters of any script, digits and underscores,
   not starting with a digit: no spaces or punctuation) raises `CQL::SchemaDump::Error` before anything is written:
   CQL's DDL does not quote names, so a schema built from it would run SQL in the name. Rename it first. A name
@@ -74,9 +84,20 @@ end
   database; any uppercase letter, `ı` or `İ` on CockroachDB), are refused too. Other reserved words (`order`,
   `select`, `user` on PostgreSQL) pass the check and fail when the schema is built, for the same reason: rename those
   too.
-- A one-column `UNIQUE` constraint or unique index becomes `unique: true` on SQLite and PostgreSQL, not yet on MySQL
-  or CockroachDB; the primary key's, partial, expression and multi-column ones do not, nor a unique `created_at` or
-  `updated_at` folded into `timestamps`. Other indexes are not dumped. The migrations table is, like any other table.
+- A one-column `UNIQUE` constraint becomes `unique: true` on its column, one over several columns a
+  `unique [...]` line, a `CHECK` a `check "..."` line, and every other index an
+  `index [...]` line (`unique: true` for a unique index, `where: "..."` for a partial one, an expression as a
+  string: `index [:tenant_id, "lower(email)"], name: "..."`). A name is kept (`name: "..."`) when CQL's DDL can write
+  it: a plain ASCII identifier of at most 63 characters; an index named `idx_<table>_<columns>` needs none, as
+  that is the name the DSL gives it. PostgreSQL reports a check as it stores it (`(price > 0)`). MySQL has one
+  object for a unique index and a `UNIQUE` constraint: on one column it is written `unique: true`, on several
+  `unique`. The migrations table is dumped like any other.
+- What the table DSL cannot write is not dropped in silence; each leaves a `#` comment in the table's block and a
+  warning in the log: a descending, NULLS FIRST, prefix, `INCLUDE` or non-B-tree index
+  (and any PostgreSQL exclusion constraint), one with an operator class or collation of its own, an index on a SQLite
+  generated column, an expression index on MySQL or one whose name the DDL could not keep, a name the DDL could not keep, and every `CHECK` on MySQL, where CQL's DDL writes none.
+  A SQLite index with a collation is written, with a comment that the collation is not. Not reported:
+  `NULLS NOT DISTINCT` and a deferrable constraint on PostgreSQL.
 
 {% hint style="info" %}
 The `uri:` line reads `DATABASE_URL` and falls back to the dumped URI without its password, so the app must set
@@ -156,6 +177,20 @@ start after it, but an app that blocks in `server.listen` never reaches it, so c
   `primary_key:`.
 - Only columns with a zero-argument getter of the same name are compared. `Nil` is ignored, so `Int64?` matches an
   `Int64` column, and a `UUID` getter matches a `String` column. See [Fix Schema Mapping Errors](../troubleshooting/schema-mapping-errors.md).
+
+## Ask the Database What It Holds
+
+`schema.database` reads the live catalog, so a data migration or a boot check can look before it acts:
+
+{% code title="check.cr" %}
+```crystal
+db = AppDB.database
+AppDB.exec("UPDATE posts SET slug = lower(title)") if db.column?(:posts, :slug)
+raise "run the migrations first" unless db.table?(:posts)
+```
+{% endcode %}
+
+Every call reads the database again. See the [Database Introspection Reference](../../reference/api/database-introspection.md).
 
 ## See Also
 

@@ -28,7 +28,7 @@ module CQL
       end
 
       def generate_metadata(key : String) : Hash(String, String)
-        {"timestamp" => Time.utc.to_rfc3339}
+        {"timestamp" => Time.utc.to_rfc3339(fraction_digits: 9)}
       end
     end
 
@@ -75,10 +75,12 @@ module CQL
     end
 
     # Transaction-aware invalidation strategy
-    # Defers invalidation until after transaction commits
+    # Defers invalidation until after transaction commits. What is marked belongs to the fiber that
+    # marked it, so one request's commit or rollback never flushes or drops another's.
     class TransactionAwareInvalidation < InvalidationStrategy
-      @pending_invalidations = Set(String).new
-      @pending_tag_invalidations = Set(String).new
+      private record Pending, keys : Set(String) = Set(String).new, tags : Set(String) = Set(String).new
+
+      @pending = {} of Fiber => Pending
       @mutex = CQL::Compat::Mutex.new
       @base_strategy : InvalidationStrategy
 
@@ -87,9 +89,7 @@ module CQL
 
       # Mark keys for invalidation after transaction commits
       def mark_for_invalidation(keys : Array(String))
-        @mutex.synchronize do
-          keys.each { |key| @pending_invalidations << key }
-        end
+        @mutex.synchronize { pending.keys.concat(keys) }
       end
 
       def mark_for_invalidation(key : String)
@@ -98,38 +98,31 @@ module CQL
 
       # Mark tags for invalidation after transaction commits
       def mark_tags_for_invalidation(tags : Array(String))
-        @mutex.synchronize do
-          tags.each { |tag| @pending_tag_invalidations << tag }
-        end
+        @mutex.synchronize { pending.tags.concat(tags) }
       end
 
-      # Execute pending invalidations (called after transaction commit)
+      # Runs the block, then executes what it marked; when the block raises or is left with `break`
+      # or `return`, drops what it marked instead. Wrap the transaction with it:
+      # `deferred.around(store) { AppDB.transaction { ... } }`. Calls on one fiber share their marks,
+      # so a nested call flushes or drops the outer one's too.
+      def around(cache : CacheInterface, &)
+        yield.tap { execute_pending_invalidations(cache) }
+      ensure
+        clear_pending_invalidations # nothing is left after a normal return
+      end
+
+      # Execute this fiber's pending invalidations (called after transaction commit)
       def execute_pending_invalidations(cache : CacheInterface)
-        keys_to_invalidate = [] of String
-        tags_to_invalidate = [] of String
-
-        @mutex.synchronize do
-          keys_to_invalidate = @pending_invalidations.to_a
-          tags_to_invalidate = @pending_tag_invalidations.to_a
-          @pending_invalidations.clear
-          @pending_tag_invalidations.clear
-        end
-
-        # Invalidate keys
-        cache.delete_multi(keys_to_invalidate) unless keys_to_invalidate.empty?
-
-        # Invalidate tags
-        cache.invalidate_tags(tags_to_invalidate) unless tags_to_invalidate.empty?
-
-        Log.debug { "Transaction-aware invalidation: invalidated #{keys_to_invalidate.size} keys and #{tags_to_invalidate.size} tags" } unless keys_to_invalidate.empty? && tags_to_invalidate.empty?
+        marked = take_pending
+        return unless marked
+        cache.delete_multi(marked.keys.to_a) unless marked.keys.empty?
+        cache.invalidate_tags(marked.tags.to_a) unless marked.tags.empty?
+        Log.debug { "Transaction-aware invalidation: invalidated #{marked.keys.size} keys and #{marked.tags.size} tags" }
       end
 
-      # Clear pending invalidations (called on transaction rollback)
+      # Clear this fiber's pending invalidations (called on transaction rollback)
       def clear_pending_invalidations
-        @mutex.synchronize do
-          @pending_invalidations.clear
-          @pending_tag_invalidations.clear
-        end
+        take_pending
       end
 
       # Check if the base strategy would invalidate
@@ -139,6 +132,19 @@ module CQL
 
       def generate_metadata(key : String) : Hash(String, String)
         @base_strategy.generate_metadata(key)
+      end
+
+      # Called with the mutex held. A fiber that ended without flushing or clearing loses its marks
+      # when the next fiber starts marking.
+      private def pending : Pending
+        @pending.fetch(Fiber.current) do
+          @pending.reject! { |fiber, _| fiber.dead? }
+          @pending[Fiber.current] = Pending.new
+        end
+      end
+
+      private def take_pending : Pending?
+        @mutex.synchronize { @pending.delete(Fiber.current) }
       end
     end
   end

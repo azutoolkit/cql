@@ -359,6 +359,18 @@ describe "UUID Primary Key Support" do
       UuidSession.find(gone.id!).should be_nil
       UuidSession.find!(kept.id!).token.should eq("kept")
     end
+
+    it "deletes UUID-keyed records with dependents a batch at a time" do
+      UuidTestDB.uuid_session_events.create!
+      %w[c a b].each { |token| UuidSession.create!(token: token, user_id: 1_i64, created_at: Time.utc, updated_at: Time.utc) }
+      kept = UuidSession.create!(token: "kept", user_id: 2_i64, created_at: Time.utc, updated_at: Time.utc)
+
+      NoteDestroyingSession.where({:user_id => 1_i64}).order(token: :asc).delete_all(batch_size: 2).should eq(3)
+
+      UuidSession.all.map(&.id).should eq([kept.id])
+    ensure
+      UuidTestDB.uuid_session_events.drop!
+    end
   end
 
   describe "belongs_to preload" do
@@ -500,5 +512,20 @@ describe "UUID Primary Key Support" do
       ids = sessions.map(&.id!)
       ids.uniq.size.should eq(10)
     end
+  end
+end
+
+describe "UUID attributes from a hash" do
+  it "turns well-formed UUID text into a UUID property, nilable or not, and drops the rest" do
+    uuid = UUID.random
+    note = UuidSessionNote.from_hash({:session_id => uuid.to_s.upcase} of Symbol => DB::Any)
+    note.session_id.should eq uuid
+
+    event = UuidSessionEvent.from_hash({:session_id => uuid.to_s} of Symbol => DB::Any)
+    event.session_id.should eq uuid
+    event.attributes({:session_id => "not-a-uuid"} of Symbol => DB::Any)
+    event.session_id.should eq uuid
+    event.attributes({:session_id => 42} of Symbol => DB::Any)
+    event.session_id.should eq uuid
   end
 end

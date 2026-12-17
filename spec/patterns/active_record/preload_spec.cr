@@ -52,11 +52,30 @@ describe "Eager Loading / Preload" do
   end
 
   describe "an unknown association" do
-    it "raises before any query runs" do
+    it "raises before any query runs when the name is a String" do
       expect_raises(ArgumentError, "TestUser has no association :postz. Associations: profile, posts") do
-        TestUser.preload(:postz)
+        TestUser.preload("postz")
       end
-      expect_raises(ArgumentError, "TestUser has no association :name") { TestUser.where(age: 25).preload(:posts, :name) }
+      expect_raises(ArgumentError, "TestUser has no association :name") { TestUser.where(age: 25).preload("posts", "name") }
+    end
+
+    it "checks a String name, and every name on a bound model, when the call runs" do
+      expect_raises(ArgumentError, "TestUser has no association :postz") { TestUser.joins("postz") }
+      expect_raises(ArgumentError, "TestUser has no association :postz") { TestUser.left_joins("posts", "postz") }
+      expect_raises(ArgumentError, "TestUser has no association :postz") { TestUser.query.where.missing("postz") }
+      expect_raises(ArgumentError, "TestUser has no association :postz") { TestUser.query.where.associated("postz") }
+      bound = TestUser.on(TestUser.schema.binding)
+      expect_raises(ArgumentError, "TestUser has no association :postz") { bound.joins(:postz) }
+      expect_raises(ArgumentError, "TestUser has no association :postz") { bound.preload(:posts, :postz) }
+      bound.joins(:posts).preload("posts").should be_a(CQL::ActiveRecord::Queryable::QueryBuilder(TestUser))
+    end
+
+    it "says that a many_to_many association cannot be joined" do
+      expect_raises(ArgumentError, "Movie's :actors is a many_to_many association: joins and where.missing do not follow one") do
+        Movie.joins(:actors)
+      end
+      expect_raises(ArgumentError, "is a many_to_many association") { Movie.query.where.missing(:actors) }
+      expect_raises(ArgumentError, "Movie's :actors is a many_to_many association") { Movie.joins(actors: :movies) }
     end
 
     it "accepts declared many_to_many associations" do
@@ -136,6 +155,17 @@ describe "Eager Loading / Preload" do
       TestUser._preload_posts(parents, chunk_size: 2)
 
       parents.each { |parent| parent.posts.size.should eq(parent.id == user.id ? 1 : 0) }
+    end
+
+    it "preloads for each and last, as for all and first" do
+      user = preload_chunk_user(1)
+      Post.create!(title: "only", body: "b", user_id: user.id)
+
+      seen = [] of Bool
+      TestUser.preload(:posts).each { |record| seen << record.posts_loaded? }
+      seen.should eq([true])
+      TestUser.preload(:posts).last.not_nil!.posts_loaded?.should be_true
+      TestUser.preload(:posts).first.not_nil!.posts_loaded?.should be_true
     end
 
     it "keeps the preload when a scope follows it" do

@@ -1,5 +1,5 @@
 ---
-description: "See the SQL and parameters a query will run, render it for another database, and ask the database for its execution plan."
+description: "See the SQL and parameters a query will run, render it for another database, tag it with comments and hints, and ask the database for its execution plan."
 ---
 
 # Inspect Queries with to_sql and explain
@@ -59,6 +59,30 @@ AppDB.delete.from(:customers).where(id: 1).to_sql(Expression::Generator.new(CQL:
 
 Features a dialect lacks raise `CQL::DialectError` while its SQL is generated, such as `lock` on SQLite or `full` on MySQL, so rendering with `for:` finds them before production does.
 
+## Tag Queries with Comments and Hints
+
+`annotate` appends a `/* comment */` per argument after the statement, so a slow query in the database's log or in
+`pg_stat_statements` names the code that ran it. `optimizer_hints` puts `/*+ ... */` right after `SELECT`, where
+MySQL reads optimizer hints; other databases see a comment. Both work on `CQL::Query`, relations and model
+classes. A relation's counts, aggregates and `exists?` carry them (a count over a `limit` puts them on the outer
+statement), and so does the SELECT that `update_all` and `delete_all` use to find their keys; the UPDATE or DELETE
+itself, inserts, preload queries and the records `delete_all` loads for callbacks are not tagged. Relations
+combined with `or` or `and` must carry the same comments. `unscope(:annotate)` and `unscope(:optimizer_hints)` drop them:
+
+```crystal
+Customer.where(city: "Tulum").annotate("reports#daily").optimizer_hints("MAX_EXECUTION_TIME(1000)").to_sql
+# => "SELECT /*+ MAX_EXECUTION_TIME(1000) */ customers.id, ... FROM customers WHERE customers.city = ? /* reports#daily */"
+
+AppDB.query.from(:customers).annotate("x */ DROP TABLE customers") # ArgumentError: ... may not contain /* or */
+```
+
+{% hint style="warning" %}
+The text is written into the SQL, not bound: `/*`, `*/`, line breaks and control characters are refused, and user
+input does not belong in it, least of all in a hint (MySQL's `SET_VAR` changes session settings). Keep comments
+static: a request id or user id makes every statement's text different, which defeats prepared-statement caching
+and query fingerprints.
+{% endhint %}
+
 ## Ask the Database for Its Plan
 
 `explain` runs the database's `EXPLAIN` with the parameters bound and returns the plan, one line per plan row:
@@ -68,7 +92,7 @@ puts AppDB.query.from(:users).select(:name).where(name: "ada").explain
 
 names = AppDB.query.from(:users).select(:name)
 puts names.union(names).explain            # set operations too
-puts User.where(name: "Ada").query.explain # QueryBuilder: through .query
+puts User.where(name: "Ada").explain       # a model relation: the query all runs
 
 query.explain(analyze: true) # EXPLAIN ANALYZE: runs the statement and times it
 ```

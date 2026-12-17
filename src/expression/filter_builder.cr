@@ -22,9 +22,15 @@ module Expression
       CQL.raw(sql, *positional, **named)
     end
 
+    # The filter block named a table the query does not read from.
+    private def unknown_table(name : String) : ArgumentError
+      ArgumentError.new("The query has no table or alias :#{CQL::UnknownName.shown(name)}.#{CQL::UnknownName.suggestion(name, @tables.keys)} " \
+                        "It reads from: #{@tables.keys.join(", ")}. Add it with from or a join, or use one of these.")
+    end
+
     # Direct table access method
     def table(name : String)
-      @tables[name]? || raise "Table '#{name}' not found in filter context. Available tables: #{@tables.keys.join(", ")}"
+      @tables[name]? || raise unknown_table(name)
     end
 
     def table(name : Symbol)
@@ -36,10 +42,7 @@ module Expression
       def {{call.name.id}}
         table_name = {{call.name.stringify}}
         table = @tables[table_name]?
-        unless table
-          raise "Table '#{table_name}' not found in filter context. Available tables: #{@tables.keys.join(", ")}"
-        end
-        table
+        table || raise unknown_table(table_name)
       end
     end
   end

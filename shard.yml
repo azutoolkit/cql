@@ -9,6 +9,7 @@ dependencies:
     github: SuperPaintman/ulid
   db:
     github: crystal-lang/crystal-db
+    version: '>= 0.13.1'
   redis:
     github: stefanwille/crystal-redis
     version: ~> 2.8

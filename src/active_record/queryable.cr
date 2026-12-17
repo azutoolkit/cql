@@ -1,7 +1,13 @@
 require "../query"
 require "json"
 require "digest/md5"
+require "./query_builder_sql_methods"
 require "./query_builder"
+require "./where_chain"
+require "./finder_methods"
+require "./calculations"
+require "./relation_sql"
+require "./default_scope"
 
 module CQL
   module ActiveRecord
@@ -57,7 +63,52 @@ module CQL
         # ```
         @[CQL::ActiveRecord::StaticQuery]
         def self.query
-          QueryBuilder({{@type.id}}).from_model({{@type.id}})
+          default_scoped(QueryBuilder(self).from_model(self))
+        end
+
+        # Every row, without the model's `default_scope` or the soft-delete filter: `User.unscoped.where(...)`.
+        def self.unscoped
+          QueryBuilder(self).from_model(self)
+        end
+
+        # *relation* with the model's default scopes applied; each `default_scope` wraps this method.
+        def self.default_scoped(relation)
+          relation
+        end
+
+        # Conditions, an order or anything else every query of the model starts with, `find` included:
+        #
+        # ```
+        # class Post
+        #   include CQL::ActiveRecord::Model(Int64)
+        #   default_scope { where(published: true).order_by(created_at: :desc) }
+        # end
+        #
+        # Post.where(author_id: 1) # ... WHERE posts.published = ? AND posts.author_id = ? ORDER BY ...
+        # Post.unscoped.count      # every row
+        # ```
+        #
+        # The block runs on the relation, as a scope's does, each time a query starts, so it may read the time
+        # or the request. Several `default_scope`s apply in the order they are declared, on the
+        # model class (a subclass cannot declare one). Reading a record back by its key (`create!`, `reload!`), uniqueness checks and dependent
+        # deletes do not apply it (see `DefaultScope`).
+        macro default_scope(&block)
+          \{% raise "default_scope needs a block: `default_scope { where(active: true) }`" unless block %}
+          \{% unless @type.class.methods.any? { |method| method.name == "default_scoped" } %}
+            \{% raise "default_scope: declare it on #{@type.superclass}, the model class; #{@type} is a subclass of it" %}
+          \{% end %}
+          def self.default_scoped(relation)
+            scoped = previous_def
+            return scoped if CQL::ActiveRecord::DefaultScope.skipped?
+            CQL::ActiveRecord::Scopes.evaluate("default_scope", scoped) do
+              \{{block.body}}
+            end
+          end
+
+          # Marks the model's queries as built per call (see `static_query?`).
+          def self.cql_default_scope? : Bool
+            true
+          end
         end
 
         # Create a QueryBuilder and execute select on it
@@ -69,7 +120,7 @@ module CQL
 
         # Select only these columns; the result rows are `Model::Row` records whose unselected columns are nil.
         # - **@param** columns [Symbol*] The columns to select
-        # - **@return** [PartialBuilder(T)] The query builder for the partial rows
+        # - **@return** [PartialBuilder(T, T::Row)] The query builder for the partial rows
         def self.select(*columns : Symbol)
           query.select(*columns)
         end
@@ -79,6 +130,187 @@ module CQL
         # - **@return** [QueryBuilder(T)] The query builder instance
         def self.select(**fields)
           query.select(**fields)
+        end
+
+        # `where.not(...)`, `where.missing(:assoc)`, `where.associated(:assoc)`.
+        def self.where
+          query.where
+        end
+
+        # The model's query with the conditions on the named columns replaced, its `default_scope`'s included.
+        def self.rewhere(**fields)
+          query.rewhere(**fields)
+        end
+
+        # :ditto:
+        def self.rewhere(conditions : Hash(String | Symbol, DB::Any | Array(DB::Any)))
+          query.rewhere(conditions)
+        end
+
+        # The model's query reading only *columns*, whatever its `default_scope` selects.
+        def self.reselect(*columns : Symbol)
+          query.reselect(*columns)
+        end
+
+        # The model's query grouped by *columns*, whatever its `default_scope` groups by.
+        def self.regroup(*columns : Symbol | String)
+          query.regroup(*columns)
+        end
+
+        # The model's query keeping only the named parts of its `default_scope`: `Post.only(:where)`.
+        def self.only(*parts : Symbol)
+          query.only(*parts)
+        end
+
+        # The model's query with its rows locked (see `QueryBuilder#lock`): `Job.lock(skip_locked: true)`.
+        def self.lock(mode : Symbol = :update, skip_locked : Bool = false, nowait : Bool = false) : QueryBuilder(self)
+          query.lock(mode, skip_locked, nowait)
+        end
+
+        # :ditto:
+        def self.lock(enabled : Bool) : QueryBuilder(self)
+          query.lock(enabled)
+        end
+
+        # The model's query reading from a subquery (see `QueryBuilder#from`).
+        def self.from(source) : QueryBuilder(self)
+          query.from(source)
+        end
+
+        # The model's query with a common table expression (see `QueryBuilder#with`).
+        def self.with(name : Symbol, source) : QueryBuilder(self)
+          query.with(name, source)
+        end
+
+        # The model's query tagged with SQL comments (see `QueryBuilder#annotate`).
+        def self.annotate(*comments : String) : QueryBuilder(self)
+          query.annotate(*comments)
+        end
+
+        # The model's query with optimizer hints (see `QueryBuilder#optimizer_hints`).
+        def self.optimizer_hints(*hints : String) : QueryBuilder(self)
+          query.optimizer_hints(*hints)
+        end
+
+        # The cache key of the model's query (see `QueryBuilder#cache_key`).
+        def self.cache_key : String
+          query.cache_key
+        end
+
+        # The cache version of the model's rows (see `QueryBuilder#cache_version`).
+        def self.cache_version : String
+          query.cache_version
+        end
+
+        # :ditto:
+        def self.cache_key_with_version : String
+          query.cache_key_with_version
+        end
+
+        # The plan of the model's query (see `QueryBuilder#explain`).
+        def self.explain(analyze : Bool = false) : String
+          query.explain(analyze)
+        end
+
+        # The aggregate named by *operation* over the model's query (see `QueryBuilder#calculate`).
+        def self.calculate(operation : Symbol, column : Symbol = :*)
+          query.calculate(operation, column)
+        end
+
+        # A record of the model's query, with no order added (see `QueryBuilder#take`).
+        def self.take
+          query.take
+        end
+
+        # :ditto:
+        def self.take(n : Int)
+          query.take(n)
+        end
+
+        # :ditto:
+        def self.take!
+          query.take!
+        end
+
+        # The one record of the model's query (see `QueryBuilder#sole`).
+        def self.sole
+          query.sole
+        end
+
+        # The one record matching *fields* (see `QueryBuilder#find_sole_by`).
+        def self.find_sole_by(**fields)
+          query.find_sole_by(**fields)
+        end
+
+        # :ditto:
+        def self.find_sole_by(conditions : Hash(String | Symbol, DB::Any | Array(DB::Any)))
+          query.find_sole_by(conditions)
+        end
+
+        # The model's query with attributes for the records it builds or creates (see `QueryBuilder#create_with`).
+        def self.create_with(**attributes)
+          query.create_with(**attributes)
+        end
+
+        # :ditto:
+        def self.create_with(attributes : Hash(Symbol, DB::Any) | Nil)
+          query.create_with(attributes)
+        end
+
+        # The first record, or a new unsaved one (see `QueryBuilder#first_or_initialize`).
+        def self.first_or_initialize(**fields)
+          query.first_or_initialize(**fields)
+        end
+
+        # :ditto:
+        def self.first_or_initialize(**fields, & : self ->)
+          query.first_or_initialize(**fields) { |record| yield record }
+        end
+
+        # The first record, or a new one saved with `save` (see `QueryBuilder#first_or_create`).
+        def self.first_or_create(**fields)
+          query.first_or_create(**fields)
+        end
+
+        # :ditto:
+        def self.first_or_create(**fields, & : self ->)
+          query.first_or_create(**fields) { |record| yield record }
+        end
+
+        # The first record, or a new one saved with `save!` (see `QueryBuilder#first_or_create!`).
+        def self.first_or_create!(**fields)
+          query.first_or_create!(**fields)
+        end
+
+        # :ditto:
+        def self.first_or_create!(**fields, & : self ->)
+          query.first_or_create!(**fields) { |record| yield record }
+        end
+
+        # The first record matching *fields*, or a new unsaved one (see `QueryBuilder#find_or_initialize_by`).
+        def self.find_or_initialize_by(**fields)
+          query.find_or_initialize_by(**fields)
+        end
+
+        # A record created from *fields*, or the existing one a unique constraint points to (see
+        # `QueryBuilder#create_or_find_by`).
+        def self.create_or_find_by(**fields)
+          query.create_or_find_by(**fields)
+        end
+
+        # The model's query ordered by the position of *column*'s value in *values* (see `QueryBuilder#in_order_of`).
+        def self.in_order_of(column : Symbol | String, values : Array, filter : Bool = true)
+          query.in_order_of(column, values, filter)
+        end
+
+        # The model's query, its records read-only: `Post.readonly.where(...)`.
+        def self.readonly(value : Bool = true)
+          query.readonly(value)
+        end
+
+        # The model's query, its records strict (see `QueryBuilder#strict_loading`): `Post.strict_loading.all`.
+        def self.strict_loading(value : Bool = true)
+          query.strict_loading(value)
         end
 
         # Create a QueryBuilder and execute where on it
@@ -107,9 +339,75 @@ module CQL
           query.where { |columns| with columns yield columns }
         end
 
+        @[Deprecated("Use `where { name.like(\"%a%\") }`")]
         def self.where_like(field : Symbol | String, pattern : String)
           query.where_like(field, pattern)
         end
+
+        # Rows whose primary key is *key*, or any of *keys* (none for an empty array).
+        def self.where_primary_key(key)
+          query.where_primary_key(key)
+        end
+
+        # Order by typed columns: `User.order_by(created_at: :desc)`. An unknown column does not compile.
+        def self.order_by(**fields)
+          query.order_by(**fields)
+        end
+
+        # The name a class-level call hands its relation, already checked against `Association` when a literal: a
+        # relation of a model with subclasses cannot take the enum (Crystal finds no `T::Association` through a
+        # class that has subclasses), so it gets the text.
+        protected def self.cql_association_text(name : Association) : String
+          cql_association_name(name).to_s
+        end
+
+        # :ditto:
+        protected def self.cql_association_text(name : String) : String
+          name
+        end
+
+        # Joins associations declared on the model, and associations of associations; a block adds typed conditions
+        # to the join. Names are checked as `QueryBuilder#joins` checks them: literals when the program compiles.
+        def self.joins(**nested)
+          query.joins(**nested)
+        end
+
+        # :ditto:
+        def self.left_joins(**nested)
+          query.left_joins(**nested)
+        end
+
+        {% for kind in %w[Association String] %}
+          # :ditto:
+          def self.joins(association : {{ kind.id }}, &)
+            query.joins(cql_association_text(association)) { |columns| with columns yield columns }
+          end
+
+          # :ditto:
+          def self.left_joins(association : {{ kind.id }}, &)
+            query.left_joins(cql_association_text(association)) { |columns| with columns yield columns }
+          end
+
+          # :ditto:
+          def self.joins(association : {{ kind.id }}, **nested)
+            query.joins(cql_association_text(association), **nested)
+          end
+
+          # :ditto:
+          def self.joins(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
+            query.joins(cql_association_text(association), *associations.map { |name| cql_association_text(name) }, **nested)
+          end
+
+          # :ditto:
+          def self.left_joins(association : {{ kind.id }}, **nested)
+            query.left_joins(cql_association_text(association), **nested)
+          end
+
+          # :ditto:
+          def self.left_joins(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
+            query.left_joins(cql_association_text(association), *associations.map { |name| cql_association_text(name) }, **nested)
+          end
+        {% end %}
 
         # Create a QueryBuilder and execute order on it
         # - **@param** fields [Symbol*] The fields to order by
@@ -146,9 +444,8 @@ module CQL
           query.group(*columns)
         end
 
-        # Create a QueryBuilder and execute group_by on it (alias for group)
-        # - **@param** columns [Symbol*] The columns to group by
-        # - **@return** [QueryBuilder(T)] The query builder instance
+        # Alias of `group`.
+        @[Deprecated("Use `group`")]
         def self.group_by(*columns : Symbol | String)
           query.group(*columns)
         end
@@ -168,7 +465,7 @@ module CQL
 
         # Create a QueryBuilder with associations to preload (eager load).
         # Preloading fetches associated records in batch queries to avoid N+1 queries.
-        # - **@param** associations [Symbol*] The association names to preload
+        # A literal name is checked when the program compiles, a String when the call runs.
         # - **@return** [QueryBuilder(T)] The query builder instance with preload configured
         #
         # **Example**
@@ -176,9 +473,33 @@ module CQL
         # User.preload(:posts).all                     # Preload an association
         # User.where(active: true).preload(:posts).all # Chain with where
         # ```
-        def self.preload(*associations : Symbol)
-          query.preload(*associations)
+        def self.preload(**nested)
+          query.preload(**nested)
         end
+
+        {% for kind in %w[Association String] %}
+          # :ditto:
+          def self.preload(association : {{ kind.id }}, **nested)
+            query.preload(cql_association_text(association), **nested)
+          end
+
+          # :ditto:
+          def self.preload(association : {{ kind.id }}, *associations : {{ kind.id }}, **nested)
+            query.preload(cql_association_text(association), *associations.map { |name| cql_association_text(name) }, **nested)
+          end
+        {% end %}
+
+        {% for kind in %w[Association String] %}
+          # Reads the associations with the records, in one query that joins them: see `QueryBuilder#eager_load`.
+          def self.eager_load(association : {{ kind.id }})
+            query.eager_load(cql_association_text(association))
+          end
+
+          # :ditto:
+          def self.eager_load(association : {{ kind.id }}, *associations : {{ kind.id }})
+            query.eager_load(cql_association_text(association), *associations.map { |name| cql_association_text(name) })
+          end
+        {% end %}
 
         # Execute automatic inner join
         # - **@param** table_or_alias [Symbol | Hash] The table or alias mapping
@@ -246,6 +567,18 @@ module CQL
           query.right(**tables_with_aliases)
         end
 
+        {% for name in %w[load_async count_async sum_async minimum_async maximum_async average_async pluck_async ids_async exists_async] %}
+          # The relation's `{{name.id}}`: see `QueryBuilder#{{name.id}}`.
+          def self.{{name.id}}(*args, **options)
+            query.{{name.id}}(*args, **options)
+          end
+        {% end %}
+
+        # :ditto:
+        def self.pluck_async(&)
+          query.pluck_async { |columns| with columns yield columns }
+        end
+
         # Execute count aggregate
         # - **@param** column [Symbol] The column to count (defaults to *)
         # - **@return** [Int64] The count result
@@ -254,6 +587,14 @@ module CQL
           result = result.get(Int64 | Int32 | Nil) if result.responds_to?(:get)
           result || 0
         end
+
+        {% for aggregate in %w[sum avg min max] %}
+          # The {{aggregate.id}} read as *kind*, nil when it is NULL (no rows): `{{aggregate.id}}(:price, as: BigDecimal)`
+          # for a decimal column, whose aggregate does not fit the numbers the plain form reads.
+          def self.{{aggregate.id}}(column : Symbol, as kind : U.class) : U? forall U
+            query.{{aggregate.id}}(column, as: kind)
+          end
+        {% end %}
 
         # Execute sum aggregate
         # - **@param** column [Symbol] The column to sum
@@ -303,6 +644,11 @@ module CQL
           query.first
         end
 
+        # The first record or nil: `User.first?` (same as `first`).
+        def self.first?
+          query.first?
+        end
+
         # Find first record matching the current query, raises if not found
         # - **@return** [T] First model instance
         def self.first!
@@ -315,6 +661,16 @@ module CQL
           query.last
         end
 
+        # The first *n* records (see `QueryBuilder#first(n)`).
+        def self.first(n : Int) : Array(self)
+          query.first(n)
+        end
+
+        # The last *n* records (see `QueryBuilder#last(n)`).
+        def self.last(n : Int) : Array(self)
+          query.last(n)
+        end
+
         # Find last record matching the current query, raises if not found
         # - **@return** [T] Last model instance
         def self.last!
@@ -323,7 +679,7 @@ module CQL
 
         # Iterate over each record matching the current query
         # - **@yield** [T] Each model instance
-        def self.each(& : {{@type.id}} ->)
+        def self.each(& : self ->)
           query.each { |record| yield record }
         end
 
@@ -346,13 +702,34 @@ module CQL
           find?(id)
         end
 
+        # The records with these primary keys, in the order given (see `QueryBuilder#find(keys)`).
+        def self.find(keys : Array) : Array(self)
+          query.find(keys)
+        end
+
+        # :ditto:
+        def self.find(first, second, *rest) : Array(self)
+          query.find(first, second, *rest)
+        end
+
+        # As `find(keys)`, raising `DB::NoResultsError` naming the keys that have no record.
+        def self.find!(keys : Array) : Array(self)
+          query.find!(keys)
+        end
+
+        # :ditto:
+        def self.find!(first, second, *rest) : Array(self)
+          query.find!(first, second, *rest)
+        end
+
         def self.find?(id)
           {% if Pk == UUID %}
             key = id.to_s
           {% else %}
             key = id
           {% end %}
-          return find_statement.bind(key).get(self) if static_query? && key.is_a?(DB::Any)
+          # A single-table inheritance model reads each row's class first, which the cached statement does not
+          return find_statement.bind(key).get(self) if static_query? && inheritance_column.nil? && key.is_a?(DB::Any)
           query.where_primary_key(key).first
         end
 
@@ -361,7 +738,8 @@ module CQL
         private def self.static_query? : Bool
           \{% begin %}
             \{% scope = @type.class.methods.find { |method| method.name == "query" && method.args.empty? } %}
-            \{% if scope && scope.annotation(CQL::ActiveRecord::StaticQuery) %} true \{% else %} false \{% end %}
+            \{% default_scoped = @type.class.methods.any? { |method| method.name == "cql_default_scope?" } %}
+            \{% if scope && scope.annotation(CQL::ActiveRecord::StaticQuery) && !default_scoped %} true \{% else %} false \{% end %}
           \{% end %}
         end
 
@@ -387,7 +765,7 @@ module CQL
         # - **@return** [T] The record
         def self.find!(id)
           result = find(id)
-          raise DB::NoResultsError.new("No records found with #{primary_key_column}=#{id}") unless result
+          raise DB::NoResultsError.new("No records found with #{primary_key_columns.join(", ")}=#{id}") unless result
           result
         end
 
@@ -440,14 +818,14 @@ module CQL
         # Batch processing - iterate over records in batches
         # - **@param** batch_size [Int32] Size of each batch
         # - **@yield** [T] Each record
-        def self.find_each(batch_size : Int32 = 1000, &block : {{@type.id}} ->)
+        def self.find_each(batch_size : Int32 = 1000, &block : self ->)
           query.find_each(batch_size, &block)
         end
 
         # Process records in batches
         # - **@param** batch_size [Int32] Size of each batch
         # - **@yield** [Array(T)] Each batch of records
-        def self.find_in_batches(batch_size : Int32 = 1000, &block : Array({{@type.id}}) ->)
+        def self.find_in_batches(batch_size : Int32 = 1000, &block : Array(self) ->)
           query.find_in_batches(batch_size, &block)
         end
 
@@ -463,6 +841,16 @@ module CQL
         # - **@return** [DB::Any?] The value or nil if no records
         def self.pick(column : Symbol, as as_kind = DB::Any)
           query.pick(column, as: as_kind)
+        end
+
+        # Typed `pluck { name }` / `pluck { {id, name} }` over every row (see `QueryBuilder#pluck(&)`).
+        def self.pluck(&)
+          query.pluck { |columns| with columns yield columns }
+        end
+
+        # Typed `pick { {id, name} }`: the first row's columns, or nil.
+        def self.pick(&)
+          query.pick { |columns| with columns yield columns }
         end
 
         # Get array of primary key values
@@ -492,11 +880,14 @@ module CQL
           query.avg(column)
         end
 
-        # Get distinct values for a column
-        # - **@param** column [Symbol] The column to get distinct values
-        # - **@return** [Array(DB::Any)] Array of distinct values
+        # The distinct values of *column*: `User.distinct_values(:role, as: String)`.
+        def self.distinct_values(column : Symbol, as as_kind = DB::Any)
+          query.distinct_values(column, as: as_kind)
+        end
+
+        @[Deprecated("Use `distinct_values`")]
         def self.distinct(column : Symbol, as as_kind = DB::Any)
-          query.distinct.select(column).all(as: as_kind)
+          distinct_values(column, as: as_kind)
         end
 
         # Delete all records matching current scope

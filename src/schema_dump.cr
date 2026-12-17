@@ -21,7 +21,7 @@ module CQL
   # dumper.dump_to_file("src/schemas/production_schema.cr", :ProductionDB, :production_db)
   # ```
   class SchemaDump
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
     class Error < CQL::Error; end
 
@@ -50,10 +50,11 @@ module CQL
 
     getter adapter : Adapter
     getter uri : String
-    private getter db : DB::Database | BoundReader
+    private getter db : Reader
 
+    # :nodoc:
     # Introspection follows the schema's resource instead of reopening its URI.
-    private class BoundReader
+    class BoundReader
       def initialize(@schema : Schema)
       end
 
@@ -68,6 +69,10 @@ module CQL
       def close : Nil
       end
     end
+
+    # :nodoc:
+    # What an `Inspector` queries: a database of the dump's own, or the schema's connections.
+    alias Reader = DB::Database | BoundReader
 
     def initialize(schema : Schema)
       @adapter = schema.adapter
@@ -121,8 +126,12 @@ module CQL
     # - **@param** env_var [String] The environment variable the `uri:` line reads
     # - **@return** [String] The generated schema content
     def generate_schema_content(schema_name : Symbol, schema_symbol : Symbol, env_var : String = "DATABASE_URL") : String
-      tables = inspect_tables
+      inspector = @adapter.dialect.schema_inspector(@db)
+      tables = inspector.tables
       tables.each { |table| check_names(table) }
+      views = noted(inspector, "views", &.views)
+      enums = noted(inspector, "enum types", &.enums)
+      extensions = noted(inspector, "extensions", &.extensions)
 
       String.build do |str|
         str << "#{schema_name} = CQL::Schema.define(\n"
@@ -133,9 +142,41 @@ module CQL
         tables.each do |table|
           str << generate_table_definition(table)
         end
+        extensions.each { |name| str << extension_note(name) }
+        enums.each { |enum_type| str << enum_note(enum_type) }
+        views.each { |view| str << view_note(view) }
 
         str << "end\n"
       end
+    end
+
+    # The notes are a courtesy: a catalog that will not list its views or types does not stop the dump of
+    # the tables.
+    private def noted(inspector : Inspector, what : String, & : Inspector -> Array(T)) : Array(T) forall T
+      yield inspector
+    rescue error
+      Log.warn { "Schema dump: the #{what} could not be read, so the file does not name them (#{error.message})" }
+      [] of T
+    end
+
+    # `plpgsql` comes with every PostgreSQL database.
+    private def extension_note(name : String) : String
+      return "" if name == "plpgsql"
+      "  # The extension #{name.dump} is not enabled here: a schema file declares tables. " \
+      "A migration enables it (enable_extension).\n"
+    end
+
+    private def enum_note(enum_type : EnumInfo) : String
+      "  # The enum type #{enum_type.name.dump} (#{enum_type.values.join(", ", &.dump)}) is not declared here: a schema file " \
+      "declares tables. A migration creates it (create_enum) before a table that uses it.\n"
+    end
+
+    # A schema file declares tables: a view is named, so that its absence from the file is not read as its
+    # absence from the database.
+    private def view_note(view : ViewInfo) : String
+      kind, verb = view.materialized? ? {"materialized view", "create_materialized_view"} : {"view", "create_view"}
+      "  # The #{kind} #{view.name.dump} is not declared here: a schema file declares tables. " \
+      "A migration creates it (#{verb}), and structure_dump carries its definition.\n"
     end
 
     # The file gets committed, so it reads *env_var* and falls back to the URI without credentials, fragment or
@@ -169,307 +210,6 @@ module CQL
       FALLBACK_URI_PARAMS.includes?(key.downcase(Unicode::CaseOptions::ASCII))
     end
 
-    # Inspect all tables in the database
-    # - **@return** [Array(TableInfo)] Array of table information
-    private def inspect_tables
-      case @adapter
-      when CQL::Adapter::SQLite
-        inspect_sqlite_tables
-      when CQL::Adapter::Postgres, CQL::Adapter::CockroachDB
-        inspect_postgres_tables
-      when CQL::Adapter::MySql
-        inspect_mysql_tables
-      else
-        raise Error.new("Unsupported adapter: #{@adapter}")
-      end
-    end
-
-    # SQLite table inspection. Each query finishes before the next starts, so one connection is enough.
-    private def inspect_sqlite_tables
-      table_names = @db.query_all("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", as: String)
-      table_names.map do |table_name|
-        table_info = TableInfo.new(table_name)
-        unique_columns = sqlite_unique_columns(table_name)
-
-        # Get columns
-        @db.query_each(%(SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info(?)), table_name) do |col_rs|
-          column_name = col_rs.read(String)
-          column_type = col_rs.read(String)
-          not_null = col_rs.read(Int32) == 1
-          default_value = col_rs.read(String?)
-          is_primary = col_rs.read(Int32) == 1
-
-          crystal_type = map_sql_type_to_crystal(column_type)
-          column_info = ColumnInfo.new(
-            name: column_name,
-            type: crystal_type,
-            nullable: !not_null,
-            default: default_value,
-            primary_key: is_primary,
-            unique: unique_columns.includes?(column_name)
-          )
-          table_info.columns << column_info
-        end
-
-        # Get foreign keys
-        @db.query_each(%(SELECT "table", "from", "to", on_update, on_delete FROM pragma_foreign_key_list(?)), table_name) do |fk_rs|
-          referenced_table = fk_rs.read(String)
-          local_column = fk_rs.read(String)
-          referenced_column = fk_rs.read(String)
-          on_update = fk_rs.read(String)
-          on_delete = fk_rs.read(String)
-
-          fk_info = ForeignKeyInfo.new(
-            columns: [local_column],
-            references_table: referenced_table,
-            references_columns: [referenced_column],
-            on_delete: on_delete.downcase.gsub(" ", "_"),
-            on_update: on_update.downcase.gsub(" ", "_")
-          )
-          table_info.foreign_keys << fk_info
-        end
-
-        table_info
-      end
-    end
-
-    # PostgreSQL table inspection. Each query finishes before the next starts, so one connection is enough.
-    private def inspect_postgres_tables
-      table_names = @db.query_all(<<-SQL, as: String)
-        SELECT table_name
-        FROM information_schema.tables
-        WHERE table_schema = current_schema()
-        AND table_type = 'BASE TABLE'
-        ORDER BY table_name
-        SQL
-      table_names.map do |table_name|
-        table_info = TableInfo.new(table_name)
-        primary_keys = @db.query_all(<<-SQL, table_name, as: String)
-          SELECT kcu.column_name FROM information_schema.table_constraints tc
-          JOIN information_schema.key_column_usage kcu
-          ON tc.constraint_name = kcu.constraint_name
-          AND tc.table_schema = kcu.table_schema
-          AND tc.table_name = kcu.table_name
-          WHERE tc.table_schema = current_schema()
-          AND tc.table_name = $1
-          AND tc.constraint_type = 'PRIMARY KEY'
-          SQL
-        unique_columns = postgres_unique_columns(table_name)
-
-        # Get columns
-        @db.query_each(<<-SQL, table_name) do |col_rs|
-          SELECT column_name, data_type, is_nullable, column_default, is_identity
-          FROM information_schema.columns
-          WHERE table_schema = current_schema() AND table_name = $1
-          ORDER BY ordinal_position
-          SQL
-          column_name = col_rs.read(String)
-          column_type = col_rs.read(String)
-          nullable = col_rs.read(String) == "YES"
-          default_value = col_rs.read(String?)
-          identity = col_rs.read(String) == "YES"
-
-          crystal_type = map_sql_type_to_crystal(column_type)
-          column_info = ColumnInfo.new(
-            name: column_name,
-            type: crystal_type,
-            nullable: nullable,
-            default: default_value,
-            primary_key: primary_keys.includes?(column_name),
-            unique: unique_columns.includes?(column_name),
-            sql_type: column_type == "text" ? SQLType::Text : (column_type == "timestamp with time zone" ? SQLType::Timestamptz : nil),
-            auto_increment: identity || !!default_value.try(&.starts_with?("nextval("))
-          )
-          table_info.columns << column_info
-        end
-
-        # Get foreign keys
-        @db.query_each(<<-SQL, table_name) do |fk_rs|
-          SELECT
-            kcu.column_name,
-            ccu.table_name AS foreign_table_name,
-            ccu.column_name AS foreign_column_name,
-            rc.update_rule,
-            rc.delete_rule
-          FROM information_schema.table_constraints AS tc
-          JOIN information_schema.key_column_usage AS kcu
-            ON tc.constraint_name = kcu.constraint_name
-            AND tc.table_schema = kcu.table_schema
-          JOIN information_schema.constraint_column_usage AS ccu
-            ON ccu.constraint_name = tc.constraint_name
-            AND ccu.table_schema = tc.table_schema
-          JOIN information_schema.referential_constraints AS rc
-            ON tc.constraint_name = rc.constraint_name
-            AND tc.table_schema = rc.constraint_schema
-          WHERE tc.constraint_type = 'FOREIGN KEY'
-          AND tc.table_schema = current_schema()
-          AND tc.table_name = $1
-          SQL
-          local_column = fk_rs.read(String)
-          referenced_table = fk_rs.read(String)
-          referenced_column = fk_rs.read(String)
-          on_update = fk_rs.read(String)
-          on_delete = fk_rs.read(String)
-
-          fk_info = ForeignKeyInfo.new(
-            columns: [local_column],
-            references_table: referenced_table,
-            references_columns: [referenced_column],
-            on_delete: on_delete.downcase.gsub(" ", "_"),
-            on_update: on_update.downcase.gsub(" ", "_")
-          )
-          table_info.foreign_keys << fk_info
-        end
-
-        table_info
-      end
-    end
-
-    # Columns of *table_name* that a one-column, non-partial unique index (or UNIQUE constraint) covers,
-    # the primary key's excluded: the dump writes those `unique: true`.
-    private def sqlite_unique_columns(table_name : String) : Array(String)
-      @db.query_all(<<-SQL, table_name, as: String)
-        SELECT info.name FROM pragma_index_list(?) AS list JOIN pragma_index_info(list.name) AS info
-        WHERE list."unique" AND list.origin <> 'pk' AND NOT list.partial AND info.name IS NOT NULL
-        AND (SELECT COUNT(*) FROM pragma_index_info(list.name)) = 1
-        SQL
-    end
-
-    # :ditto:
-    private def postgres_unique_columns(table_name : String) : Array(String)
-      @db.query_all(<<-SQL, table_name, as: String)
-        SELECT a.attname FROM pg_index i
-        JOIN pg_class c ON c.oid = i.indrelid
-        JOIN pg_namespace n ON n.oid = c.relnamespace
-        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
-        WHERE n.nspname = current_schema() AND c.relname = $1
-        AND i.indisunique AND i.indisvalid AND NOT i.indisprimary AND i.indnatts = 1 AND i.indpred IS NULL
-        SQL
-    end
-
-    # MySQL table inspection. Each query finishes before the next starts, so one connection is enough.
-    private def inspect_mysql_tables
-      table_names = @db.query_all("SHOW TABLES", as: String)
-      table_names.map do |table_name|
-        table_info = TableInfo.new(table_name)
-
-        # Get columns
-        @db.query_each("DESCRIBE #{@adapter.dialect.quote_identifier(table_name)}") do |col_rs|
-          column_name = col_rs.read(String)
-          column_type = col_rs.read(String)
-          nullable = col_rs.read(String) == "YES"
-          key = col_rs.read(String?)
-          default_value = col_rs.read(String?)
-          _extra = col_rs.read(String?)
-
-          is_primary = key == "PRI"
-          crystal_type = map_sql_type_to_crystal(column_type)
-
-          column_info = ColumnInfo.new(
-            name: column_name,
-            type: crystal_type,
-            nullable: nullable,
-            default: default_value,
-            primary_key: is_primary
-          )
-          table_info.columns << column_info
-        end
-
-        # Get foreign keys (MySQL 5.7+)
-        @db.query_each(<<-SQL, table_name) do |fk_rs|
-          SELECT
-            COLUMN_NAME,
-            REFERENCED_TABLE_NAME,
-            REFERENCED_COLUMN_NAME,
-            UPDATE_RULE,
-            DELETE_RULE
-          FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
-          WHERE TABLE_SCHEMA = DATABASE()
-          AND TABLE_NAME = ?
-          AND REFERENCED_TABLE_NAME IS NOT NULL
-          SQL
-          local_column = fk_rs.read(String)
-          referenced_table = fk_rs.read(String)
-          referenced_column = fk_rs.read(String)
-          on_update = fk_rs.read(String)
-          on_delete = fk_rs.read(String)
-
-          fk_info = ForeignKeyInfo.new(
-            columns: [local_column],
-            references_table: referenced_table,
-            references_columns: [referenced_column],
-            on_delete: on_delete.downcase.gsub(" ", "_"),
-            on_update: on_update.downcase.gsub(" ", "_")
-          )
-          table_info.foreign_keys << fk_info
-        end
-
-        table_info
-      end
-    end
-
-    # Map SQL type to Crystal type name
-    private def map_sql_type_to_crystal(sql_type : String) : String
-      # Normalize the SQL type (remove size specifications, etc.)
-      normalized_type = sql_type.upcase.gsub(/\(\d+\)/, "").strip
-      downcase_type = sql_type.downcase
-
-      case @adapter
-      when CQL::Adapter::SQLite
-        case normalized_type
-        when "INTEGER"          then "Int32"
-        when "BIGINT"           then "Int64"
-        when "INTEGER UNSIGNED" then "UInt32"
-        when "BIGINT UNSIGNED"  then "UInt64"
-        when "FLOAT"            then "Float32"
-        when "DOUBLE"           then "Float64"
-        when "TEXT", "VARCHAR"  then "String"
-        when "BOOLEAN"          then "Bool"
-        when "TIMESTAMP"        then "Time"
-        when "DATE"             then "Date"
-        when "INTERVAL"         then "Time::Span"
-        when "BLOB"             then "Slice(UInt8)"
-        when "JSON"             then "JSON::Any"
-        else                         "String"
-        end
-      when CQL::Adapter::MySql
-        case normalized_type
-        when "INT"             then "Int32"
-        when "BIGINT"          then "Int64"
-        when "INT UNSIGNED"    then "UInt32"
-        when "BIGINT UNSIGNED" then "UInt64"
-        when "FLOAT"           then "Float32"
-        when "DOUBLE"          then "Float64"
-        when "VARCHAR", "TEXT" then "String"
-        when "TINYINT"         then "Bool"
-        when "DATETIME"        then "Time"
-        when "DATE"            then "Date"
-        when "TIME"            then "Time::Span"
-        when "BLOB"            then "Slice(UInt8)"
-        when "JSON"            then "JSON::Any"
-        else                        "String"
-        end
-      when CQL::Adapter::Postgres, CQL::Adapter::CockroachDB
-        case downcase_type
-        when "integer"                                                              then "Int32"
-        when "bigint"                                                               then "Int64"
-        when "real"                                                                 then "Float32"
-        when "double precision"                                                     then "Float64"
-        when "character varying", "varchar", "text"                                 then "String"
-        when "boolean"                                                              then "Bool"
-        when "timestamp without time zone", "timestamp", "timestamp with time zone" then "Time"
-        when "uuid"                                                                 then "UUID"
-        when "date"                                                                 then "Date"
-        when "interval"                                                             then "Time::Span"
-        when "bytea"                                                                then "Slice(UInt8)"
-        when "jsonb", "json"                                                        then "JSON::Any"
-        else                                                                             "String"
-        end
-      else
-        "String"
-      end
-    end
-
     # Map Crystal type to the correct CQL column method
     private def get_column_method(crystal_type : String) : String
       case crystal_type
@@ -486,47 +226,95 @@ module CQL
       when "Time::Span"   then "interval"
       when "Slice(UInt8)" then "blob"
       when "JSON::Any"    then "json"
+      when "BigDecimal"   then "decimal"
       else                     "text" # Default fallback
       end
+    end
+
+    # The options a column carries beyond its type: a collation on text, a precision on a timestamp, a comment.
+    private def column_options(table : TableInfo, column : ColumnInfo) : String
+      String.build do |str|
+        column.precision.try { |digits| str << ", precision: " << digits } if column.type.in?("Time", "BigDecimal") || column.time_of_day?
+        column.scale.try { |digits| str << ", scale: " << digits } if column.type == "BigDecimal"
+        str << ", array: true" if column.array?
+        str << ", collation: " << column.collation.inspect if writable_collation?(table, column)
+        column.comment.try { |text| str << ", comment: " << text.inspect }
+        column.generated.try { |expression| str << ", generated: " << expression.dump << (column.stored? ? "" : ", stored: false") }
+      end
+    end
+
+    # A collation is written on a text column when CQL's DDL can name it; a name it would refuse leaves a note.
+    private def writable_collation?(table : TableInfo, column : ColumnInfo) : Bool
+      name = column.collation
+      return false unless name && column.type == "String"
+      if column.values || column.enum_type
+        table.notes << "enum column #{column.name.dump} is written without its collation (#{name.dump}): enum_column takes none"
+        return false
+      end
+      return true if name.matches?(BaseColumn::COLLATION_NAME)
+      table.notes << "column #{column.name.dump} is written without its collation (#{name.dump}): CQL's DDL could not write that name"
+      false
+    end
+
+    # `primary` takes neither a comment nor a collation: a key that has one says so in a note.
+    private def note_key_options(table : TableInfo, key : ColumnInfo) : Nil
+      key.comment.try { |text| table.notes << "the comment of the primary key #{key.name.dump} is not kept (#{text.dump})" }
+      key.collation.try { |name| table.notes << "the collation of the primary key #{key.name.dump} is not kept (#{name.dump})" }
     end
 
     # Generate table definition code
     private def generate_table_definition(table : TableInfo) : String
       String.build do |str|
         str << "  table #{symbol(table.name)} do\n"
+        table.comment.try { |text| str << "    table_comment " << text.inspect << '\n' }
 
         primary_columns = table.columns.select(&.primary_key?)
-        if primary_columns.size == 1
-          pk = primary_columns.first
+        single_key = primary_columns.size == 1 ? primary_columns.first : nil
+        if pk = single_key
           str << "    primary #{symbol(pk.name)}, #{pk.type}"
           str << ", auto_increment: false" unless pk.auto_increment?
           str << ", sql_type: :#{pk.sql_type.to_s.downcase}" if pk.sql_type
           str << "\n"
+          note_key_options(table, pk)
         end
 
         has_created_at = table.columns.any? { |column| column.name == "created_at" }
         has_updated_at = table.columns.any? { |column| column.name == "updated_at" }
         timestamp_columns = table.columns.select { |column| {"created_at", "updated_at"}.includes?(column.name) }
-        use_timestamps_macro = has_created_at && has_updated_at && timestamp_columns.all? { |column| column.type == "Time" && column.sql_type.nil? } && timestamp_columns.map(&.default).uniq!.size == 1
+        use_timestamps_macro = has_created_at && has_updated_at && timestamp_columns.all? { |column| column.type == "Time" && column.sql_type.nil? && column.comment.nil? } &&
+                               timestamp_columns.map { |column| {column.default, column.precision} }.uniq!.size == 1
 
-        table.columns.reject(&.primary_key?).each do |column|
+        table.columns.reject { |column| column.name == single_key.try(&.name) }.each do |column|
           if use_timestamps_macro && (column.name == "created_at" || column.name == "updated_at")
             next
           end
 
           if column.type == "UUID"
             str << "    column #{symbol(column.name)}, UUID"
+          elsif values = column.values
+            str << "    enum_column #{symbol(column.name)}, values: #{values.inspect}"
+          elsif (enum_type = column.enum_type) && enum_type.split('.').all? { |part| Identifier.valid?(part) }
+            str << "    enum_column #{symbol(column.name)}, type: #{enum_type.includes?('.') ? enum_type.dump : symbol(enum_type)}"
+          elsif column.time_of_day?
+            str << "    time #{symbol(column.name)}"
           else
             str << "    #{get_column_method(column.type)} #{symbol(column.name)}"
           end
           str << ", sql_type: :#{column.sql_type.to_s.downcase}" if column.sql_type
-          str << ", null: true" if column.nullable?
+          # SQLite lets the columns of a primary key be null; the table DSL declares them required.
+          str << ", null: true" if column.nullable? && !(table.primary_key.size > 1 && column.primary_key?)
           str << ", default: #{column.default.inspect}" if column.default
           str << ", unique: true" if column.unique?
+          str << column_options(table, column)
           str << "\n"
         end
 
-        str << "    timestamps\n" if use_timestamps_macro
+        if use_timestamps_macro
+          str << "    timestamps"
+          timestamp_columns.first.precision.try { |digits| str << " precision: " << digits }
+          str << "\n"
+        end
+        str << constraint_lines(table, composite_key: table.primary_key.size > 1 ? table.primary_key : nil)
 
         table.foreign_keys.each do |foreign_key|
           str << "    foreign_key [#{symbols(foreign_key.columns)}], "
@@ -534,6 +322,7 @@ module CQL
           str << "references_columns: [#{symbols(foreign_key.references_columns)}]"
           str << rule_option("on_delete", foreign_key.on_delete)
           str << rule_option("on_update", foreign_key.on_update)
+          foreign_key.deferrable.try { |mode| str << ", deferrable: :" << mode }
           str << "\n"
         end
 
@@ -541,7 +330,69 @@ module CQL
       end
     end
 
-    # CQL's DDL writes names unquoted, so a schema built from a dump holding any other name would run the SQL in it.
+    # The lines after the columns: unique constraints, checks, indexes, then what the table DSL cannot say yet,
+    # as comments, so nothing the database holds is dropped in silence.
+    private def constraint_lines(table : TableInfo, composite_key : Array(String)?) : String
+      notes = table.notes.dup
+      declared = table.columns.map(&.name).to_set
+      String.build do |str|
+        if composite_key && !undeclared_column?(composite_key, declared, "the primary key", notes)
+          str << "    primary_key [#{symbols(composite_key)}]\n"
+        end
+        table.unique_constraints.each do |unique|
+          next if undeclared_column?(unique.columns, declared, "unique constraint on", notes)
+          str << "    unique [#{symbols(unique.columns)}]#{name_option(unique.name, "unique constraint", notes)}\n"
+        end
+        table.checks.each do |check|
+          str << "    check #{check.condition.inspect}#{name_option(check.name, "check constraint", notes)}\n"
+        end
+        table.indexes.each do |index|
+          next if undeclared_column?(index.columns - index.expressions, declared, "index #{index.name.dump} on", notes)
+          next if unnamed_expression?(index, notes)
+          name = index.name == "idx_#{table.name}_#{index.columns.join("_")}" && !index.expression? ? nil : index.name
+          keys = index.columns.join(", ") { |key| index.expressions.includes?(key) ? key.inspect : symbol(key) }
+          str << "    index [#{keys}]#{", unique: true" if index.unique?}#{name_option(name, "index", notes)}"
+          index.where.try { |condition| str << ", where: " << condition.inspect }
+          str << '\n'
+        end
+        notes.each do |note|
+          Log.warn { "Schema dump of #{table.name}: #{note}" }
+          str << "    # #{note}\n"
+        end
+      end
+    end
+
+    # A column the dump does not write (SQLite does not list a generated column) cannot be named in a line of
+    # the dump either: its name was never checked, and the table block would not declare it.
+    private def undeclared_column?(columns : Array(String), declared : Set(String), what : String, notes : Array(String)) : Bool
+      return false unless missing = columns.find { |column| !declared.includes?(column) }
+      notes << "#{what} (#{columns.join(", ").dump}) is not dumped: the dump does not write column #{missing.dump}"
+      true
+    end
+
+    # An index on an expression cannot do without its name, so one whose name the DDL could not write is left out.
+    private def unnamed_expression?(index : IndexInfo, notes : Array(String)) : Bool
+      return false if !index.expression? || writable_name?(index.name)
+      notes << "index #{index.name.dump} is not dumped: it indexes an expression and CQL's DDL could not write its name"
+      true
+    end
+
+    # `, name: "..."` for a name the DDL can write unquoted; any other name is left out, with a note.
+    private def name_option(name : String?, kind : String, notes : Array(String)) : String
+      return "" unless name
+      return ", name: #{name.inspect}" if writable_name?(name)
+      notes << "the name #{name.dump} of #{kind == "index" ? "an" : "a"} #{kind} is not kept: CQL's DDL could not write it"
+      ""
+    end
+
+    # The DDL validates these names with CQL::Identifier and writes them unquoted, so the database folds them.
+    private def writable_name?(name : String) : Bool
+      name.valid_encoding? && CQL::Identifier.valid?(name) && name.size <= CQL::Index::MAX_NAME_LENGTH &&
+        @adapter.dialect.fold_unquoted_name(name) == name
+    end
+
+    # The dumped schema does not set `quote_identifiers`, so its DDL writes names unquoted: a schema built from a
+    # dump holding any other name would run the SQL in it.
     private def check_names(table : TableInfo) : Nil
       check_name(table.name, "name", table.name)
       table.columns.each { |column| check_name(table.name, "column", column.name) }
@@ -616,42 +467,147 @@ module CQL
       raise Error.new("Failed to connect to database: #{ex.message}")
     end
 
-    # Information about a database table
-    private struct TableInfo
+    # A view as the database reports it. `CQL::Database::View` is this type. The definition is the view's
+    # query as the database keeps it, which PostgreSQL and MySQL rewrite.
+    record ViewInfo, name : String, definition : String, materialized : Bool = false do
+      def materialized? : Bool
+        materialized
+      end
+    end
+
+    # An enum type as the database reports it, its values in the type's order. `CQL::Database::EnumType` is
+    # this type.
+    record EnumInfo, name : String, values : Array(String)
+
+    # A table as the database reports it. `CQL::Database::Table` is this type.
+    struct TableInfo
       property name : String
       property columns : Array(ColumnInfo) = [] of ColumnInfo
       property foreign_keys : Array(ForeignKeyInfo) = [] of ForeignKeyInfo
+      # The indexes that are not a constraint's, on plain ascending columns. Others are in `notes`.
+      property indexes : Array(IndexInfo) = [] of IndexInfo
+      # UNIQUE constraints over several columns; one over a single column is that column's `unique?`.
+      property unique_constraints : Array(UniqueInfo) = [] of UniqueInfo
+      property checks : Array(CheckInfo) = [] of CheckInfo
+      # The primary key's columns, in key order.
+      property primary_key : Array(String) = [] of String
+      # The table's comment, nil when it has none (SQLite keeps none).
+      property comment : String? = nil
+      # What the table holds that CQL's table DSL cannot express (a partial index, say), one sentence each.
+      property notes : Array(String) = [] of String
 
       def initialize(@name : String)
       end
-    end
 
-    # Information about a database column
-    private struct ColumnInfo
-      property name : String
-      property type : String
-      property? nullable : Bool
-      property default : String?
-      property? primary_key : Bool
-      property? unique : Bool
-      property sql_type : SQLType?
-      property? auto_increment : Bool
-
-      def initialize(@name : String, @type : String, @nullable : Bool = false, @default : String? = nil,
-                     @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true)
+      # The column named *name*, nil when the table has none.
+      def column(name : String | Symbol) : ColumnInfo?
+        columns.find { |column| column.name == name.to_s }
       end
     end
 
-    # Information about a foreign key
-    private struct ForeignKeyInfo
+    # An index that is not a constraint's, ascending. `CQL::Database::Index` is this type.
+    # `columns` holds its keys in order: column names, and for a key that is an expression its text as the
+    # database reports it, listed again in `expressions`. `where` is the condition of a partial index.
+    record IndexInfo, name : String, columns : Array(String), unique : Bool, where : String? = nil,
+      expressions : Array(String) = [] of String do
+      def unique? : Bool
+        unique
+      end
+
+      def partial? : Bool
+        !where.nil?
+      end
+
+      def expression? : Bool
+        !expressions.empty?
+      end
+    end
+
+    # A UNIQUE constraint over several columns. `CQL::Database::UniqueConstraint` is this type.
+    record UniqueInfo, columns : Array(String), name : String? = nil
+
+    # A CHECK constraint, its condition as the database stores it. `CQL::Database::Check` is this type.
+    record CheckInfo, condition : String, name : String? = nil
+
+    # A column as the database reports it. `CQL::Database::Column` is this type.
+    struct ColumnInfo
+      property name : String
+      # The name of the Crystal type CQL reads the column as (`"Int64"`, `"String"`); `"String"` for a type it
+      # does not know.
+      property type : String
+      property? nullable : Bool
+      # The default as the database reports it, as text.
+      property default : String?
+      property? primary_key : Bool
+      # Under a one-column UNIQUE constraint.
+      property? unique : Bool
+      property sql_type : SQLType?
+      property? auto_increment : Bool
+      # The collation the column names, nil when it takes the database's or the table's own.
+      property collation : String?
+      # The column's comment, nil when it has none (SQLite keeps none).
+      property comment : String?
+      # The fractional seconds digits of a timestamp when they are not what CQL declares by default
+      # (6 on PostgreSQL and CockroachDB, 3 on MySQL); SQLite keeps none.
+      property precision : Int32?
+      # The digits a decimal column (`type` is `"BigDecimal"`) keeps after the point; its `precision` is
+      # the digits it keeps in all. Both are nil for a decimal declared without them.
+      property scale : Int32?
+      # An array of `type` (PostgreSQL and CockroachDB).
+      property? array : Bool
+      # A time of day without a date (`TIME`). Its `type` is `"Time::Span"` on PostgreSQL and CockroachDB (the
+      # time since midnight) and `"String"` on SQLite. MySQL's `TIME` is also what CQL declares an interval
+      # as there, so it reads as an interval and this is false.
+      property? time_of_day : Bool
+      # The values of a MySQL `ENUM` column, nil for any other column. Elsewhere an enum column is a string
+      # column and a check constraint, which is in the table's `checks`.
+      property values : Array(String)?
+      # The enum type the column is of (PostgreSQL, CockroachDB), nil for any other column. Its `type` is
+      # `"String"`.
+      property enum_type : String?
+      # The expression a generated column is computed from, as the database keeps it; nil for a column that
+      # is written.
+      property generated : String?
+      # A generated column keeps its value in the row, or computes it when read (`stored?` is false).
+      property? stored : Bool
+
+      def initialize(@name : String, @type : String, @nullable : Bool = false, @default : String? = nil,
+                     @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true,
+                     @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil, @scale : Int32? = nil,
+                     @array : Bool = false, @time_of_day : Bool = false, @values : Array(String)? = nil,
+                     @enum_type : String? = nil, @generated : String? = nil, @stored : Bool = true)
+      end
+
+      def null? : Bool
+        nullable?
+      end
+
+      def primary? : Bool
+        primary_key?
+      end
+    end
+
+    # A foreign key; its rules are CQL's names (`"cascade"`, `"no_action"`). `CQL::Database::ForeignKey` is
+    # this type.
+    struct ForeignKeyInfo
       property columns : Array(String)
       property references_table : String
       property references_columns : Array(String)
       property on_delete : String
       property on_update : String
 
-      def initialize(@columns : Array(String), @references_table : String, @references_columns : Array(String), @on_delete : String = "no_action", @on_update : String = "no_action")
+      # The constraint's name; nil on SQLite, which does not report it.
+      property name : String?
+
+      # `"immediate"` or `"deferred"` for a deferrable key, nil for one checked at each statement.
+      # Read on PostgreSQL only.
+      property deferrable : String?
+
+      def initialize(@columns : Array(String), @references_table : String, @references_columns : Array(String), @on_delete : String = "no_action", @on_update : String = "no_action",
+                     @name : String? = nil, @deferrable : String? = nil)
       end
     end
   end
 end
+
+require "./schema_dump/*"

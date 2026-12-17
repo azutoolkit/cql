@@ -33,7 +33,7 @@ User.query.where { score.not_null }            # ... WHERE users.score IS NOT NU
 # in, not_in (an Array), between: every column
 User.query.where { age.in([1, 2, 3]) & age.between(1, 9) }
 User.query.where { id.in([] of Int64) }  # ... WHERE 1 = 0: an empty list matches no row (not_in: every row)
-# like, not_like, ilike, not_ilike, contains, starts_with, ends_with: String columns
+# like, not_like, ilike, not_ilike, eq_ignore_case, contains, starts_with, ends_with: String columns
 User.query.where { name.like("A%") }           # ... WHERE users.name LIKE ?
 User.query.where { name.contains("50%") }      # ... WHERE users.name LIKE ? ESCAPE '!': see Filter with Where Clauses
 # json_eq, json_contains: JSON::Any columns; see Query JSON and Geospatial Columns
@@ -49,14 +49,36 @@ Post.query.where { views_count > id }          # another column of the same type
 # ❌ Compile errors
 User.query.where { agee > 1 }                  # undefined local variable or method 'agee' for User::Columns
 User.query.where { age > "old" }               # CQL: cannot compare a Int32 column with String using `>`
-User.query.order_by(nope: :asc)                # CQL order_by: User has no column `nope`. Columns: id, name, ...
-User.query.joins(:posts) { posts.nope == 1 }   # undefined method 'nope' for Post::Columns
+User.order_by(nope: :asc)                      # CQL order_by: User has no column `nope`. Columns: id, name, ...
+User.where(agee: 30)                           # CQL: User has no column `agee`. Its columns: age, id, name ...
+User.create!(nmae: "A")                        # CQL: User has no column `nmae`. ... Declare it as a property ...
+User.joins(:posts) { posts.nope == 1 }         # undefined method 'nope' for Post::Columns
+User.joins(:post)                              # ... to match a member of enum User::Association. Did you mean :posts?
+User.preload(:nope)                            # ... to match a member of enum User::Association. Options are: ...
+User.joins(postz: :comments)                   # CQL: User has no association `postz`. Its associations: posts, profile.
 
 # ❌ Runtime ArgumentError
-User.query.joins(:nope)             # User has no association :nope. Associations: posts, profile
+User.joins("nope")                  # User has no association :nope. Associations: posts, profile
 User.query.select(:name, :nope)     # User has no column :nope in table users. Columns: id, name, ...
 User.query.where { age == 3_000_000_000 } # ArgumentError: 3000000000 does not fit a Int32 column (users.age)
+
+# ❌ Runtime CQL::UnknownColumnError
+User.where({:agee => 30})           # the Hash form is checked when it runs
 ```
+
+Keyword keys are checked against the model's stored properties (under their `DB::Field` key), plus `id`. A column
+of a joined table takes its table (`User.joins(:posts).where("posts.title": "x")`), and a qualified key is checked
+when the query runs. Writes (`create!`, `update!`, `build`, `create_with`) also accept a property the database does
+not store, `@[DB::Field(ignore: true)]` with a setter, such as a password confirmation. To filter on a column the
+model does not map, use the Hash form.
+
+Association names in `joins`, `left_joins`, `preload`, `where.missing` and `where.associated` are checked the same
+way: each model has an `Association` enum of its associations, and a literal name (`:posts`) is taken as one of its
+members. A name known only at run time is passed as a String (`joins(name.to_s)`) and checked when the call runs. In
+`joins(posts: :comments)` the keys are checked when the program compiles and the names below them when it runs. On a
+bound model (`User.on(tx).joins(:posts)`) the names are checked when the call runs: Crystal hands them to the bound
+model's `method_missing` before it would convert them. A `many_to_many` name compiles (`preload` takes it), but
+`joins` and `where.missing` raise for it when they run: join its join table by hand.
 
 <details>
 
@@ -89,30 +111,77 @@ Error: CQL: cannot compare a Int32 column with String using `>`; use a Int32 val
 ## Order with order_by
 
 ```crystal
-User.query.order_by(created_at: :desc, name: :asc)
+User.order_by(created_at: :desc, name: :asc)
 # ... ORDER BY users.created_at DESC, users.name ASC
 ```
 
 The untyped `order(name: :asc)` works too, without the compile-time check.
+
+Add `_nulls_first` or `_nulls_last` to place NULLs (SQLite 3.30 or later) (MySQL has no `NULLS` clause, so CQL sorts on `IS NULL` first there):
+
+```crystal
+Task.order_by(score: :desc_nulls_last)
+# ... ORDER BY tasks.score DESC NULLS LAST
+# MySQL: ORDER BY tasks.score IS NULL ASC, tasks.score DESC
+```
+
+`reverse_order` flips the NULLs too (`DESC NULLS LAST` becomes `ASC NULLS FIRST`).
+
+## Order by a List of Values
+
+`in_order_of(column, values)` sorts rows in the order of `values` and keeps only those rows; `filter: false` keeps
+the others, after the listed ones. The values are bound as parameters:
+
+```crystal
+Task.in_order_of(:status, ["review", "live"])
+# ... WHERE tasks.status IN (?, ?) ORDER BY CASE tasks.status WHEN ? THEN 0 WHEN ? THEN 1 ELSE 2 END ASC
+Task.in_order_of(:status, ["live"], filter: false)
+```
+
+With no values it matches nothing (`filter: false`: it changes nothing). Orders are kept one per column, so a later
+`order_by` on the same column replaces the `CASE`. A `nil` in the list never matches. PostgreSQL refuses it with
+`distinct` unless the column is selected.
 
 ## Join Associations
 
 `joins(:assoc)` and `left_joins(:assoc)` take a `has_one`, `has_many` or `belongs_to` association. The optional block adds typed conditions to the `ON` clause and reaches the association's columns by name:
 
 ```crystal
-User.query.joins(:profile) { profile.country == "US" }
+User.joins(:profile) { profile.country == "US" }
 # INNER JOIN profiles ON (profiles.user_id = users.id) AND (profiles.country = ?)
 
-User.query.joins(:posts)  # INNER JOIN posts ON posts.user_id = users.id
-Post.query.joins(:user)   # INNER JOIN users ON users.id = posts.user_id
+User.joins(:posts)  # INNER JOIN posts ON posts.user_id = users.id
+Post.joins(:user)   # INNER JOIN users ON users.id = posts.user_id
 
-User.query.left_joins(:profile) { (profile.country == "US") & (age > 1) }
+User.left_joins(:profile) { (profile.country == "US") & (age > 1) }
 # LEFT JOIN profiles ON (profiles.user_id = users.id) AND ((profiles.country = ?) AND (users.age > ?))
 
-User.query.joins(:posts).count               # counts joined rows: one per post
-User.query.joins(:profile).pluck(:name, as: String)
-User.query.joins(:posts).find_each { |user| } # yields each user once
+User.joins(:posts).count               # counts joined rows: one per post
+User.joins(:profile).pluck { {name, profile.country} } # Array({String, String})
+User.joins(:posts).find_each { |user| } # yields each user once
 ```
+
+To join through an association's own associations, name them as values: each step joins on the previous step's
+table. Several names join several associations, an array joins several under one step, a named tuple goes a level
+deeper, and a step shared by several paths of one call is joined once (here `Author` has a profile and posts, a post
+has tags and comments, a comment has votes):
+
+```crystal
+Author.joins(posts: :comments)
+# INNER JOIN posts ON posts.author_id = authors.id
+# INNER JOIN comments ON comments.post_id = posts.id
+Author.joins(:profile, :posts)
+Author.joins(:profile, posts: [:tags, {comments: :votes}])
+Comment.joins(post: :author)           # belongs_to steps too
+Author.left_joins(posts: :comments)    # every step a LEFT JOIN
+Author.joins(posts: :comments).where("comments.body = ?", "hi")
+```
+
+The nested form takes no block and joins `has_one`, `has_many` and `belongs_to` associations (not `many_to_many`).
+Each table may appear once in a query, so a path back to a table already joined, by the same call
+(`Author.joins(posts: :author)`) or an earlier one (`joins(:posts).joins(posts: :comments)`: write
+`joins(posts: :comments)` alone), raises `ArgumentError`. Like any join to many rows, it returns a parent once per
+matching row: use `distinct` or `find_each` for each parent once.
 
 ## Select Columns
 
@@ -123,7 +192,7 @@ rows = User.query
   .select(:id, :name) # keeps the chain; returns User::Row records
   .order_by(age: :desc)
   .limit(20)
-  .to_a               # to_a is all
+  .to_a               # reads the rows once; the relation keeps them
 # SELECT users.id, users.name FROM users INNER JOIN profiles ON ... WHERE ... ORDER BY users.age DESC LIMIT ?
 
 rows.first.name # => "Ada" (String?)

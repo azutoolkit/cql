@@ -1,5 +1,7 @@
 require "./expression/expressions"
 require "./performance"
+require "./renderable"
+require "./statement_conditions"
 
 module CQL
   #
@@ -33,6 +35,8 @@ module CQL
   # - `build : Expression::Update` - Builds the `Expression::Update` object.
   class Update
     include Pinnable
+    include Renderable
+    include StatementConditions
 
     @table : Expression::Table? = nil
     @setters : Array(Expression::Setter) = [] of Expression::Setter
@@ -44,6 +48,11 @@ module CQL
     getter schema : Schema
 
     def initialize(@schema : Schema)
+    end
+
+    # :nodoc:
+    def shard_scope : Sharding::Scope?
+      Sharding::Scan.scope(build) if @table
     end
 
     # Enables optimistic locking for this update: the row must still hold *version*,
@@ -83,33 +92,13 @@ module CQL
     # ```
     def commit
       query, params = to_sql
-      result = CQL::Execution.run(executor, query, params, :update) { |connection| connection.exec(query, args: params) }
+      result = CQL::Execution.run(executor, query, params, :update, shard: shard_target) { |connection| connection.exec(query, args: params) }
 
       if (version = @version_value) && result.rows_affected == 0
         raise CQL::OptimisticLockError.new(expected_version: version)
       end
 
       result
-    end
-
-    # Generates the SQL query and parameters.
-    # - **@param** gen [Expression::Generator] the generator to use
-    # - **@return** [{String, Array(DB::Any)}] the query and parameters
-    #
-    # **Example**
-    # ```
-    # AcmeDB.update
-    #   .table(:users)
-    #   .set(name: "John", age: 30)
-    #   .where { users.id == 1 }
-    #   .to_sql
-    # # => {"UPDATE users SET name = ?, age = ? WHERE users.id = ?", ["John", 30, 1]}
-    # ```
-    def to_sql(gen : Expression::Generator? = nil)
-      generator = gen || @schema.new_generator
-      generator.reset
-      build.accept(generator)
-      {generator.query, generator.params}
     end
 
     # Sets the table to update.
@@ -155,6 +144,23 @@ module CQL
       self
     end
 
+    # Adds each amount to its column where the row is updated (`views = COALESCE(views, 0) + ?`), atomically:
+    # a negative amount subtracts. Combines with `set`; a column given twice keeps the last.
+    #
+    # ```
+    # AcmeDB.update.table(:posts).increment(views: 1, likes: -1).where(id: 7).commit
+    # ```
+    def increment(**counters : Int)
+      increment(counters.to_h.transform_values(&.to_i64))
+    end
+
+    # :ditto:
+    def increment(counters : Hash(Symbol, Int64))
+      resolved = counters.map { |name, amount| Expression::Increment.new(Expression::Column.new(find_column(name).writable!), amount) }
+      resolved.each { |setter| assign(setter) }
+      self
+    end
+
     # Sets the WHERE clause using a block evaluated on an `Expression::FilterBuilder`,
     # where the table is reachable by name.
     # - **@return** [self] the current instance
@@ -176,58 +182,6 @@ module CQL
       # Pass the correctly structured hash to FilterBuilder
       builder = with Expression::FilterBuilder.new(query_tables_hash) yield
       merge_where(builder.condition)
-      self
-    end
-
-    # A raw SQL fragment with bound `?` / `:name` values (`sql` must be a literal).
-    def where(__sql sql : String, *positional, **named)
-      merge_where(Expression::Raw.build(sql, positional, named))
-      self
-    end
-
-    # Sets the WHERE clause using keyword arguments.
-    # - **@param** fields [NamedTuple] the conditions, ANDed together
-    # - **@return** [self] the current instance
-    # - **@raise** [Exception] if the column does not exist
-    # - **@raise** [Exception] if the value is invalid
-    #
-    # **Example**
-    # ```
-    # AcmeDB.update.table(:users).set(name: "John").where(id: 1).to_sql
-    # # => {"UPDATE users SET name = ? WHERE users.id = ?", ["John", 1]}
-    # ```
-    def where(**fields)
-      condition = nil
-      fields.to_h.each_with_index do |(k, v), index|
-        expr = get_expression(k, v)
-        condition = index == 0 ? expr : Expression::And.new(condition.not_nil!, expr)
-      end
-
-      merge_where(condition.not_nil!)
-
-      self
-    end
-
-    # Sets the WHERE clause using a hash of column => value conditions, ANDed together.
-    # - **@param** attr [Hash(Symbol, DB::Any)] the conditions
-    # - **@return** [self] the current instance
-    # - **@raise** [ArgumentError] if a column does not exist
-    #
-    # **Example**
-    #
-    # ```
-    # conditions = {:id => 1} of Symbol => DB::Any
-    # AcmeDB.update.table(:users).set(name: "John").where(conditions).commit
-    # ```
-    def where(attr : Hash(Symbol, DB::Any))
-      condition = nil
-      attr.each do |k, v|
-        expr = get_expression(k, v)
-        condition = condition ? Expression::And.new(condition.not_nil!, expr) : expr
-      end
-
-      merge_where(condition.not_nil!)
-
       self
     end
 
@@ -266,7 +220,8 @@ module CQL
         column = Expression::Column.new(version_column)
         check = Expression::Compare.new(column, "=", version.as(DB::Any))
         where = Expression::Where.new(where ? Expression::And.new(where.condition, check) : check)
-        setters = setters + [Expression::Setter.new(column, (version + 1).as(DB::Any))]
+        setters = setters.reject(&.column.column.same?(column.column))
+        setters << Expression::Setter.new(column, (version + 1).as(DB::Any))
       end
       Expression::Update.new(@table.not_nil!, setters, where, @back)
     end
@@ -275,57 +230,39 @@ module CQL
     private def version_column : BaseColumn
       table = @table.not_nil!.table
       if name = @version_column
-        return table.columns[name]? || raise CQL::Error.new("Specified version column '#{name}' not found in table '#{table.table_name}'")
+        return table.fetch_column(name)
       end
       table.version_columns.first? || table.columns[:version]? ||
         raise CQL::Error.new("No version column found in table '#{table.table_name}', specify one with with_optimistic_lock(version, column)")
     end
 
-    # Chained `where` calls are ANDed together, matching `Query#where`.
-    private def merge_where(condition : Expression::Condition) : Nil
-      @where = if existing = @where
-                 Expression::Where.new(Expression::And.new(existing.condition, condition))
-               else
-                 Expression::Where.new(condition)
-               end
-    end
-
     private def build_setters(setters)
+      # Every column is resolved before one is assigned, so a refused column leaves the update unchanged
+      resolved = [] of Expression::Setter
       setters.each do |k, v|
-        column = find_column(k)
-        val = if v.is_a?(JSON::Any)
-                v.to_json.as(DB::Any)
-              else
-                v.as(DB::Any)
+        column = find_column(k).writable!
+        val = case v
+              when JSON::Any then v.to_json.as(DB::Any)
+              when Enum      then CQL::EnumStorage.value(v, column)
+              else                v.as(DB::Any)
               end
-        @setters << Expression::Setter.new(Expression::Column.new(column), val)
+        resolved << Expression::Setter.new(Expression::Column.new(column), val)
       end
+      resolved.each { |setter| assign(setter) }
     end
 
-    private def get_expression(field, value)
-      column = find_column(field)
-      return Expression::IsNull.new(Expression::Column.new(column)) if value.nil?
-      # Handle array values for IN conditions
-      if value.is_a?(Array)
-        Expression::InCondition.new(Expression::Column.new(column), value)
-      else
-        # Convert UUID to string for DB compatibility
-        val = if value.is_a?(UUID)
-                value.to_s.as(DB::Any)
-              else
-                value
-              end
-        Expression::Compare.new(Expression::Column.new(column), "=", val)
-      end
+    # A column is assigned once: setting it again replaces the earlier value, in place.
+    private def assign(setter : Expression::Setter) : Nil
+      index = @setters.index(&.column.column.same?(setter.column.column))
+      index ? (@setters[index] = setter) : (@setters << setter)
     end
 
     private def find_table(name : Symbol) : Table
-      @schema.tables[name]? || raise ArgumentError.new("Table #{name} not found")
+      @schema.fetch_table(name)
     end
 
     private def find_column(name : Symbol) : BaseColumn
-      table = @table.not_nil!.table
-      table.columns[name]? || raise ArgumentError.new("Column #{name} not found in #{table.table_name}")
+      @table.not_nil!.table.fetch_column(name)
     end
   end
 end

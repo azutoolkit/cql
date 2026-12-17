@@ -1,4 +1,5 @@
 require "./executor"
+require "./renderable"
 
 module CQL
   # Runs a statement that renders to `{sql, params}`. Result caching,
@@ -7,22 +8,9 @@ module CQL
   module Executable
     include Pinnable
 
+    include Renderable
+
     abstract def build : Expression::Statement
-
-    # The SQL text and its bound parameters, rendered for the schema's dialect
-    # (or by the given generator).
-    def to_sql(gen : Expression::Generator? = nil)
-      render(build, gen)
-    end
-
-    # Renders an already built statement to SQL and bound values.
-    protected def render(statement : Expression::Statement, gen : Expression::Generator? = nil)
-      generator = gen || schema.new_generator
-      generator.reset
-      generator.binding = schema.binding
-      statement.accept(generator)
-      {generator.query, generator.params}
-    end
 
     # Renders for another dialect without needing a connection to it.
     def to_sql(for adapter : Adapter)
@@ -36,7 +24,7 @@ module CQL
       dialect = schema.dialect
       explain_sql = dialect.explain(sql, analyze)
       # Plans are diagnostics: not cached, and not counted as application queries.
-      CQL::Execution.run(executor, explain_sql, params, :explain, track: false) do |connection|
+      CQL::Execution.run(executor, explain_sql, params, :explain, track: false, shard: shard_target) do |connection|
         connection.query(explain_sql, args: params) do |rows|
           lines = [] of String
           rows.each { lines << dialect.format_plan_row(Array.new(rows.column_count) { rows.read.to_s }) }
@@ -96,6 +84,24 @@ module CQL
       all(kind).each { |record| yield record }
     end
 
+    # Yields the result set at each row, for reading columns of different types in turn. The connection is held
+    # while the block runs, so the block must not run other queries.
+    def each_row(& : DB::ResultSet ->) : Nil
+      execute { |conn, sql, params| conn.query_each(sql, args: params) { |rows| yield rows } }
+    end
+
+    # Like `each_row`, until the block returns false: the rows after it are not decoded (a driver may still receive
+    # them), and the statement is still recorded as one that ran.
+    def each_row_while(& : DB::ResultSet -> Bool) : Nil
+      execute do |conn, sql, params|
+        conn.query(sql, args: params) do |rows|
+          while rows.move_next
+            break unless yield rows
+          end
+        end
+      end
+    end
+
     protected def contextualize(record : U) : U forall U
       if record.responds_to?(:with_binding)
         record.with_binding(schema.binding)
@@ -107,7 +113,7 @@ module CQL
     private def execute(&)
       sql, params = to_sql
       CQL::Cache::RequestQueryCacheHelper.with_cache(sql, params) do
-        CQL::Execution.run(executor, sql, params, :select) { |connection| yield connection, sql, params }
+        CQL::Execution.run(executor, sql, params, :select, shard: shard_target) { |connection| yield connection, sql, params }
       end
     end
   end

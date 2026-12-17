@@ -64,7 +64,7 @@ crystal build -Dcql_postgres_driver_cockroachdb src/app.cr # also serve DB.open(
 ```crystal
 "postgres://app:secret@db/app?sslmode=verify-ca"  # ArgumentError: use disable, prefer, require or verify-full
 "postgres://app:secret@db/app?sslcert=client.pem" # ArgumentError: sslcert and sslkey must be set together
-"postgres://app:secret@db/app?auth_methods=md5"   # ignored: SCRAM and MD5 are negotiated
+"postgres://app:secret@db/app?auth_methods=md5"   # answers md5 only: a cleartext or SCRAM request raises AuthenticationError
 "postgres:///app"                                 # host, port, user and password from PGHOST, PGPORT, PGUSER, PGPASSWORD
                                                   # (CQL::Schema needs PGHOST or ?host= for it)
 "postgres://app:p%2Bss@db/app"                    # a literal + in the user or password is %2B for DB.open and CQL::Schema

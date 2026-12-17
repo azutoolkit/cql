@@ -12,8 +12,12 @@ require "./exceptions"
 require "./cql"
 require "./pool_stats"
 require "./connection_source"
+require "./routed_source"
+require "./sharded_source"
+require "./sharding/router"
 require "./binding"
 require "./rollback_hooks"
+require "./database_objects"
 
 module CQL
   # The `Schema` class represents a database schema.
@@ -43,9 +47,11 @@ module CQL
   # ```
   class Schema
     include Executor
+    include DatabaseObjects
 
-    Log = CQL.config.logger
+    Log = CQL::ConfiguredLog
 
+    # Also declared in `src/exceptions.cr`, which is loaded first and needs it for `CQL::UnknownTableError`.
     class Error < CQL::Error; end
 
     class InvalidURIError < Error; end
@@ -79,9 +85,8 @@ module CQL
 
     # - **@return** [Bool] whether generated SQL quotes table, column and alias
     #   names (opt-in; needed for reserved words such as `order` or `group`).
-    #   Applies to queries and DML (SELECT/INSERT/UPDATE/DELETE); DDL emitted by
-    #   `build`, migrations and `alter` is not quoted yet, so create such tables
-    #   with raw SQL or a quoted migration.
+    #   Applies to queries, DML and the DDL of `build`, migrations and `alter`.
+    #   Index and constraint names must be plain identifiers either way.
     getter quote_identifiers : Bool = false
 
     # - **@return** [Hash(Symbol, Table)] the tables in the schema
@@ -97,6 +102,20 @@ module CQL
       @source.pool_stats
     rescue # a stats read must never take the caller down (dashboards poll it)
       PoolStats.new(0, 0, 0, 0)
+    end
+
+    # :nodoc:
+    getter seed_blocks : Array(-> Nil) = [] of -> Nil
+
+    # Registers a block that fills the database with the rows it starts with. `schema.database.seed` runs
+    # every registered block, in order, in one transaction; `schema.database.setup` does so for a database
+    # that had no migration applied.
+    #
+    # ```
+    # AppDB.seeds { Role.create!(name: "admin") }
+    # ```
+    def seeds(&block : -> Nil) : Nil
+      @seed_blocks << block
     end
 
     # Closes the connection source (the pool); later statements fail.
@@ -117,6 +136,9 @@ module CQL
     end
 
     @transaction_state = TransactionState.new
+    # Replaced whole on each `shard_by`, so a statement reads it without a lock.
+    @shard_keys = {} of Symbol => Sharding::Key
+    @shard_keys_mutex = CQL::Compat::Mutex.new
 
     # Mirrors `@transaction_state.fiber_transactions.size`: queries skip the mutex only while no fiber has a transaction open
 
@@ -141,6 +163,11 @@ module CQL
     @[Deprecated("Use new_generator for thread-safe SQL generation")]
     def gen : Expression::Generator
       new_generator
+    end
+
+    # Whether the running fiber has a transaction (or savepoint) open on this schema.
+    def in_transaction? : Bool
+      !active_frame.nil?
     end
 
     # Gets the active connection for the current fiber, if any.
@@ -280,6 +307,7 @@ module CQL
       copy = Schema.new(@name, @uri, @adapter, @version, @quote_identifiers, source: binding.source)
       copy.attach_binding(binding)
       @tables.each { |name, table| copy.tables[name] = table.copy_declaration(copy) }
+      copy.seed_blocks.concat(@seed_blocks)
       copy
     end
 
@@ -298,6 +326,11 @@ module CQL
 
     def dialect
       @adapter.dialect
+    end
+
+    # What the live database holds (tables, columns, indexes, keys), read from its catalog on each call.
+    def database : Database
+      Database.new(self)
     end
 
     # Validates the database URI format
@@ -349,6 +382,12 @@ module CQL
       Execution.run(self, sql, [] of DB::Any, OperationKind.of(sql), track: false) { |connection| connection.exec(sql) }
     end
 
+    # :nodoc:
+    # Runs a change to the database that is not a change to a table (`CQL::DatabaseObjects`).
+    def database_change(action : Expression::DatabaseAction) : Nil
+      exec(action.accept(new_generator))
+    end
+
     # Yields the fiber's transaction connection, or else one pooled connection, to pin statements to it with `using(connection)`
     # (e.g. inside a transaction started on that connection).
     def with_connection(&)
@@ -356,8 +395,61 @@ module CQL
       if connection = active_connection
         yield connection
       else
-        @source.using_connection { |pooled| yield pooled }
+        @source.pick(nil).using_connection { |pooled| yield pooled }
       end
+    end
+
+    # :nodoc:
+    def route(operation : Symbol, sql : String) : Symbol?
+      @source.role_for(operation, sql)
+    end
+
+    # :nodoc:
+    def exec_query(role : Symbol?, & : DB::Connection -> _)
+      @source.validate!
+      if connection = active_connection
+        yield connection
+      else
+        @source.pick(role).using_connection { |pooled| yield pooled }
+      end
+    end
+
+    # :nodoc:
+    def database_name : Symbol?
+      @name
+    end
+
+    # Declares *table* sharded by *column*: on a `CQL::ShardedSource`, a statement on it runs on the shard *strategy*
+    # gives for the key in its WHERE (or its inserted rows). `Table#shard_by` in a table block says the same.
+    #
+    # ```
+    # AppDB.shard_by :orders, :tenant_id, CQL::Sharding::Hash.new(%i[s0 s1])
+    # ```
+    #
+    # The table and its *column* must be declared (in a table block, `shard_by` goes after the column), and on a
+    # `CQL::ShardedSource` every shard of *strategy* must be one of the source's.
+    def shard_by(table : Symbol, column : Symbol, strategy : Sharding::Strategy) : Nil
+      fetch_table(table).fetch_column(column)
+      register_shard_key(table, column, strategy)
+    end
+
+    # :nodoc:
+    def register_shard_key(table : Symbol, column : Symbol, strategy : Sharding::Strategy) : Nil
+      if source = @source.as?(ShardedSource)
+        unknown = strategy.shards - source.shards
+        raise ArgumentError.new("The strategy for :#{table} names shards the source lacks: #{unknown.join(", ")}") unless unknown.empty?
+      end
+      @shard_keys_mutex.synchronize { @shard_keys = @shard_keys.merge({table => Sharding::Key.new(column, strategy)}) }
+    end
+
+    # The key *table* is sharded by, or nil for a table that is not sharded.
+    def shard_key(table : Symbol) : Sharding::Key?
+      @shard_keys[table]?
+    end
+
+    # :nodoc:
+    def shard_name : Symbol?
+      @source.as?(ShardedSource).try(&.current_shard?)
     end
 
     def exec_query(& : DB::Connection -> _)
@@ -367,7 +459,7 @@ module CQL
       if conn = active_connection
         yield conn
       else
-        @source.using_connection do |db_conn|
+        @source.pick(nil).using_connection do |db_conn|
           yield db_conn
         end
       end
@@ -451,7 +543,7 @@ module CQL
       observer = Telemetry.begin_transaction(@adapter, !parent.nil?)
       rollback_hooks = RollbackHooks.new
       enclosing = parent.try { |frame| open_transactions_on(frame.transaction.connection) }
-      left = raised = false
+      left = raised = failed = false
       open_transaction(parent, before_begin) do |tx|
         after_begin.try { |sql| tx.connection.unprepared.exec(sql) } # bypasses Execution, so telemetry sees no user statement
         with_active_transaction(tx, rollback_hooks) do
@@ -473,15 +565,18 @@ module CQL
       # We log it for debugging, but don't convert to ConnectionError.
       Log.warn { "Transaction rolled back via DB::Rollback: #{ex.message}" }
     rescue ex
+      failed = true
       # Not the block's error: COMMIT (or a savepoint's RELEASE) failed. Undo only what the database surely did not keep.
       rollback_hooks.try &.run if !raised && dialect.commit_refused?(ex)
       observer.try &.failed(ex)
       raise ex
     ensure
       rollback_hooks.try &.run if raised
+      observer.try &.finish # before the commit callbacks, so their time is not the transaction's
+      # This COMMIT made the work durable: not a savepoint, nor a transaction inside one the caller lent.
+      rollback_hooks.try &.committed if !raised && !failed && parent.nil? && !@source.is_a?(BorrowedTransactionSource)
       # Hooks still pending belong to work that was kept (committed, or left by a `return` from the block).
       rollback_hooks.try &.hand_to(parent.try(&.rollback_hooks))
-      observer.try &.finish
     end
 
     # Whether *tx*, or one of the *enclosing* transactions open when it began, was ended (`commit`, `rollback`).
@@ -494,6 +589,19 @@ module CQL
       level = IsolationLevel.parse?(isolation.to_s) || raise ArgumentError.new(
         "unknown isolation level #{isolation.inspect}; use :read_uncommitted, :read_committed, :repeatable_read or :serializable")
       transaction(isolation: level, read_only: read_only) { |tx| yield tx }
+    end
+
+    # :nodoc:
+    # Runs the block in a transaction, a savepoint inside an open one, as `transaction` does. On a lent
+    # connection with no transaction of this schema's open, the block runs as is: the caller may have begun
+    # a transaction there, which only they can nest in (bind the transaction object for savepoints).
+    def atomically(&) : Nil
+      if settled_frame || @source.begins_transactions?
+        transaction { yield }
+      else
+        @source.validate!
+        yield
+      end
     end
 
     def transaction(tx : DB::Transaction, &)
@@ -511,10 +619,18 @@ module CQL
     private def open_transaction(parent : TransactionFrame?, before_begin : String?, &)
       if parent
         parent.transaction.transaction { |tx| yield tx }
-      elsif before_begin
-        @source.transaction(before_begin) { |tx| yield tx }
       else
-        @source.transaction { |tx| yield tx }
+        pin = @source.pin_transaction
+        begin
+          source = @source.pick(pin.try(&.role))
+          if before_begin
+            source.transaction(before_begin) { |tx| yield tx }
+          else
+            source.transaction { |tx| yield tx }
+          end
+        ensure
+          @source.unpin_transaction(pin) if pin
+        end
       end
     end
 
@@ -585,15 +701,17 @@ module CQL
     # end
     # ```
     #
-    def table(name : Symbol, as as_name : Symbol? = nil, &)
+    def table(name : Symbol, as as_name : Symbol? = nil, comment : String? = nil, &)
       table = Table.new(name, self, as_name.try(&.to_s))
+      table.table_comment = comment
       with table yield
       @tables[name] = table
       table
     end
 
-    def table(name : Symbol, as as_name : String? = nil, &)
+    def table(name : Symbol, as as_name : String? = nil, comment : String? = nil, &)
       table = Table.new(name, self, as_name || "")
+      table.table_comment = comment
       with table yield
       @tables[name] = table
       table
@@ -611,7 +729,7 @@ module CQL
     # **Example**
     # ```
     # schema.alter :users do
-    #   drop_column :age
+    #   remove_column :age
     # end
     # ```
     #
@@ -619,18 +737,85 @@ module CQL
     # The restore puts back the whole declaration as it was before this `alter`, so it also undoes another fiber's
     # uncommitted `alter` of the same table.
     def alter(table_name : Symbol, &)
-      table = tables[table_name]? || raise Error.new("Table '#{table_name}' not found")
+      alter_with(table_name) { |alter_table| with alter_table yield }
+    end
 
-      ddl_transaction do
-        on_rollback(&table.declaration_snapshot)
-        alter_table = AlterTable.new(table, self)
-        with alter_table yield
-        statements = alter_table.statements(new_generator)
+    # :nodoc:
+    # A proc that puts every table declaration back as it is now (tables added since are dropped from the schema),
+    # for a migrator that runs the same migrations once per shard from the same starting declarations.
+    def declarations_snapshot : ->
+      tables = @tables.dup
+      restores = tables.each_value.map(&.declaration_snapshot).to_a
+      -> do
+        restores.each(&.call)
+        @tables.clear
+        tables.each { |name, table| @tables[name] = table }
+        nil
+      end
+    end
 
+    # :nodoc:
+    # `alter`, with the `AlterTable` handed to the block instead of being its receiver.
+    def alter_with(table_name : Symbol, & : AlterTable ->)
+      table = fetch_table(table_name)
+      require_transactional_ddl!
+
+      restore = table.declaration_snapshot
+      alter_table = AlterTable.new(table, self)
+      statements = begin
+        yield alter_table
+        outside = alter_table.outside_transaction?(dialect)
+        require_no_transaction!("a concurrent index change") if outside
+        alter_table.statements(new_generator)
+      rescue ex
+        # Nothing has run yet, so the declaration goes back on every dialect, also where DDL has no transaction.
+        restore.call
+        raise ex
+      end
+
+      registered = false
+      begin
+        run_ddl(statements, outside) { on_rollback(&restore); registered = true }
+      rescue ex
+        # No statement ran (the transaction never opened, or the first one outside a transaction failed), and no
+        # rollback will put the declaration back.
+        restore.call unless registered
+        raise ex
+      end
+    end
+
+    # :nodoc:
+    # Runs *statements* in a DDL transaction, or one by one without any when *outside_transaction*
+    # (an index built `CONCURRENTLY`). The block runs once: first, inside the transaction when there is one; else
+    # after the first statement has run.
+    def run_ddl(statements : Array(String), outside_transaction : Bool = false, &) : Nil
+      if outside_transaction
+        require_no_transaction!("a concurrent index change")
+        # No transaction undoes these: the block is told once one has run, since from then on the change is partly there.
         with_connection do |connection|
-          statements.each { |sql| connection.exec(sql) }
+          statements.each_with_index do |sql, position|
+            connection.exec(sql)
+            yield if position.zero?
+          end
+        end
+      else
+        ddl_transaction do
+          yield
+          with_connection { |connection| statements.each { |sql| connection.exec(sql) } }
         end
       end
+    end
+
+    # :nodoc:
+    def run_ddl(statements : Array(String), outside_transaction : Bool = false) : Nil
+      run_ddl(statements, outside_transaction) { }
+    end
+
+    # :nodoc:
+    def require_no_transaction!(what : String) : Nil
+      return unless active_transaction
+      raise DialectError.new(dialect.display_name, "#{what} inside a transaction",
+        "In a migration, add disable_ddl_transaction! to the class; elsewhere run it outside schema.transaction.")
     end
 
     # Runs schema changes atomically where DDL is transactional (a SAVEPOINT inside an open
@@ -649,6 +834,34 @@ module CQL
       settled_frame.try { |frame| frame.rollback_hooks << hook }
     end
 
+    # Runs *hook* once the fiber's outermost transaction on this schema commits, and at once when none is open;
+    # hooks run in the order they were added. Dropped when that transaction, or the savepoint the hook was added in,
+    # rolls back, after a COMMIT whose outcome is unknown, and inside a transaction this schema did not begin (a
+    # lent `DB::Transaction`, `transaction(tx)`), whose commit it cannot see. A savepoint the block ended itself
+    # (`tx.rollback`) cannot be told from one it committed (`tx.commit`): its hooks go on to the enclosing
+    # transaction, so roll a savepoint back by raising. A raising hook is logged, not raised: the data is committed.
+    #
+    # ```
+    # AppDB.transaction do
+    #   user.save!
+    #   AppDB.on_commit { Mailer.welcome(user) } # after COMMIT, not if the transaction rolls back
+    # end
+    # ```
+    def on_commit(&hook : ->) : Nil
+      if frame = settled_frame
+        frame.rollback_hooks.on_commit(hook)
+      else
+        RollbackHooks.call_logged("after_commit callback", hook)
+      end
+    end
+
+    # :nodoc:
+    # Runs *hook* when the fiber's innermost open transaction on this schema rolls back (or an enclosing one, once
+    # that savepoint committed), after the `on_rollback` undo steps; dropped outside a transaction.
+    def on_rollback_callback(&hook : ->) : Nil
+      settled_frame.try(&.rollback_hooks.on_rollback_callback(hook))
+    end
+
     # Raises where DDL commits implicitly, because running it inside an open transaction would
     # silently commit the caller's pending work.
     private def require_transactional_ddl! : Nil
@@ -656,9 +869,17 @@ module CQL
       raise DialectError.new(dialect.display_name, "schema changes inside a transaction", "Run it outside the transaction.")
     end
 
+    # The declared table *name*. Raises `CQL::UnknownTableError`, which names the declared tables and the
+    # closest one, when there is none; `tables[name]?` answers nil instead. *model* is the model bound to
+    # the table, for the message.
+    def fetch_table(name : Symbol | String, model : String? = nil) : Table
+      found = name.is_a?(Symbol) ? tables[name]? : tables.find { |declared, _| declared.to_s == name }.try(&.last)
+      found || raise UnknownTableError.new(name.to_s, @name.to_s, tables.keys.map(&.to_s), model)
+    end
+
     macro method_missing(call)
       def {{call.id}}
-        tables[:{{call.id}}]
+        fetch_table(:{{call.id}})
       end
     end
   end

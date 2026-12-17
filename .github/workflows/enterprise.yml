@@ -104,7 +104,7 @@ jobs:
           docker exec cql-v1-mysql mysql -uroot -pcql-validation-only -e "UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_transactions_current'; GRANT SELECT ON performance_schema.* TO 'cql'@'%';"
           for i in {1..60}; do docker exec cql-v1-crdb cockroach sql --insecure --host=127.0.0.1:26257 -e 'SELECT 1' && break; sleep 1; done
           docker exec cql-v1-crdb cockroach sql --insecure --host=127.0.0.1:26257 -e 'SELECT 1'
-      - name: Live optimistic locking, savepoints and isolation (no skips)
+      - name: Live optimistic locking, savepoints, isolation and the migration DSL (no skips)
         shell: bash
         run: |
           status=0
@@ -112,6 +112,8 @@ jobs:
             echo "::group::$1"
             CQL_ENTERPRISE_DIALECT="$1" CQL_ENTERPRISE_URL="$2" crystal spec validation/dialect_spec.cr \
               || { echo "::error::the dialect spec failed for $1"; status=1; }
+            CQL_ENTERPRISE_DIALECT="$1" CQL_ENTERPRISE_URL="$2" crystal spec validation/migration_dsl_live_spec.cr \
+              || { echo "::error::the migration DSL failed live on $1"; status=1; }
             echo "::endgroup::"
           }
           dialect sqlite "sqlite3:///tmp/cql-v1.db"

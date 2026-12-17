@@ -122,6 +122,11 @@ module Expression
       ConditionBuilder.new(GeoWithin.new(self, longitude, latitude, meters.to_f))
     end
 
+    # Equal to *value*, ignoring letter case: `LOWER(column) = LOWER(?)`.
+    def eq_ignore_case(value : String) : ConditionBuilder
+      ConditionBuilder.new(EqualsIgnoreCase.new(self, value))
+    end
+
     # Case-insensitive LIKE (ILIKE where the database has it).
     def ilike(pattern : String) : ConditionBuilder
       ConditionBuilder.new(Like.new(self, pattern, insensitive: true))
@@ -171,6 +176,48 @@ module Expression
   enum OrderDirection
     ASC
     DESC
+  end
+
+  # Where NULLs sort, when an ordering says so (`NULLS FIRST` / `NULLS LAST`).
+  enum NullsOrder
+    First
+    Last
+  end
+
+  # How one ORDER BY term sorts: its direction, where NULLs go, and, for `in_order_of`, the values in the order
+  # they rank (`CASE column WHEN v1 THEN 0 WHEN v2 THEN 1 ... END`).
+  struct Ordering
+    getter direction : OrderDirection
+    getter nulls : NullsOrder?
+    getter values : Array(DB::Any)?
+
+    def initialize(@direction : OrderDirection = OrderDirection::ASC, @nulls : NullsOrder? = nil, @values : Array(DB::Any)? = nil)
+      raise ArgumentError.new("An ordering by a value list cannot also place NULLs") if @nulls && @values
+    end
+
+    def self.asc : self
+      new(OrderDirection::ASC)
+    end
+
+    def self.desc : self
+      new(OrderDirection::DESC)
+    end
+
+    # `:asc`, `:desc`, and each with `_nulls_first` or `_nulls_last` (`:desc_nulls_last`), in any case.
+    def self.parse(spec : Symbol | String) : self
+      text = spec.to_s.downcase
+      direction, separator, nulls = text.partition("_nulls_")
+      unless direction.in?("asc", "desc") && (separator.empty? ? nulls.empty? : nulls.in?("first", "last"))
+        raise ArgumentError.new("Unknown order #{spec.inspect}: use :asc or :desc, optionally with _nulls_first or _nulls_last")
+      end
+      new(OrderDirection.parse(direction), nulls.empty? ? nil : NullsOrder.parse(nulls))
+    end
+
+    # The opposite order: the direction flipped, and NULLs moved to the other end.
+    def reversed : self
+      flipped = direction.asc? ? OrderDirection::DESC : OrderDirection::ASC
+      Ordering.new(flipped, nulls.try { |placement| placement.first? ? NullsOrder::Last : NullsOrder::First }, values)
+    end
   end
 
   enum JoinType

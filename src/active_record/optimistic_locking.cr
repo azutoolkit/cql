@@ -57,10 +57,16 @@ module CQL
         class_getter version_column : Symbol = {{version_column}}
 
         # Update a record using optimistic locking
-        def self.update_with_lock!(record : {{@type.id}})
+        def self.update_with_lock!(record : self)
+          record.check_writable!("update")
           raise CQL::Error.new("Record must be persisted for optimistic locking") if record.new_record?
           if record.responds_to?(:stamp_deferred_update)
             return record unless record.changed?
+            record.ensure_exact_decimals!(record.changed_columns.keys)
+          else
+            record.ensure_exact_decimals!
+          end
+          if record.responds_to?(:stamp_deferred_update)
             record.stamp_deferred_update(record.changed_columns)
           end
           lock_version_col = :{{version_column.id}}
@@ -69,12 +75,14 @@ module CQL
           raise CQL::Error.new("Version value missing for optimistic locking") if current_version.nil?
 
           # The key only scopes the row, and the lock writes the next version itself
-          attrs = record.attributes
-          attrs.delete(primary_key_column)
+          attrs = record.without_shard_key(record.without_counter_caches(record.writable_attributes))
+          attrs.delete(primary_key_column) unless composite_primary_key?
           attrs.delete(lock_version_col)
 
           begin
-            record.persistence_model.update_of(record.id!).set(attrs).with_optimistic_lock(current_version, lock_version_col).commit
+            cql_update_writing_parents(record.persistence_model.binding, record.id!, attrs) do
+              record.persistence_model.update_of(record.id!).set(attrs).with_optimistic_lock(current_version, lock_version_col).commit
+            end
           rescue CQL::OptimisticLockError
             raise CQL::OptimisticLockError.new(model_class: name, id: record.id.as?(DB::Any | UUID), expected_version: current_version)
           end
@@ -89,9 +97,12 @@ module CQL
 
         # Override the standard update! method to use optimistic locking
         def update!
-          updated = persistence_model.update_with_lock!(self)
-          self.attributes(updated.attributes)
-          self.clear_changes! if self.responds_to?(:clear_changes!)
+          check_writable!("update")
+          saving_changes do
+            updated = persistence_model.update_with_lock!(self)
+            cql_assign_stored(updated.attributes)
+            _cql_loaded! # a composite key's row has its current values now
+          end
           self
         end
 

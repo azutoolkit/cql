@@ -38,6 +38,12 @@ module CQL
     @@config_mutex = CQL::Compat::Mutex.new
     @@config_instance : Config? = nil
 
+    # See `Config#strict_loading_violation`.
+    enum StrictLoadingViolation
+      Raise
+      Log
+    end
+
     # The settings `CQL.configure` yields. Read them back with `CQL.config`.
     class Config
       # Primary database connection URL
@@ -66,6 +72,10 @@ module CQL
       # Shortcut for log level (maps to logger.level)
       property log_level : Log::Severity = Log::Severity::Info
 
+      # Environments (compared whatever their case) in which a task that destroys data (`CQL::Database.drop`)
+      # raises `CQL::ProtectedEnvironmentError` unless `CQL_ALLOW_DESTRUCTIVE=1` is set.
+      property protected_environments : Array(String) = ["production"]
+
       # Directory containing schema files
       property schema_dir : String = "src/schemas"
 
@@ -79,7 +89,7 @@ module CQL
       property schema_name : Symbol = :app_schema
 
       # Database table for tracking migrations
-      property migrations_table : Symbol = :schema_migrations
+      property migrations_table : Symbol = :cql_schema_migrations
 
       # Auto-load model files on startup
       property auto_load : Bool = true
@@ -109,6 +119,14 @@ module CQL
 
       # Enable performance monitoring and tracking
       property monitor_performance : Bool = false
+
+      # The secret models sign `signed_id` tokens with (at least 32 bytes). Read it from the environment, never from
+      # the source: anyone who has it can make a token for any record.
+      property signed_id_secret : String? = nil
+
+      # What a strict record does when it reads an association that was not preloaded: raise
+      # `CQL::StrictLoadingViolationError` (the default), or log a warning on "cql.strict_loading" and read it.
+      property strict_loading_violation : StrictLoadingViolation = StrictLoadingViolation::Raise
 
       # Centralized cache configuration (use config.cache.* to configure)
       getter cache : CacheConfig = CacheConfig.new
@@ -190,7 +208,7 @@ module CQL
         when .starts_with?("sqlite3:")
           Adapter::SQLite
         else
-          raise ArgumentError.new("Unsupported database URL: #{db}")
+          raise ArgumentError.new("Unsupported database URL: #{Configure::DatabaseURLBuilder.redacted(db)}")
         end
       end
 
@@ -267,7 +285,6 @@ module CQL
             schema_path: File.join(schema_dir, "production_schema.cr"),
             schema_class: :ProductionSchema,
             schema_name: :production_schema,
-            migrations_table: :schema_migrations,
             auto_sync: false
           )
         when "test"
@@ -275,7 +292,6 @@ module CQL
             schema_path: File.join(schema_dir, "test_schema.cr"),
             schema_class: :TestSchema,
             schema_name: :test_schema,
-            migrations_table: :test_migrations,
             auto_sync: true
           )
         when "development"

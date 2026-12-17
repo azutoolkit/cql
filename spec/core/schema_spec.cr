@@ -237,7 +237,7 @@ describe CQL::Schema do
         end
       end
 
-      expect_raises(CQL::Schema::Error, "Table 'non_existent' not found") do
+      expect_raises(CQL::UnknownTableError, "declares no table :non_existent") do
         schema.alter(:non_existent) do
           add_column :email, String
         end

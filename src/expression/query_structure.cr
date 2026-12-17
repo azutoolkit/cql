@@ -20,6 +20,9 @@ module Expression
     getter? recursive : Bool
     getter distinct_on : Array(BaseColumn)
     getter lock : RowLock?
+    # Set by `CQL::Query#build` only when the query has them, so a plain build allocates nothing for them.
+    property annotations : Array(String)? = nil
+    property optimizer_hints : Array(String)? = nil
 
     def initialize(
       @columns : Array(BaseColumn),
@@ -132,13 +135,9 @@ module Expression
 
   class OrderBy < Node
     # Use Hash for efficient lookups - optimized for memory
-    getter orders : Hash(BaseColumn, OrderDirection)
+    getter orders : Hash(BaseColumn, Ordering)
 
-    def initialize(@orders : Hash(BaseColumn, OrderDirection))
-    end
-
-    def initialize(orders : Hash(Column, OrderDirection))
-      @orders = orders.transform_keys(&.as(BaseColumn))
+    def initialize(@orders : Hash(BaseColumn, Ordering))
     end
 
     def accept(visitor : Visitor)

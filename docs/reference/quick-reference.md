@@ -144,7 +144,7 @@ end
 
 | Macro | Signature | Defaults |
 | :--- | :--- | :--- |
-| `belongs_to` | `belongs_to :user, User, :user_id, optional: true` | optional (reader returns `User?`) |
+| `belongs_to` | `belongs_to :user, User` (key `:user_id`; name another as the third argument) | optional (reader returns `User?`) |
 | `has_one` | `has_one :profile, Profile, :user_id, dependent: :destroy` | `dependent: :destroy`; also `:delete`, `:nullify` |
 | `has_many` | `has_many :posts, Post, :user_id, dependent: :nullify` | `dependent: :nullify`; also `:destroy`, `:delete_all`, `:restrict_with_error`; `foreign_key:` may be named |
 | `many_to_many` | `many_to_many :tags, Tag, join_through: PostTag` | `dependent: :nullify`; also `:destroy`, `:delete_all` |
@@ -161,7 +161,7 @@ grace.save                        # => true; validates, runs callbacks, sets id 
 grace.name = "Grace H."
 grace.save!                       # raises CQL::RecordInvalid if invalid, RecordNotSaved if a callback halts
 grace.valid?                      # => true
-grace.errors                      # => [] of CQL::ActiveRecord::Validations::Error
+grace.errors.empty?               # => true
 
 User.find(ada.id!)                # => User?
 User.find!(ada.id!)               # raises DB::NoResultsError when missing
@@ -189,7 +189,8 @@ User.where("lower(email) = ?", "grace@example.com").all
 User.query.joins(:posts) { posts.published == true }.order_by(created_at: :desc).select(:id, :name).to_a
 User.page(2, per_page: 20)                 # Array(User)
 User.preload(:posts).all                   # has_many, belongs_to, has_one
-User.where(active: true).pluck(:email, as: String)
+User.where(active: true).pluck { email }    # Array(String), typed from the model
+User.order_by(id: :asc).pluck { {id, name} } # Array({Int64, String})
 User.active.adults.all                     # scopes chain
 User.where(active: true).find_each(batch_size: 1000) { |user| user.name }
 ```

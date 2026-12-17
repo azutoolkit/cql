@@ -41,7 +41,7 @@ User.update!(1, name: "Direct Update")                     # => DB::ExecResult
 
 User.update!(1, age: "31")      # CQL::Error: Invalid type for column age: expected Int32, got String
 User.update!(1, age: 31_i64)    # CQL::Error: Invalid type ... expected Int32, got Int64
-User.update!(1, nickname: "x")  # CQL::Error: Unknown column: nickname
+User.update!(1, nickname: "x")  # CQL::UnknownColumnError: Table :users declares no column :nickname ...
 
 user.touch                      # => true; UPDATE users SET updated_at = ? WHERE users.id = ?
 User.touch_all([1_i64, 2_i64])  # => 2
@@ -57,6 +57,28 @@ rescue it where a concurrent delete is expected. An `UPDATE` that reports 0 rows
 checked with a locking lookup of the row first, best effort outside a transaction. With dirty tracking, a record with
 no changes sends no `UPDATE`, so a deleted row goes unnoticed.
 
+## Change a Few Columns in Place
+
+`update_columns` sets the given columns on the record and writes those columns, and only those, to its row: no
+validations, callbacks, timestamps or optimistic lock. `increment`, `decrement` and `toggle` change a number or a
+flag in memory; their `!` forms also write it, a counter in one statement that adds to the stored value, so
+concurrent increments all count:
+
+```crystal
+user.update_columns(name: "Ada", last_seen_at: Time.utc) # UPDATE users SET name = ?, last_seen_at = ? WHERE users.id = ?
+user.update_column(:name, "Ada")
+post.increment!(:views)                                 # UPDATE posts SET views = COALESCE(views, 0) + ? WHERE posts.id = ?
+post.decrement!(:stock, by: 2)
+post.toggle!(:published)                                # writes the new value; toggle! runs no callbacks
+post.increment(:views).views                            # in memory only
+```
+
+They raise for a record that is not saved, `CQL::RecordNotFound` when its row is gone, `CQL::UnknownColumnError` for
+an attribute that is not a column, and `ArgumentError` for an attribute of another type (`increment(:title)`); the
+`!` forms then leave the record as it was. As with `attributes`, a value of another type than the attribute's is not
+assigned (`update_columns(views: "x")` writes the current views). The keys of `update_columns(name: ...)` are checked when the program
+compiles, the names given to the others when the call runs. With dirty tracking, the written columns count as saved.
+
 ## Update Many Rows
 
 ```crystal
@@ -70,10 +92,48 @@ User.update_by({:role => "guest"} of Symbol => DB::Any, {:active => false} of Sy
 # UPDATE users SET active = ? WHERE users.role = ?
 
 User.update_all({:active => true} of Symbol => DB::Any)
-# UPDATE users SET active = ?   (every row)
+# UPDATE users SET active = ?   (every row, soft-deleted ones too)
 ```
 
 One statement, no validations, no callbacks, no `updated_at`. Each returns a `DB::ExecResult`.
+
+On a relation, `update_all` takes keyword values and changes only the rows the relation selects, again with no
+validations, callbacks or `updated_at`; it returns how many rows changed (`Int64`):
+
+```crystal
+User.where { age > 65 }.update_all(retired: true)            # => 12
+User.order_by(created_at: :asc).limit(100).update_all(tier: "early")
+User.joins(:posts) { posts.flagged == true }.update_all(active: false)
+user.posts.update_all(published: false)                       # the user's posts only
+User.update_all(active: true)                                 # every row the model's query selects
+```
+
+It reads the selected keys through the relation (conditions, joins, order, limit), then updates by key, one
+`UPDATE` per chunk of keys that fits the bind limit; each chunk is its own statement, so wrap the call in
+`User.transaction { ... }` for all or nothing. Values are `DB::Any` (pass a UUID as `.to_s`). A column the table does
+not declare raises `CQL::UnknownColumnError` even when no row is selected, and setting the primary key raises
+`ArgumentError`. A soft-deletable model's query skips deleted rows, so `Post.update_all(...)` leaves them
+alone; an association does not filter them (add `where(deleted_at: nil)`). The update goes by the keys read: a row
+inserted in between is not changed, and a row changed in between is updated even if it no longer matches. Run it in
+a transaction at a stricter isolation level when that matters.
+
+## Increment Counters
+
+`update_counters` adds to columns in the database (`views = COALESCE(views, 0) + ?`), so two processes incrementing
+at once both count; a NULL counts as 0 and a negative amount subtracts. Like `update_all`, it skips validations,
+callbacks and timestamps, selects rows the same way, and returns how many changed. Records already loaded keep
+their old value until `reload!`; a table's version column (optimistic locking) goes up by one, so saving such a stale
+record raises instead of writing the old counts back. Each row is changed atomically, but the relation's conditions
+are not checked again in the `UPDATE` (`where("stock > 0").update_counters(stock: -1)` can still go below zero under
+concurrency), and only number columns are accepted:
+
+```crystal
+Post.update_counters(post.id!, comments_count: 1)                # one key, or an array of keys
+Post.where(id: ids).update_counters(views: 1, flags: -1)        # the rows a relation selects
+Post.increment_counter(:views, post.id!)                        # by: 1 unless given
+Post.decrement_counter(:stock, [a.id!, b.id!], by: 2)
+AppDB.update.table(:posts).increment(views: 1).where(id: 7).commit # on CQL::Update
+```
 
 ## Update Only Changed Columns
 

@@ -49,7 +49,7 @@ users.delete(id)
 | `update(id, **fields)`, `update(id, hash)`, `update_by(where_hash, attrs_hash)`, `update_all(hash)`, `delete(id)`, `delete_by(**fields)`, `delete_all` | `DB::ExecResult` |
 | `query`, `insert`, `update`, `delete` | a `CQL::Query`, `Insert`, `Update` or `Delete` already scoped to the table |
 
-CQL uses this class itself: the migrator stores its version rows through `CQL::Repository(CQL::MigrationRecord, Int32)`.
+CQL uses this class itself: the migrator stores its version rows through `CQL::Repository(CQL::MigrationRecord, Int32)`. It works on `CQL::Query` and takes no model, so it is kept as it is and grows no query methods: for typed queries, scopes and associations use a model.
 
 {% hint style="warning" %}
 `build(hash)` calls `T.new(hash)`, so it compiles only when `T` has an initializer that takes a `Hash(Symbol, DB::Any)`.

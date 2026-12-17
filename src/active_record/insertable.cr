@@ -25,7 +25,9 @@ module CQL
     # ```
     module Insertable
       macro included
-        # Find a record by attributes or create it if not found
+        # Find a record by attributes or create it if not found, through the model's query (its default scope's
+        # equality conditions are given to the new record). It is inserted as `create!` does, without
+        # validations or callbacks. See `QueryBuilder#find_or_create_by`.
         # - **@param** attributes [NamedTuple] The attributes to match, and to create with
         #   (an overload takes a `Hash(Symbol, DB::Any)`)
         # - **@return** [{{@type.id}}] The found or created record
@@ -35,12 +37,12 @@ module CQL
         # ```
         # user = User.find_or_create_by(name: "Alice", email: "alice@example.com")
         # ```
-        def self.find_or_create_by(**attributes) : {{@type.id}}
-          find_by(**attributes) || create!(**attributes)
+        def self.find_or_create_by(**attributes) : self
+          query.find_or_create_by(**attributes)
         end
 
-        def self.find_or_create_by(attributes : Hash(Symbol, DB::Any)) : {{@type.id}}
-          find_by(attributes) || create!(attributes)
+        def self.find_or_create_by(attributes : Hash(Symbol, DB::Any)) : self
+          query.find_or_create_by(attributes)
         end
 
         # Inserts *rows* with multi-row INSERT statements and returns the number inserted.
@@ -56,7 +58,7 @@ module CQL
         end
 
         def self.insert_all(rows : Array(NamedTuple), batch_size : Int32? = nil) : Int64
-          insert_all(rows.map { |row| row.to_h.transform_values(&.as(DB::Any)) }, batch_size)
+          insert_all(rows.map { |row| cql_bindings(row) }, batch_size)
         end
 
         # Like `insert_all`, but a row whose *on_conflict* columns match an existing row updates it:
@@ -71,11 +73,12 @@ module CQL
         # ```
         def self.upsert_all(rows : Array(Hash(Symbol, DB::Any)), on_conflict : Symbol | Array(Symbol), update : Array(Symbol)? = nil, batch_size : Int32? = nil) : Int64
           target = on_conflict.is_a?(Symbol) ? [on_conflict] : on_conflict
-          _bulk_insert(rows, CQL::ActiveRecord::BulkInsert::Conflict.new(target, update)).call(batch_size)
+          kept = inheritance_column.try { |column| [column] } || [] of Symbol
+          _bulk_insert(rows, CQL::ActiveRecord::BulkInsert::Conflict.new(target, update, kept)).call(batch_size)
         end
 
         def self.upsert_all(rows : Array(NamedTuple), on_conflict : Symbol | Array(Symbol), update : Array(Symbol)? = nil, batch_size : Int32? = nil) : Int64
-          upsert_all(rows.map { |row| row.to_h.transform_values(&.as(DB::Any)) }, on_conflict, update, batch_size)
+          upsert_all(rows.map { |row| cql_bindings(row) }, on_conflict, update, batch_size)
         end
 
         private def self._bulk_insert(rows : Array(Hash(Symbol, DB::Any)), conflict : CQL::ActiveRecord::BulkInsert::Conflict? = nil) : CQL::ActiveRecord::BulkInsert
@@ -86,7 +89,8 @@ module CQL
           {% else %}
             generate_id = nil
           {% end %}
-          CQL::ActiveRecord::BulkInsert.new({{@type.id}}.schema, {{@type.id}}.table, rows, generate_id, conflict, primary_key_column)
+          rows = rows.map { |row| row.dup.tap { |stamped| cql_stamp_inheritance(stamped) } } if cql_sti_names
+          CQL::ActiveRecord::BulkInsert.new(self.schema, self.table, rows, generate_id, conflict, primary_key_columns.first, self.name)
         end
 
         # Create a new record with given attributes and return it as stored, with the values the
@@ -101,15 +105,44 @@ module CQL
         # ```
         # user = User.create!({:name => "Alice", :email => "alice@example.com"} of Symbol => DB::Any)
         # ```
-        def self.create!(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel({{@type.id}})? = nil) : {{@type.id}}
-          # The including model's, which a subclass shares
-          model = context || {{@type.id}}
-          schema = model.schema
-          table = {{@type.id}}.table
-          table_columns = schema.tables[table].columns
-          insertable_attrs = attrs.select { |key, _| key != primary_key_column && table_columns.has_key?(key) }
+        def self.create!(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel(self)? = nil) : self
+          cql_on_shard(context ? nil : cql_shard_for(attrs)) do
+            next _cql_insert_attributes(attrs, context) unless cql_writes_parents?
+            inserted = nil.as(self?)
+            (context || self).schema.atomically do
+              inserted = _cql_insert_attributes(attrs, context).tap(&._cql_write_parents(1_i64))
+            end
+            inserted || raise CQL::Error.new("#{name}: the insert did not finish")
+          end
+        end
 
-          {% if Pk == UUID %}
+        # :nodoc:
+        # The INSERT of `create!(attrs)`; `create!` writes its parents (counter caches, touches) in the same transaction.
+        def self._cql_insert_attributes(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel(self)?) : self
+          # The including model's, which a subclass shares
+          model = context || self
+          schema = model.schema
+          table = self.table
+          table_columns = schema.fetch_table(table, model: self.name).columns
+          {% if Pk < Tuple %}
+            # The key is the caller's: its columns are written as given
+            insertable_attrs = attrs.select { |key, _| table_columns.has_key?(key) }
+          {% else %}
+            insertable_attrs = attrs.select { |key, _| key != primary_key_column && table_columns.has_key?(key) }
+          {% end %}
+          cql_stamp_inheritance(insertable_attrs)
+          fill_secure_tokens(insertable_attrs)
+
+          {% if Pk < Tuple %}
+            missing = primary_key_columns.reject { |column| insertable_attrs.has_key?(column) }
+            raise ArgumentError.new("#{name}.create! needs every primary key column, missing #{missing.join(", ")}") unless missing.empty?
+            values = { {% for type, index in Pk.type_vars %} insertable_attrs[primary_key_columns[{{index}}]], {% end %} }
+            key = begin
+              id_from(values)
+            rescue OverflowError
+              nil
+            end || raise ArgumentError.new("#{name}.create! key #{values} does not fit #{Pk}")
+          {% elsif Pk == UUID %}
             # Stored as a String for SQLite compatibility
             generated_id = UUID.random
             insertable_attrs[primary_key_column] = generated_id.to_s.as(DB::Any)
@@ -119,11 +152,14 @@ module CQL
           {% end %}
 
           insert = CQL::Insert.new(schema).into(table).values(insertable_attrs)
-          return insert.back(table_columns.keys).get!({{@type.id}}).with_binding(context.try(&.binding)) if static_query? && schema.dialect.supports_returning?
+          return insert.back(table_columns.keys).get!(self).with_binding(context.try(&.binding)) if static_query? && schema.dialect.supports_returning?
 
-          {% if Pk == UUID || Pk == String %}
+          {% if Pk < Tuple %}
             insert.commit
-            model.find!(generated_id)
+            CQL::ActiveRecord::DefaultScope.skip { model.find!(key) }
+          {% elsif Pk == UUID || Pk == String %}
+            insert.commit
+            CQL::ActiveRecord::DefaultScope.skip { model.find!(generated_id) }
           {% else %}
             # Int32/Int64 - use database auto-increment
             pk_id = insert.last_insert_id(as: Pk)
@@ -132,9 +168,9 @@ module CQL
               if pk_id > Int32::MAX || pk_id < Int32::MIN
                 raise CQL::Error.new("Primary key overflow: #{pk_id} exceeds Int32 range")
               end
-              model.find!(pk_id.to_i32)
+              CQL::ActiveRecord::DefaultScope.skip { model.find!(pk_id.to_i32) }
             {% else %}
-              model.find!(pk_id.as(Pk))
+              CQL::ActiveRecord::DefaultScope.skip { model.find!(pk_id.as(Pk)) }
             {% end %}
           {% end %}
         end
@@ -148,10 +184,9 @@ module CQL
         # ```
         # user = User.create!(name: "Alice", email: "alice@example.com")
         # ```
-        def self.create!(**fields) : {{@type.id}}
-          attrs = {} of Symbol => DB::Any
-          fields.each { |key, value| attrs[key] = value.as(DB::Any) }
-          create!(attrs)
+        def self.create!(**fields) : self
+          CQL::ActiveRecord::ColumnCheck.keys!(self, fields, CQL::ActiveRecord::ColumnCheck::Inserted)
+          create!(cql_bindings(fields))
         end
 
         # Insert a model instance, without validations or callbacks, and set its new id
@@ -164,25 +199,54 @@ module CQL
         # user = User.new(name: "Alice", email: "alice@example.com")
         # User.create!(user)
         # ```
-        def self.create!(record : {{@type.id}}) : {{@type.id}}
+        def self.create!(record : self) : self
+          record.cql_on_record_shard do
+            next _cql_insert_record(record) unless cql_writes_parents?
+            inserted = nil.as(self?)
+            record.persistence_schema.atomically do
+              inserted = _cql_insert_record(record).tap(&._cql_write_parents(1_i64))
+            end
+            inserted || raise CQL::Error.new("#{name}: the insert did not finish")
+          end
+        end
+
+        # :nodoc:
+        # The INSERT of `create!(record)`; `create!` writes its parents (counter caches, touches) in the same transaction.
+        def self._cql_insert_record(record : self) : self
+          record.check_writable!("create")
+          record.cql_normalize_attributes!
+          record.fill_secure_tokens!
           undo_insert = record.persistence_snapshot
-          attrs = record.attributes
-          attrs.delete(primary_key_column)
+          record.cql_stamp_inheritance!
+          schema = record.persistence_schema
+          record.ensure_exact_decimals!
+          attrs = record.writable_attributes
+          {% unless Pk < Tuple %}
+            attrs.delete(primary_key_column)
+          {% end %}
 
           # Filter out ignored fields (fields not in the database schema)
-          schema = record.persistence_schema
-          table = {{@type.id}}.table
-          table_columns = schema.tables[table].columns.keys
+          table = self.table
+          table_columns = schema.fetch_table(table, model: self.name).columns.keys
           filtered_attrs = attrs.select { |key, _| table_columns.includes?(key) }
 
-          {% if Pk == UUID %}
+          {% if Pk < Tuple %}
+            # The key's columns are the record's own properties, written with the others
+            CQL::Insert
+              .new(record.persistence_schema)
+              .into(self.table)
+              .values(filtered_attrs)
+              .commit
+
+            record.id = record.primary_key_value
+          {% elsif Pk == UUID %}
             # Generate UUID before insert, store as String for SQLite compatibility
             generated_id = UUID.random
             filtered_attrs[primary_key_column] = generated_id.to_s.as(DB::Any)
 
             CQL::Insert
               .new(record.persistence_schema)
-              .into({{@type.id}}.table)
+              .into(self.table)
               .values(filtered_attrs)
               .commit
 
@@ -194,7 +258,7 @@ module CQL
 
             CQL::Insert
               .new(record.persistence_schema)
-              .into({{@type.id}}.table)
+              .into(self.table)
               .values(filtered_attrs)
               .commit
 
@@ -203,7 +267,7 @@ module CQL
             # Int32/Int64 - use database auto-increment
             id = CQL::Insert
               .new(record.persistence_schema)
-              .into({{@type.id}}.table)
+              .into(self.table)
               .values(filtered_attrs)
               .last_insert_id(as: Pk)
 
@@ -219,7 +283,8 @@ module CQL
 
           # A rollback deletes the row, so the record becomes unsaved again and a later `save!` inserts it
           schema.on_rollback(&undo_insert)
-          record.as({{@type.id}})
+          record._cql_store_shard_key!
+          record.as(self)
         end
 
         # :nodoc:
@@ -237,16 +302,15 @@ module CQL
         end
 
         # Validate this record as `:create` and insert it, with its timestamps set as `save` sets them
-        # (`set_timestamps!` comes from `Persistence`); no callbacks run.
+        # (`set_timestamps!` comes from `Persistence`) and its `has_secure_token` attributes filled; no callbacks run.
         # - **@return** [{{@type.id}}] The record, with its new id
         # - **@raise** [CQL::RecordInvalid] If validation fails
         def create!
           set_timestamps!
+          fill_secure_tokens!
           validate!(:create)
 
-          # Create the record using the class method
-          record = {{@type.id}}.create!(self)
-          self.id = record.id!
+          saving_changes { self.id = self.class.create!(self).id! }
           self
         end
       end

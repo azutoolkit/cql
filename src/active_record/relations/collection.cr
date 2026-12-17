@@ -30,6 +30,11 @@ module CQL::ActiveRecord::Relations
     @target_table : Symbol
     @loaded : Bool = false
     @dependent : Symbol = :nullify
+    # Records `build` made, kept for the owner's save to save (`autosave: true` only)
+    @built : Array(Target) = [] of Target
+    # Loaded records nested attributes marked with `_destroy`, deleted by the owner's save
+    @destroying : Array(Target) = [] of Target
+    @strict_reads : {String, String}? = nil
 
     # Initialize the collection class for a one-to-many relationship
     # - **param** : key (Symbol) - The foreign key in the target table (e.g., :user_id)
@@ -38,6 +43,13 @@ module CQL::ActiveRecord::Relations
     # - **param** : query (CQL::Query) - Base query; the collection scopes it to the parent and operations run on clones of it
     # - **param** : auto_load (Bool) - Whether to automatically load associated records
     # - **param** : dependent (Symbol) - Dependency handling strategy
+    # - **param** : polymorphic ({Symbol, String}) - For `has_many ..., as:`, the target's type column and the value
+    #   naming the parent's model in it: the collection reads, writes and clears both columns
+    # - **param** : inverse (Proc(Target, Target)) - Sets the owner on each record the collection loads or builds (the
+    #   inverse association), returning the record
+    # - **param** : autosave (Bool) - Keep what `build` makes in `built`, for the owner's save to save. With it, *id* may
+    #   be nil (an owner not saved yet): the collection is then empty and only builds; what needs the owner's id raises
+    #   `UnsavedRecord`
     # - **return** : Collection(Target, Pk)
     #
     # **Example**
@@ -52,12 +64,15 @@ module CQL::ActiveRecord::Relations
     # ```
     def initialize(
       @key : Symbol,                         # foreign key (e.g., user_id)
-      @id : Pk,                              # parent id value
+      @id : Pk?,                             # parent id value; nil for an owner not saved yet (autosave)
       @cascade : Bool = false,               # delete associated records (deprecated)
       query @base_query : CQL::Query? = nil, # base query; scoped to the parent on first use
       auto_load : Bool = false,              # automatically load records
       @dependent : Symbol = :nullify,        # dependency strategy
       @binding : CQL::Binding? = nil,
+      @polymorphic : {Symbol, String}? = nil, # the type column and this owner's name in it (`has_many ..., as:`)
+      @inverse : Proc(Target, Target)? = nil, # gives a loaded or built record its association back to the owner
+      @autosave : Bool = false,               # keep built records for the owner's save
     )
       @binding ||= @base_query.try(&.schema.binding)
       @target_table = Target.table
@@ -119,8 +134,9 @@ module CQL::ActiveRecord::Relations
     # user.posts.reload
     # ```
     def reload
-      @records = safe_db_operation do
-        query_copy.all(Target)
+      # An owner not saved yet has none
+      @records = @id.nil? ? [] of Target : safe_db_operation do
+        query_builder(query_copy).all.map { |record| with_inverse(record) }
       end
       @loaded = true
       @records
@@ -135,7 +151,16 @@ module CQL::ActiveRecord::Relations
     # Loads records if they haven't been loaded yet
     # - **return** : Array(Target)
     private def load_records
-      reload unless @loaded
+      return if @loaded
+      # An owner not saved yet reads nothing, so it has nothing to refuse
+      @strict_reads.try { |model, association| CQL::ActiveRecord::StrictLoading.violation(model, association) } unless @id.nil?
+      reload
+    end
+
+    # :nodoc:
+    # The owner's model and this association's name while the owner is strict loading (its lazy read is refused),
+    # else nil. The owner's getter sets it each time it hands the collection out.
+    def _strict_reads=(@strict_reads : {String, String}?) : {String, String}?
     end
 
     # Inject preloaded records without database query
@@ -144,7 +169,7 @@ module CQL::ActiveRecord::Relations
     # - **param** : records (Array(Target)) - The preloaded records
     # - **return** : Nil
     def _inject_preloaded(records : Array(Target)) : Nil
-      @records = records
+      @records = records.map { |record| with_inverse(record) }
       @loaded = true
     end
 
@@ -156,9 +181,9 @@ module CQL::ActiveRecord::Relations
     # ```
     # user.posts.ids
     # ```
-    def ids : Array(Pk)
+    def ids
       load_records unless @loaded
-      @records.compact_map(&.id).map(&.as(Pk))
+      @records.compact_map(&.id)
     end
 
     # Adds a record to the collection, as `create(record)` does.
@@ -189,6 +214,7 @@ module CQL::ActiveRecord::Relations
     # ```
     def empty?
       return @records.empty? if @loaded
+      return true if @id.nil?
 
       safe_db_operation { !query_builder(query_copy).exists? }
     end
@@ -198,6 +224,7 @@ module CQL::ActiveRecord::Relations
     # - **return** : Bool
     def exists?(**attributes)
       return !empty? if attributes.empty?
+      return false if @id.nil?
 
       safe_db_operation { query_builder(query_copy).exists?(**attributes) }
     end
@@ -251,6 +278,7 @@ module CQL::ActiveRecord::Relations
     # - **return** : Int64
     def count : Int64
       return @records.size.to_i64 if @loaded
+      return 0_i64 if @id.nil?
 
       safe_db_operation do
         query_copy.count.get(Int64?) || 0_i64
@@ -267,8 +295,10 @@ module CQL::ActiveRecord::Relations
     # user.posts.find(title: "Hello World")
     # ```
     def find(**attributes)
+      CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
+      return [] of Target if @id.nil?
       safe_db_operation do
-        query_copy.where(**attributes).all(Target)
+        query_builder(query_copy.where(**Target.cql_normalized(attributes))).all.map { |record| with_inverse(record) }
       end
     end
 
@@ -276,8 +306,10 @@ module CQL::ActiveRecord::Relations
     # - **param** : attributes (NamedTuple | Hash(Symbol, DB::Any))
     # - **return** : Target?
     def find_by(**attributes)
+      CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
+      return if @id.nil?
       safe_db_operation do
-        query_copy.where(**attributes).first(Target)
+        query_builder(query_copy.where(**Target.cql_normalized(attributes))).first.try { |record| with_inverse(record) }
       rescue DB::NoResultsError
         nil
       end
@@ -294,11 +326,128 @@ module CQL::ActiveRecord::Relations
     # post.save! # => true
     # ```
     def build(**attributes)
-      safe_db_operation do
-        record = Target.new(**attributes).with_binding(binding)
-        record.attributes({@key => @id})
-        record
+      record = new_target(attributes)
+      @built << record if @autosave
+      record
+    end
+
+    # The records `build` made that the owner's next save saves (`has_many ..., autosave: true`), in the order they
+    # were built; empty without autosave. Once that save commits they are among the loaded records, if the collection
+    # was loaded, and no longer here. A struct record here is a copy of the one `build` returned: what is set on that
+    # one after `build` is not saved. A copy of the list.
+    def built : Array(Target)
+      @built.dup
+    end
+
+    # :nodoc:
+    # `accepts_nested_attributes_for`: each row without an `:id` builds a record (unless *reject_if* answers true, or
+    # *allow_destroy* and a true `:_destroy`), each row with one changes the loaded record of that id, or marks it for
+    # deletion when *allow_destroy* and its `:_destroy` is true. Nothing is written: the owner's next save does it.
+    # Every id is checked before any row is applied (`CQL::RecordNotFound` for an id that is not one of the owner's
+    # records, `ArgumentError` for more than *limit* rows or an id in two rows), and a row that raises puts the
+    # collection back as it was.
+    def _assign_nested(rows : Array(Hash(Symbol, DB::Any)), allow_destroy : Bool, limit : Int32?, reject_if : Proc(Hash(Symbol, DB::Any), Bool)?) : Nil
+      if limit && rows.size > limit
+        raise ArgumentError.new("#{Target.name}: at most #{limit} nested records may be given, got #{rows.size}")
       end
+      keyed = rows.select { |row| nested_key(row) }
+      all unless keyed.empty?
+      keys = keyed.compact_map { |row| nested_key(row) }
+      raise ArgumentError.new("#{Target.name}: a nested id may be given in one row only") unless keys.uniq.size == keys.size
+      keys.each do |key|
+        next if @records.any? { |loaded| loaded.id.to_s == key }
+        raise CQL::RecordNotFound.new("#{Target.name}: a nested row names an id that is not among the records of this association")
+      end
+      before = {@built.dup, @records.dup, @destroying.dup}
+      begin
+        rows.each { |row| assign_nested_row(row, allow_destroy, reject_if) }
+      rescue ex
+        @built, @records, @destroying = before
+        raise ex
+      end
+    end
+
+    private def assign_nested_row(row : Hash(Symbol, DB::Any), allow_destroy : Bool, reject_if : Proc(Hash(Symbol, DB::Any), Bool)?) : Nil
+      destroy = allow_destroy && CQL::ActiveRecord::Relations::NestedAttributes.truthy?(row[:_destroy]?)
+      fields = row.reject(:id, :_destroy)
+      unless key = nested_key(row)
+        @built << with_inverse(with_owner(Target.from_hash(fields).with_binding(binding))) unless destroy || reject_if.try(&.call(fields))
+        return
+      end
+      index = @records.index! { |loaded| loaded.id.to_s == key }
+      if destroy
+        @destroying << @records.delete_at(index)
+      else
+        record = @records[index]
+        record.attributes(fields)
+        @records[index] = record
+      end
+    end
+
+    # A row's `:id` as text, nil when it has none (or a blank one)
+    private def nested_key(row : Hash(Symbol, DB::Any)) : String?
+      key = row[:id]?.to_s.strip
+      key.empty? ? nil : key
+    end
+
+    # The loaded records that `accepts_nested_attributes_for` marked with `_destroy`, deleted by the owner's next save.
+    def marked_for_destruction : Array(Target)
+      @destroying.dup
+    end
+
+    # :nodoc:
+    # Drops the loaded records, read again on next access; the records built stay built.
+    def _forget_loaded : Nil
+      @loaded = false
+      @records = [] of Target
+    end
+
+    # :nodoc:
+    # Points a collection made for a new owner at the owner's id, once the owner has one without the save that would
+    # have done it (`create!` runs no callbacks). The records still built stay built.
+    def _adopt(owner_id : Pk?) : self
+      if @id.nil? && owner_id
+        @id = owner_id
+        @scoped_query = nil
+        @loaded = false
+      end
+      self
+    end
+
+    # :nodoc:
+    # The owner's save: points the collection at *owner_id*, deletes the records nested attributes marked (`delete!`,
+    # with callbacks and `dependent:`), then yields each built record and each loaded one with the owner's key set; the
+    # block saves it if it must and answers whether that worked and the record. Stops at the first that did not. When
+    # *schema*'s transaction commits, the built records join the loaded ones; when it rolls back, the collection is
+    # put back as it was.
+    def _autosave(schema : CQL::Schema, saved_id : Pk, & : Target -> {Bool, Target}) : Bool
+      return true if @id == saved_id && @built.empty? && @records.empty? && @destroying.empty?
+      before = {@id, @scoped_query, @built.dup, @records.dup, @destroying.dup}
+      schema.on_rollback { @id, @scoped_query, @built, @records, @destroying = before }
+      @id = saved_id
+      @scoped_query = nil
+      # Deletes first, so a replaced row frees its unique values; a deleted record leaves the queue at once
+      while marked = @destroying.first?
+        deleted = begin
+          marked.delete!
+        rescue ex : BaseRelation::RelationError
+          raise NestedAttributes::DeleteRefused.new(ex.message)
+        end
+        return false unless deleted
+        @destroying.shift
+      end
+      {@built, @records}.each do |records|
+        records.each_with_index do |record, index|
+          saved, records[index] = yield with_inverse(with_owner(record))
+          return false unless saved
+        end
+      end
+      schema.on_commit do
+        # A record saved and loaded meanwhile is listed once
+        @built.each { |record| @records << record unless @records.any? { |loaded| loaded.id == record.id } } if @loaded
+        @built = [] of Target
+      end
+      true
     end
 
     # Creates a new record with the given attributes and saves it
@@ -312,7 +461,7 @@ module CQL::ActiveRecord::Relations
     # user.posts.create(title: "Hello World")
     # ```
     def create(**attributes)
-      record = build(**attributes)
+      record = new_target(attributes, saved_owner: true)
       safe_db_operation do
         record.create!
         # Add to internal array if loaded
@@ -327,11 +476,10 @@ module CQL::ActiveRecord::Relations
     # - **return** : Target
     # - **raise** : RelationError, or CQL::RecordInvalid when a saved record fails its validations
     def create(record : Target)
-      record = record.with_binding(binding)
-      record.attributes({@key => @id})
+      record = with_inverse(with_owner(record.with_binding(binding), saved_owner: true))
       safe_db_operation do
         if record.new_record?
-          record = Target.on(binding).create!(record)
+          record = with_inverse(Target.on(binding).create!(record))
         else
           record.save!
         end
@@ -350,9 +498,9 @@ module CQL::ActiveRecord::Relations
     # user.posts.delete(post) # => true
     # ```
     def delete(record : Target)
+      record.check_writable!("delete")
       record = record.with_binding(binding)
-      record_id = safe_id(record, Pk)
-      delete(record_id)
+      delete(target_record_id(record))
     end
 
     # Delete the associated record from the parent record if it exists
@@ -365,14 +513,9 @@ module CQL::ActiveRecord::Relations
     # post = user.posts.create(title: "Hello World")
     # user.posts.delete(post.id!) # => true
     # ```
-    def delete(id : Pk)
+    def delete(id : Int | String | UUID)
       result = safe_db_operation do
-        CQL::Delete
-          .new(Target.on(binding).schema)
-          .from(Target.table)
-          .where({Target.primary_key_column => bound_id(id), @key => bound_id(@id)})
-          .commit
-          .rows_affected > 0
+        delete_where(owner_values.merge({Target.primary_key_column => bound_id(id)})) > 0
       end
 
       if result && @loaded
@@ -385,14 +528,7 @@ module CQL::ActiveRecord::Relations
     # Delete all associated records
     # - **return** : Int64 - Number of records deleted
     def delete_all : Int64
-      result = safe_db_operation do
-        CQL::Delete
-          .new(Target.on(binding).schema)
-          .from(Target.table)
-          .where({@key => bound_id(@id)})
-          .commit
-          .rows_affected
-      end
+      result = safe_db_operation { delete_where(owner_values) }
 
       if @loaded
         @records.clear
@@ -405,17 +541,15 @@ module CQL::ActiveRecord::Relations
     # - **return** : Int64 - Number of records updated
     def nullify_all : Int64
       result = safe_db_operation do
-        CQL::Update
-          .new(Target.on(binding).schema)
-          .table(Target.table)
-          .set({@key => nil})
-          .where({@key => bound_id(@id)})
+        Target.cql_sti_scoped(CQL::Update.new(Target.on(binding).schema).table(Target.table))
+          .set(cleared_values)
+          .where(owner_values)
           .commit
           .rows_affected
       end
 
       if @loaded
-        @records.each(&.attributes({@key => nil}))
+        @records.each(&.attributes(cleared_values))
         @records.clear # Clear the collection since records are no longer associated
       end
 
@@ -431,53 +565,65 @@ module CQL::ActiveRecord::Relations
     # ```
     # user.posts.ids = [1_i64, 2_i64, 3_i64]
     # ```
-    def ids=(ids : Array(Pk))
+    def ids=(ids : Array)
       safe_db_operation do
         target_key = Expression::Column.new(Target.cql_column(Target.primary_key_column))
         CQL::ActiveRecord::IdChunks.each(ids, Target.adapter.dialect.max_bind_params - 1) do |chunk|
-          CQL::Update.new(Target.on(binding).schema).table(Target.table).set({@key => bound_id(@id)}).where { target_key.in(chunk) }.commit
+          Target.cql_sti_scoped(CQL::Update.new(Target.on(binding).schema).table(Target.table)).set(owner_values).where { target_key.in(chunk) }.commit
         end
         reload
       end
     end
 
-    # Returns a new query for chaining where conditions
-    # - **param** : conditions (NamedTuple | Hash(Symbol, DB::Any))
-    # - **return** : CQL::Query
-    #
-    # **Example**
+    # The association as a relation: a `QueryBuilder(Target)` scoped to the parent record, so every query method
+    # (typed blocks, `order_by`, `joins`, `pluck`, scopes ...) works on it.
     #
     # ```
-    # user.posts.where(title: "Hello").where(published: true).all(Post)
+    # user.posts.query.where { published == true }.order_by(id: :desc).limit(5).all
     # ```
+    def query : CQL::ActiveRecord::Queryable::QueryBuilder(Target)
+      query_builder(query_copy)
+    end
+
+    # The association's rows matching *conditions*, as a relation:
+    # `user.posts.where(title: "Hello").where(published: true).all`.
     def where(**conditions)
-      query_copy.where(**conditions)
+      query.where(**conditions)
     end
 
     # A raw SQL fragment with bound `?` / `:name` values, scoped to this association.
     def where(__sql sql : String, *positional, **named)
-      query_copy.where(sql, *positional, **named)
+      query.where(sql, *positional, **named)
     end
 
-    # Apply a limit to the query
-    # - **param** : limit_count (Int32)
-    # - **return** : CQL::Query
+    # Typed conditions on the target's columns: `user.posts.where { published == true }`.
+    def where(&)
+      query.where { |columns| with columns yield columns }
+    end
+
+    # At most *limit_count* of the association's rows, as a relation.
     def limit(limit_count : Int32)
-      query_copy.limit(limit_count)
+      query.limit(limit_count)
     end
 
-    # Apply an offset to the query
-    # - **param** : offset_count (Int32)
-    # - **return** : CQL::Query
+    # The association's rows after the first *offset_count*, as a relation.
     def offset(offset_count : Int32)
-      query_copy.offset(offset_count)
+      query.offset(offset_count)
     end
 
-    # Order the query results, for example `user.posts.order(created_at: :desc)`
-    # - **param** : order_by (column: direction) - each column with :asc or :desc
-    # - **return** : CQL::Query
+    # The association's rows in this order, as a relation: `user.posts.order(created_at: :desc)`.
     def order(**order_by)
-      query_copy.order(**order_by)
+      query.order(**order_by)
+    end
+
+    # Sets *attrs* on the association's rows, with no validations or callbacks; returns how many changed.
+    def update_all(**attrs) : Int64
+      query.update_all(**attrs)
+    end
+
+    # Order by typed columns; an unknown column does not compile: `user.posts.order_by(created_at: :desc)`.
+    def order_by(**fields)
+      query.order_by(**fields)
     end
 
     # Clears all associated records from the parent record with the association's `dependent:`
@@ -504,7 +650,7 @@ module CQL::ActiveRecord::Relations
           end
         end
       when :delete_all
-        # Delete records without callbacks (more efficient)
+        # One statement, without callbacks (a soft-deletable target is soft deleted, with its callbacks)
         records_affected = delete_all
       when :nullify
         # Set foreign keys to nil
@@ -641,7 +787,7 @@ module CQL::ActiveRecord::Relations
       records.each do |record|
         record = record.with_binding(binding)
         next if includes?(record)
-        record.attributes({@key => @id})
+        record = with_inverse(with_owner(record, saved_owner: true))
         safe_db_operation { record.save! }
         @records << record if record.persisted? # a reload hides a soft-deleted record
       end
@@ -658,7 +804,7 @@ module CQL::ActiveRecord::Relations
       records.each do |record|
         record = record.with_binding(binding)
         if includes?(record)
-          record.attributes({@key => nil})
+          record.attributes(cleared_values)
           safe_db_operation { record.save! }
           @records.reject! { |local_record| local_record.id == record.id }
         end
@@ -667,9 +813,61 @@ module CQL::ActiveRecord::Relations
       @records
     end
 
+    # Deletes the target rows matching *conditions* with one statement. Soft-deletable targets and targets that keep
+    # a counter cache or touch their parent go through their query instead, which sets `deleted_at` or runs their
+    # destroy callbacks.
+    private def delete_where(conditions : Hash(Symbol, DB::Any)) : Int64
+      if Target.responds_to?(:acts_as_paranoid?) || Target.cql_writes_parents?
+        CQL::ActiveRecord::DefaultScope.skip { Target.on(binding).query }.where(conditions).delete_all
+      else
+        Target.cql_sti_scoped(CQL::Delete.new(Target.on(binding).schema).from(Target.table)).where(conditions).commit.rows_affected
+      end
+    end
+
     # Scopes the base query to the parent record; the caller's query is never mutated.
     protected def scope_to_parent(query : CQL::Query) : CQL::Query
-      query.clone.where({@key => bound_id(@id)})
+      query.clone.where(owner_values)
+    end
+
+    # The owner's id; `UnsavedRecord` while the owner is not saved.
+    protected def owner_id : Pk
+      @id || raise UnsavedRecord.new("The owner of this #{Target} collection is not saved: only build is available until it is")
+    end
+
+    # The columns that name the parent: the foreign key, and the type column of a polymorphic association.
+    private def owner_values : Hash(Symbol, DB::Any)
+      values = {@key => bound_id(owner_id)} of Symbol => DB::Any
+      @polymorphic.try { |(column, name)| values[column] = name }
+      values
+    end
+
+    # A new target built from *attributes*, pointed at the parent and with its inverse set.
+    private def new_target(attributes : NamedTuple, saved_owner : Bool = false) : Target
+      safe_db_operation do
+        with_inverse(with_owner(Target.new(**attributes).with_binding(binding), saved_owner))
+      end
+    end
+
+    # *record* pointed at the parent: its foreign key, and its type column for a polymorphic association. Returned,
+    # since a struct record is passed as a copy. *saved_owner*: the record is written now, so the owner must have an
+    # id (`UnsavedRecord` otherwise).
+    private def with_owner(record : Target, saved_owner : Bool = false) : Target
+      owner_id if saved_owner
+      record.attributes({@key => @id})
+      if polymorphic = @polymorphic
+        record.attributes({polymorphic[0] => polymorphic[1].as(DB::Any)})
+      end
+      record
+    end
+
+    # *record* with its association back to the owner set, when the association has an inverse.
+    private def with_inverse(record : Target) : Target
+      (inverse = @inverse) ? inverse.call(record) : record
+    end
+
+    # The same columns, emptied: what `nullify_all` and `remove` write.
+    private def cleared_values : Hash(Symbol, DB::Any)
+      owner_values.transform_values { nil.as(DB::Any) }
     end
 
     private def query_builder(query : CQL::Query) : CQL::ActiveRecord::Queryable::QueryBuilder(Target)

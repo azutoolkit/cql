@@ -32,8 +32,9 @@ module CQL
         end
       end
 
+      # Kept in access order, least recently used first: a Hash iterates in insertion order, so
+      # re-inserting an entry on access makes eviction a `shift`.
       @entries = {} of String => CacheEntry
-      @access_order = [] of String # Track access order for O(1) LRU eviction
       @tag_index = {} of String => Set(String)
       @version_store = {} of String => Int64
       @mutex = CQL::Compat::Mutex.new
@@ -60,7 +61,7 @@ module CQL
             end
 
             entry.touch
-            update_access_order(key)
+            mark_used(key, entry) if @max_size
             @stats["hits"] += 1
             entry.value
           else
@@ -70,27 +71,15 @@ module CQL
         end
       end
 
+      # Stores *value* as the most recently used entry. A value that replaces another starts without
+      # tags: the tags described the old value.
       def set(key : String, value : String, ttl : Time::Span? = nil) : Bool
         @mutex.synchronize do
-          # Track if this is a new entry
-          is_new = !@entries.has_key?(key)
-
-          # Check size limits and evict if necessary
-          if max_size = @max_size
-            if @entries.size >= max_size && is_new
-              evict_lru
-            end
+          remove_entry(key)
+          if (max_size = @max_size) && @entries.size >= max_size
+            evict_lru
           end
-
           @entries[key] = CacheEntry.new(value, ttl)
-
-          # Update access order tracking
-          if is_new
-            @access_order << key
-          else
-            update_access_order(key)
-          end
-
           @stats["sets"] += 1
           true
         end
@@ -98,13 +87,9 @@ module CQL
 
       def delete(key : String) : Bool
         @mutex.synchronize do
-          if @entries.delete(key)
-            remove_from_tag_index(key)
-            @stats["deletes"] += 1
-            true
-          else
-            false
-          end
+          next false unless remove_entry(key)
+          @stats["deletes"] += 1
+          true
         end
       end
 
@@ -126,7 +111,6 @@ module CQL
       def clear : Bool
         @mutex.synchronize do
           @entries.clear
-          @access_order.clear
           @tag_index.clear
           @version_store.clear
           @stats = {
@@ -168,10 +152,9 @@ module CQL
       def tag_cache(key : String, tags : Array(String)) : Bool
         @mutex.synchronize do
           if entry = @entries[key]?
-            entry.tags.concat(tags)
             tags.each do |tag|
-              @tag_index[tag] ||= Set(String).new
-              @tag_index[tag] << key
+              entry.tags << tag unless entry.tags.includes?(tag)
+              (@tag_index[tag] ||= Set(String).new) << key
             end
             true
           else
@@ -182,23 +165,10 @@ module CQL
 
       def invalidate_tags(tags : Array(String)) : Int32
         @mutex.synchronize do
-          keys_to_delete = Set(String).new
-
-          tags.each do |tag|
-            if tag_keys = @tag_index[tag]?
-              keys_to_delete.concat(tag_keys)
-              @tag_index.delete(tag)
-            end
-          end
-
           count = 0
-          keys_to_delete.each do |key|
-            if @entries.delete(key)
-              remove_from_tag_index(key)
-              count += 1
-            end
+          tags.each do |tag|
+            @tag_index.delete(tag).try &.each { |key| count += 1 if remove_entry(key) }
           end
-
           @stats["deletes"] += count
           count
         end
@@ -263,38 +233,28 @@ module CQL
         end
       end
 
-      private def remove_entry(key : String) : Nil
-        @entries.delete(key)
-        @access_order.delete(key)
-        remove_from_tag_index(key)
-      end
-
-      private def remove_from_tag_index(key : String) : Nil
-        @tag_index.each do |tag, keys|
+      # Removes the entry and its place in the tag index; false when there was none.
+      private def remove_entry(key : String) : Bool
+        entry = @entries.delete(key)
+        return false unless entry
+        entry.tags.each do |tag|
+          next unless keys = @tag_index[tag]?
           keys.delete(key)
           @tag_index.delete(tag) if keys.empty?
         end
+        true
       end
 
-      # Move key to end of access order (most recently used)
-      private def update_access_order(key : String) : Nil
-        @access_order.delete(key)
-        @access_order << key
+      # Moves the entry to the most recently used end.
+      private def mark_used(key : String, entry : CacheEntry) : Nil
+        @entries.delete(key)
+        @entries[key] = entry
       end
 
-      # O(1) LRU eviction - take from front of access_order
       private def evict_lru : Nil
-        while !@access_order.empty?
-          key = @access_order.shift # Remove from front (least recently used)
-
-          # Verify entry still exists (might have been deleted via tags or TTL)
-          if @entries.has_key?(key)
-            @entries.delete(key)
-            remove_from_tag_index(key)
-            @stats["evictions"] += 1
-            return
-          end
-        end
+        return unless oldest = @entries.first_key?
+        remove_entry(oldest)
+        @stats["evictions"] += 1
       end
     end
   end

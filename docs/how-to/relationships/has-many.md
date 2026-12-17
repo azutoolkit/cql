@@ -58,7 +58,7 @@ These fail to compile: a non-literal name or `foreign_key`, another `dependent:`
 ```crystal
 user = User.find!(1)
 user.posts.all              # => Array(Post), loaded once and cached on the collection
-user.reload_posts           # forgets the cache after posts were written elsewhere
+user.reload_posts           # forgets the cache after posts were written elsewhere; user.reload! does too
 user.posts.count            # => Int64: SELECT COUNT(*) unless already loaded
 user.posts_count            # same
 user.posts_any?             # => Bool
@@ -66,14 +66,38 @@ user.posts.find(title: "Hello")       # => Array(Post)
 user.posts.find_by(title: "Hello")    # => Post?
 user.posts.exists?(published: true)   # => Bool
 
-# where, order, limit and offset return a CQL::Query scoped to the user
-user.posts.where(published: true).order(id: :desc).limit(5).all(Post)
-
-# For the typed DSL and scopes, query the model
-Post.where(user_id: user.id!).where { title.like("H%") }.all
+# where, order, order_by, limit and offset return a relation (QueryBuilder(Post)) scoped to the user
+user.posts.where(published: true).order_by(id: :desc).limit(5).all
+user.posts.where { title.like("H%") }.pluck(:title, as: String)
+user.posts.query.ids         # query: the scoped relation, for any other query method
+# The association does not hide soft-deleted posts (Post.query does): add where(deleted_at: nil)
 
 User.preload(:posts).all    # one extra query per chunk of the bind limit
 ```
+
+## Reuse the Owner on Loaded Posts
+
+Every post `user.posts` loads (`all`, `each`, `find`, `find_by`), preloads, builds, creates or adds has its `user` set
+to `user`, so reading it back runs no query and returns the same object:
+
+```crystal
+user.posts.all.each { |post| post.user }   # no query per post
+user.posts.build(title: "Draft").user      # => user
+```
+
+CQL finds that `belongs_to` when the program compiles: the one on `Post` whose foreign key is the association's
+and that leads back to `User`. When none or several fit (a post with both `author_id` and `editor_id` pointing at
+users), nothing is set; name it, or turn it off:
+
+```crystal
+has_many :reviewed, Post, foreign_key: :editor_id, inverse_of: :editor  # sets post.editor
+has_many :drafts, Post, foreign_key: :user_id, inverse_of: false        # sets nothing
+```
+
+A name that is not a `belongs_to` of `Post`, one that leads to another model or uses another key, or one declared
+with `cache: false` fails to compile. Posts read through a relation (`user.posts.where(...)`, `order_by`, `limit`,
+`query`) do not get the owner, and neither do posts of a struct owner: a struct is copied, and the copy would go stale
+(naming `inverse_of:` on a struct fails to compile).
 
 ## Add Posts
 
@@ -84,13 +108,45 @@ user.posts.create(title: "First")  # Post.new(title: "First"), user_id set, vali
 user.posts.build(title: "Draft")   # same, not saved
 user.posts << Post.new("Second")   # sets user_id and INSERTs without validation
 user.posts << post                 # a saved post: sets user_id and UPDATEs it, with validations and callbacks
-user.create_posts([Post.new("Third")])
+user.create_posts([Post.new("Third")])  # several records are saved all or none
 
 # One multi-row INSERT per chunk; no validations or callbacks; returns the row count
 user.insert_posts_all([{title: "Fourth"}, {title: "Fifth"}])  # => 2
 ```
 
 `insert_posts_all` sets `user_id` on every row, replacing any value a row gives, and takes hashes or named tuples and `batch_size:` as `insert_all` does; the foreign key counts toward the bind-parameter limit.
+
+## Save Posts With a New User
+
+With `autosave: true`, `build` works on a new user, and `save` saves the posts built after the user, pointed at its
+new id, in the same transaction, with the loaded posts that changed:
+
+```crystal
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  has_many :posts, Post, autosave: true
+end
+
+user = User.new("Ada")
+user.posts.build(title: "Draft")   # held in user.posts.built; user may be new
+user.posts.to_a                    # => [] without a query: a new user has no posts
+user.save!                         # INSERT the user, then the post with its user_id
+
+user.posts.first.title = "Edited"
+user.save!                         # also saves the loaded post that changed
+```
+
+`each`, `size`, `count`, `empty?`, `find`, `find_by` and `posts_count` answer as for no posts; `create`, `<<`,
+`where` and the other query methods still need a saved user (`UnsavedRecord`). A post built waits in
+`user.posts.built`, not in `each` or `size`, until the user's save commits; `reload_posts`, `clear_posts_cache` and
+`reload!` drop it. A struct `Post` is held as a copy: give `build` every attribute, and neither change nor save what
+it returns.
+
+A post that is not saved rolls the user's write back: `save` returns false with `user.errors[:posts]` (`posts is
+invalid: title must be present`), `save!` raises `CQL::RecordNotSaved`, and the posts stay built for the next save
+(on a bare `DB::Connection` outside a transaction `save` raises `DB::Rollback` and the user stays written). Changed
+posts are found with [DirtyTracking](../models/dirty-tracking.md); without it every loaded post is saved with the
+user. Only `save` and `save!` autosave, and two class records that autosave each other are saved once each.
 
 ## Remove Posts
 
@@ -101,6 +157,8 @@ user.posts.nullify_all       # => Int64: one UPDATE ... SET user_id = NULL
 user.posts.clear             # follows dependent: (nullifies when undeclared or :restrict_with_error)
 user.posts.ids = [3_i64, 4_i64] # points those posts at the user
 ```
+
+When `Post` is [soft-deletable](../models/soft-delete.md), `delete` and `delete_all` set `deleted_at` and run its destroy callbacks instead of removing the rows. Ids are in the target's key type, which need not be the owner's: `user.posts.ids` is an `Array(Int64)` for a `Model(Int64)` post even when the user is a `Model(Int32)`.
 
 With `dependent: :destroy`, `clear` calls each post's `delete!` in one transaction: when one raises (a stale [locked](../models/optimistic-locking.md) post), it rolls back and every post stays, those deleted before it included.
 

@@ -15,6 +15,7 @@ root.
 | `pg-matrix` | the live specs on several PostgreSQL major versions | PostgreSQL binaries (`initdb`, `pg_ctl`) per version |
 | `pgbouncer-matrix` | the PgBouncer specs, in transaction and session pooling | `pgbouncer`, and the `cql_scram` role that `pg-matrix run` creates |
 | `tls-probes` and `tls_probes.cr` | what the driver does when TLS is refused or cannot be verified | PostgreSQL binaries, `openssl` |
+| `parity/report.py` | `parity/features.yml` (every done feature names a spec that exists) and renders `docs/reference/parity.md` | Python with PyYAML |
 | `pooler_probes.cr` | nine behaviours through any pooler or proxy | a running pooler |
 
 When run as root, `pg-matrix`, `pgbouncer-matrix` and `tls-probes` start their servers as the `postgres` OS user, and

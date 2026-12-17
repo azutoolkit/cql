@@ -61,9 +61,10 @@ describe "Common table expressions" do
   end
 
   it "rejects unknown columns on a CTE" do
-    expect_raises(ArgumentError, /not found/) do
+    error = expect_raises(CQL::UnknownColumnError, "Table :totals declares no column :nope") do
       Northwind.query.with(:totals, spend.call).from(:totals).select(:nope).to_sql
     end
+    error.message.to_s.should end_with("Select it in the subquery or CTE that defines the table, or correct the name.")
   end
 
   it "rejects a CTE name that is not a plain identifier" do

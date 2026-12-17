@@ -90,6 +90,7 @@ module Expression
       end
       write_with_clause(node, io)
       io << "SELECT "
+      node.optimizer_hints.try { |hints| io << @dialect.format_optimizer_hints(hints) }
       io << "DISTINCT " if node.distinct? && node.distinct_on.empty?
       io << @dialect.format_distinct_on(node.distinct_on.map(&.accept(self))) unless node.distinct_on.empty?
       write_select_list(node, io)
@@ -101,6 +102,7 @@ module Expression
       node.order_by.try { |order_by| write(order_by, io) }
       node.limit.try { |limit| write(limit, io) }
       node.lock.try { |lock| io << @dialect.format_lock(lock) }
+      node.annotations.try &.each { |comment| io << @dialect.format_annotation(comment) }
     end
 
     # Columns, then select expressions (aggregates, window functions) with their optional
@@ -140,24 +142,39 @@ module Expression
       @query = String.build do |io|
         io << "INSERT INTO "
         write(node.table, io)
-        io << " ("
-        columns.each_with_index do |col, i|
-          io << ident(col.column)
-          io << ", " if i < columns.size - 1
-        end
-        io << ")"
 
         if q = node.query
           raise ArgumentError.new("ON CONFLICT is not supported with INSERT ... SELECT") if node.conflict
+          write_insert_columns(columns, io)
           io << " "
           write(q, io)
+        elsif columns.empty?
+          raise ArgumentError.new("ON CONFLICT needs at least one inserted column") if node.conflict
+          io << default_values(node)
         else
+          write_insert_columns(columns, io)
           write_values(node.values, io)
           node.conflict.try { |conflict| write(conflict, io) }
         end
 
         io << @dialect.format_returning(node.back.map(&.accept(self))) unless node.back.empty?
       end
+    end
+
+    private def write_insert_columns(columns, io : IO) : Nil
+      io << " ("
+      columns.each_with_index do |col, i|
+        io << ", " if i > 0
+        io << ident(col.column)
+      end
+      io << ")"
+    end
+
+    # An INSERT without columns stores one row of defaults; without a row it stores nothing and is refused.
+    private def default_values(node : Insert) : String
+      raise ArgumentError.new("INSERT needs values or a query") if node.values.empty?
+      raise ArgumentError.new("INSERT without columns takes one row") if node.values.size > 1
+      @dialect.format_default_values
     end
 
     def visit(node : Delete) : String
@@ -392,6 +409,10 @@ module Expression
       node.insensitive? ? @dialect.format_ilike(column, bind(node.value)) : @dialect.format_like(column, bind(node.value))
     end
 
+    def visit(node : EqualsIgnoreCase) : String
+      @dialect.format_equal_ignore_case(node.column.accept(self), bind(node.value))
+    end
+
     def visit(node : NotLike) : String
       column = node.column.accept(self)
       node.insensitive? ? @dialect.format_not_ilike(column, bind(node.value)) : @dialect.format_not_like(column, bind(node.value))
@@ -416,10 +437,24 @@ module Expression
     private def write(node : OrderBy, io : IO) : Nil
       return if node.orders.empty?
       io << " ORDER BY "
-      node.orders.each_with_index do |(column, direction), index|
+      node.orders.each_with_index do |(column, ordering), index|
         io << ", " if index > 0
+        io << @dialect.format_order_term(order_expression(column, ordering), ordering.direction, ordering.nulls)
+      end
+    end
+
+    # The column, or for `in_order_of` its rank among the values: `CASE column WHEN ? THEN 0 ... ELSE n END`.
+    private def order_expression(column : BaseColumn, ordering : Ordering) : String
+      String.build do |io|
+        values = ordering.values
+        unless values
+          write(column, io)
+          next
+        end
+        io << "CASE "
         write(column, io)
-        io << (direction.asc? ? " ASC" : " DESC")
+        values.each_with_index { |value, rank| io << " WHEN " << bind(value) << " THEN " << rank }
+        io << " ELSE " << values.size << " END"
       end
     end
 
@@ -528,6 +563,10 @@ module Expression
       ""
     end
 
+    def visit(node : AliasedColumn) : String
+      column_sql(node.column)
+    end
+
     def visit(node : Count) : String
       # COUNT(*) for the special '*' placeholder, otherwise the column (alias-aware)
       counted = node.column.column.name == :* ? "*" : node.column.accept(self)
@@ -558,11 +597,17 @@ module Expression
       io << ident(node.column.column) << " = " << bind(node.value)
     end
 
+    private def write(node : Increment, io : IO) : Nil
+      name = ident(node.column.column)
+      io << name << " = COALESCE(" << name << ", 0) + " << bind(node.value)
+    end
+
     def visit(node : Update) : String
       @query = String.build do |io|
         io << "UPDATE "
         write(node.table, io)
         io << " SET "
+        raise ArgumentError.new("UPDATE needs at least one column to set") if node.setters.empty?
         node.setters.each_with_index do |setter, index|
           io << ", " if index > 0
           write(setter, io)
@@ -577,18 +622,14 @@ module Expression
 
     def visit(node : CreateIndex) : String
       index = node.index
-      args = {
-        validate_index_name!(index.index_name),
-        index.table.table_name.to_s,
-        index.columns.map(&.to_s),
-        index.unique?,
-      }
-      @query = node.if_not_exists? ? @dialect.create_index_if_not_exists(*args) : @dialect.create_index(*args)
+      keys = index.keys.map { |key| key.is_a?(Symbol) ? ident(key) : @dialect.index_expression(key) }
+      @query = @dialect.create_index_statement(ident(validate_index_name!(index.index_name)), ident(index.table), keys,
+        index.unique?, if_not_exists: node.if_not_exists?, where: index.where, concurrently: node.concurrently?)
     end
 
     def visit(node : CreateTable) : String
       @query = String.build do |string|
-        string << @dialect.create_table_prefix(node.table.table_name.to_s)
+        string << @dialect.create_table_prefix(ident(node.table))
         string << " (" # Start columns/constraints definition
 
         definitions = [] of String
@@ -596,18 +637,23 @@ module Expression
         # Define columns
         columns_sql = node.table.columns.map do |_, column|
           if column.is_a?(CQL::PrimaryKey)
-            @dialect.auto_increment_primary_key(column, column.type)
+            @dialect.auto_increment_primary_key(column, column.type, @quote_identifiers)
           else
             column_definition(column)
           end
         end
         definitions.concat(columns_sql)
 
+        node.table.composite_primary_key.try do |key|
+          key.each { |column| validate_column!(column) }
+          definitions << @dialect.define_primary_key(key, @quote_identifiers)
+        end
+
         # Define foreign keys (if any)
         unless node.table.foreign_keys.empty?
           fks_sql = node.table.foreign_keys.map do |foreign_key|
             validate_foreign_key!(foreign_key)
-            @dialect.define_foreign_key(foreign_key)
+            @dialect.define_foreign_key(foreign_key, @quote_identifiers) + deferrable(foreign_key)
           end
           definitions.concat(fks_sql)
         end
@@ -616,8 +662,8 @@ module Expression
         unless node.table.unique_constraints.empty?
           unique_sql = node.table.unique_constraints.map do |unique_constraint|
             validate_optional!(unique_constraint.name, "unique constraint name")
-            unique_constraint.columns.each { |col| CQL::Identifier.validate!(col.to_s, "column name") }
-            @dialect.define_unique_constraint(unique_constraint)
+            unique_constraint.columns.each { |col| validate_column!(col) }
+            @dialect.define_unique_constraint(unique_constraint, @quote_identifiers)
           end
           definitions.concat(unique_sql)
         end
@@ -626,7 +672,7 @@ module Expression
         unless node.table.check_constraints.empty?
           check_sql = node.table.check_constraints.map do |check_constraint|
             validate_optional!(check_constraint.name, "check constraint name")
-            @dialect.define_check_constraint(check_constraint)
+            @dialect.define_check_constraint(check_constraint, @quote_identifiers)
           end
           definitions.concat(check_sql)
         end
@@ -634,39 +680,66 @@ module Expression
         string << definitions.join(", ")
 
         string << ")" # End columns/constraints definition
+        node.table.table_comment.try { |comment| string << @dialect.create_table_comment(comment) }
       end
     end
 
     def visit(node : DropTable) : String
-      @query = @dialect.drop_table(node.table.table_name.to_s)
+      @query = @dialect.drop_table(ident(node.table))
     end
 
     def visit(node : TruncateTable) : String
-      @query = @dialect.truncate_table(node.table.table_name.to_s)
+      @query = @dialect.truncate_table(ident(node.table))
     end
 
     # Add support for AlterTable
     def visit(node : AlterTable) : String
-      @query = @dialect.alter_table(node.table.table_name.to_s, node.action.accept(self))
+      table = ident(node.table)
+      action = node.action
+      @query = if action.is_a?(DropConstraint)
+                 @dialect.drop_constraint_statement(table, ident(validate_constraint_name!(action.name)), action.kind)
+               else
+                 @dialect.alter_table(table, action.accept(self))
+               end
     end
 
     def visit(node : AddColumn) : String
       column = node.column
+      @dialect.check_added_generated_column(column.stored?) if column.generated
       @dialect.add_column(column_definition(column), column.is_a?(CQL::PrimaryKey), current_time_default?(column))
     end
 
     # A column as declared in CREATE TABLE and ALTER TABLE ... ADD COLUMN: name, type, default and constraints.
     private def column_definition(column : CQL::BaseColumn, unique : Bool = column.unique?) : String
-      default = current_time_default?(column) ? @dialect.current_timestamp : column.default
+      default = database_time_default?(column) ? @dialect.current_timestamp(column.precision) : column.default
       # created_at/updated_at of any type keep taking the dialect's own current-time call, as they always did
       timestamp_column = time_column?(column) || column.name.in?(:created_at, :updated_at)
-      @dialect.define_column(column.name.to_s, column.type, default, column.null?, unique, timestamp_column)
+      definition = @dialect.define_column(ident(column), declared_type(column), default, column.null?, unique, timestamp_column)
+      column.comment.try { |comment| @dialect.commented_column(definition, comment) } || definition
+    end
+
+    # The type as a definition writes it: with its collation, and with the expression of a generated column.
+    private def declared_type(column : CQL::BaseColumn) : String
+      type = collated_type(column)
+      column.generated.try { |expression| "#{type} #{@dialect.generated_column(expression, column.stored?)}" } || type
+    end
+
+    private def collated_type(column : CQL::BaseColumn) : String
+      column.collation.try { |collation| @dialect.collated_type(column.type, collation) } || column.type
     end
 
     # The portable spelling "CURRENT_TIMESTAMP" (any case) on a Time column is the database's current time.
     private def current_time_default?(column : CQL::BaseColumn) : Bool
-      default = column.default
-      time_column?(column) && default.is_a?(String) && default.compare("CURRENT_TIMESTAMP", case_insensitive: true).zero?
+      current_time?(column, column.default)
+    end
+
+    # Also the dialect's own call, which `Table#timestamps` declares: it follows the column's precision.
+    private def database_time_default?(column : CQL::BaseColumn) : Bool
+      current_time_default?(column) || (time_column?(column) && column.default == @dialect.current_timestamp)
+    end
+
+    private def current_time?(column : CQL::BaseColumn, value : DB::Any) : Bool
+      time_column?(column) && value.is_a?(String) && value.compare("CURRENT_TIMESTAMP", case_insensitive: true).zero?
     end
 
     # `CQL::Date` is `Time`, so a date column is told apart by its class; it keeps its defaults quoted.
@@ -675,30 +748,31 @@ module Expression
     end
 
     def visit(node : DropColumn) : String
-      @dialect.drop_column(CQL::Identifier.validate!(node.column_name, "column name"))
+      @dialect.drop_column(column_ident(node.column_name))
     end
 
     def visit(node : DropIndex) : String
-      @dialect.drop_index(CQL::Identifier.validate_qualified!(node.index.index_name.to_s, "index name"), node.index.table.table_name.to_s)
+      name, table = qualified_ident(node.index.index_name.to_s, "index name"), ident(node.index.table)
+      node.concurrently? ? @dialect.drop_index_concurrently(name, table) : @dialect.drop_index(name, table)
     end
 
     def visit(node : RenameColumn) : String
       @dialect.rename_column(
         node.table_name,
-        CQL::Identifier.validate!(node.old_name.to_s, "column name"),
-        CQL::Identifier.validate!(node.new_name.to_s, "column name"),
+        column_ident(node.old_name),
+        column_ident(node.new_name),
         redefined_column_type(node.column),
       )
     end
 
     def visit(node : RenameTable) : String
-      @dialect.rename_table(node.table.table_name.to_s, CQL::Identifier.validate!(node.new_name.to_s, "table name"))
+      @dialect.rename_table(ident(node.table), ident(CQL::Identifier.validate!(node.new_name.to_s, "table name")))
     end
 
     def visit(node : ChangeColumn) : String
       @dialect.modify_column(
         node.table_name,
-        CQL::Identifier.validate!(node.column.name.to_s, "column name"),
+        column_ident(node.column.name),
         redefined_column_type(node.column),
       )
     end
@@ -706,11 +780,12 @@ module Expression
     # What a column rename or type change hands the dialect after the column name. The definition leaves UNIQUE
     # out: restating it adds a second unique index.
     private def redefined_column_type(column : CQL::BaseColumn) : String
-      name = "#{column.name} "
+      name = "#{ident(column)} "
       definition = column_definition(column, unique: false)
       raise CQL::Error.new("Column definition #{definition} does not start with #{name}") unless definition.starts_with?(name)
       auto_increment = column.is_a?(CQL::PrimaryKey) && column.auto_increment?
-      @dialect.column_redefinition(column.type, definition.lchop(name), auto_increment)
+      # A statement that changes only the type takes it bare: the expression of a generated column stays as it is.
+      @dialect.column_redefinition(collated_type(column), definition.lchop(name), auto_increment)
     end
 
     def visit(node : AddForeignKey) : String
@@ -720,22 +795,48 @@ module Expression
 
       validate_foreign_key!(node.fk)
       @dialect.add_foreign_key(
-        CQL::Identifier.validate!(node.fk.name || "fk_#{node.fk.table.table_name}_#{node.fk.columns.join("_")}", "foreign key name"), # Provide default name if nil
-        node.fk.table.table_name.to_s,
-        node.fk.columns.map(&.to_s),
-        node.fk.references_table.to_s,
-        node.fk.references_columns.map(&.to_s),
+        ident(CQL::Identifier.validate!(node.fk.constraint_name, "foreign key name")),
+        ident(node.fk.table),
+        node.fk.columns.map { |column| ident(column) },
+        ident(node.fk.references_table),
+        node.fk.references_columns.map { |column| ident(column) },
         on_delete_sql, # Use formatted SQL string
         on_update_sql  # Use formatted SQL string
-      )
+      ) + deferrable(node.fk) + not_valid(node.validate?)
+    end
+
+    # The clause of a deferrable key, empty for one that is not.
+    private def deferrable(fk : CQL::ForeignKey) : String
+      fk.deferrable.try { |mode| @dialect.deferrable_constraint(mode) } || ""
+    end
+
+    # The clause of a constraint added without checking the rows the table holds.
+    private def not_valid(validate : Bool) : String
+      validate ? "" : @dialect.not_valid_constraint
     end
 
     # Foreign key parts that are spliced into DDL as identifiers.
     private def validate_foreign_key!(fk : CQL::ForeignKey) : Nil
       validate_optional!(fk.name, "foreign key name")
-      fk.columns.each { |col| CQL::Identifier.validate!(col.to_s, "column name") }
+      return if @quote_identifiers
+      fk.columns.each { |col| validate_column!(col) }
       CQL::Identifier.validate!(fk.references_table.to_s, "table name")
-      fk.references_columns.each { |col| CQL::Identifier.validate!(col.to_s, "column name") }
+      fk.references_columns.each { |col| validate_column!(col) }
+    end
+
+    # A name the caller wrote, not one read off the schema: escaped by its quotes when quoting,
+    # otherwise it has to be a plain identifier.
+    private def column_ident(name) : String
+      @quote_identifiers ? ident(name) : CQL::Identifier.validate!(name.to_s, "column name")
+    end
+
+    private def validate_column!(name) : Nil
+      CQL::Identifier.validate!(name.to_s, "column name") unless @quote_identifiers
+    end
+
+    # `name` or `schema.name`, each part quoted on its own.
+    private def qualified_ident(name : String, kind : String) : String
+      CQL::Identifier.validate_qualified!(name, kind).split('.').join('.') { |part| ident(part) }
     end
 
     # PostgreSQL truncates longer names (and IF NOT EXISTS can then skip a different index); MySQL rejects them.
@@ -750,7 +851,136 @@ module Expression
     end
 
     def visit(node : DropForeignKey) : String
-      @dialect.drop_foreign_key(node.table, CQL::Identifier.validate!(node.fk, "foreign key name"))
+      @dialect.drop_foreign_key(node.table, ident(CQL::Identifier.validate!(node.fk, "foreign key name")))
+    end
+
+    def visit(node : AddCheck) : String
+      validate_constraint_name!(node.constraint.name)
+      @dialect.add_constraint(@dialect.define_check_constraint(node.constraint, @quote_identifiers)) + not_valid(node.validate?)
+    end
+
+    def visit(node : AddExclusion) : String
+      validate_constraint_name!(node.constraint.name)
+      @dialect.add_constraint(@dialect.define_exclusion_constraint(node.constraint, @quote_identifiers))
+    end
+
+    def visit(node : ValidateConstraint) : String
+      @dialect.validate_constraint(ident(validate_constraint_name!(node.name)))
+    end
+
+    def visit(node : AddUnique) : String
+      validate_constraint_name!(node.constraint.name)
+      node.constraint.columns.each { |column| validate_column!(column) }
+      @dialect.add_constraint(@dialect.define_unique_constraint(node.constraint, @quote_identifiers))
+    end
+
+    # The ALTER TABLE action alone. `visit(AlterTable)` asks the dialect for the whole statement instead
+    # (`drop_constraint_statement`), since CockroachDB drops a unique constraint with a statement of its own.
+    def visit(node : DropConstraint) : String
+      @dialect.drop_constraint(ident(validate_constraint_name!(node.name)), node.kind)
+    end
+
+    def visit(node : ChangeDefault) : String
+      column = node.column
+      expression = @dialect.current_timestamp(column.precision) if current_time_default?(column)
+      @dialect.change_default(column_ident(column.name), column.default, expression)
+    end
+
+    def visit(node : ChangeNull) : String
+      column = node.column
+      @dialect.change_null(column_ident(column.name), column.null?) { redefined_column_type(column) }
+    end
+
+    def visit(node : FillNulls) : String
+      expression = @dialect.current_timestamp if current_time?(node.column, node.value)
+      @query = @dialect.fill_nulls(ident(node.table), column_ident(node.column.name), node.value, expression)
+    end
+
+    # Empty where the dialect has no comment statement: `AlterTable#statements` leaves those out.
+    def visit(node : CommentOnColumn) : String
+      @query = @dialect.comment_on_column(ident(node.table), column_ident(node.column.name), node.comment) || ""
+    end
+
+    # Empty on a dialect that keeps no comments, as for `CommentOnColumn`.
+    def visit(node : ChangeComment) : String
+      column = node.column
+      @query = @dialect.change_column_comment(ident(node.table), column_ident(column.name), column.comment) do
+        redefined_column_type(column)
+      end || ""
+    end
+
+    def visit(node : CommentOnTable) : String
+      @query = @dialect.comment_on_table(ident(node.table), node.comment) || ""
+    end
+
+    def visit(node : ChangeTableComment) : String
+      @query = @dialect.change_table_comment(ident(node.table), node.comment) || ""
+    end
+
+    def visit(node : CreateView) : String
+      name = qualified_ident(node.name, "view name")
+      @query = if node.materialized?
+                 @dialect.create_materialized_view(name, node.query, node.with_data?)
+               else
+                 @dialect.create_view(name, node.query, node.or_replace?)
+               end
+    end
+
+    def visit(node : DropView) : String
+      name = qualified_ident(node.name, "view name")
+      @query = node.materialized? ? @dialect.drop_materialized_view(name) : @dialect.drop_view(name)
+    end
+
+    def visit(node : RefreshMaterializedView) : String
+      @query = @dialect.refresh_materialized_view(qualified_ident(node.name, "view name"), node.concurrently?)
+    end
+
+    def visit(node : CreateEnum) : String
+      @query = @dialect.create_enum(qualified_ident(node.name, "enum type name"), node.values)
+    end
+
+    def visit(node : DropEnum) : String
+      @query = @dialect.drop_enum(qualified_ident(node.name, "enum type name"))
+    end
+
+    def visit(node : AddEnumValue) : String
+      @query = @dialect.add_enum_value(qualified_ident(node.name, "enum type name"), node.value, node.before, node.after)
+    end
+
+    def visit(node : RenameEnumValue) : String
+      @query = @dialect.rename_enum_value(qualified_ident(node.name, "enum type name"), node.from, node.to)
+    end
+
+    # The dialect quotes an extension's name itself: `uuid-ossp` is not a plain identifier.
+    def visit(node : EnableExtension) : String
+      @query = @dialect.enable_extension(node.name)
+    end
+
+    def visit(node : DisableExtension) : String
+      @query = @dialect.disable_extension(node.name)
+    end
+
+    def visit(node : CreateNamespace) : String
+      @query = @dialect.create_namespace(ident(CQL::Identifier.validate!(node.name, "schema name")))
+    end
+
+    def visit(node : DropNamespace) : String
+      @query = @dialect.drop_namespace(ident(CQL::Identifier.validate!(node.name, "schema name")))
+    end
+
+    def visit(node : RenameIndex) : String
+      @query = @dialect.rename_index(
+        ident(node.table),
+        qualified_ident(node.old_name, "index name"),
+        ident(validate_index_name!(node.new_name)),
+      )
+    end
+
+    # Constraint names share the limit of index names: PostgreSQL truncates longer ones, MySQL rejects them.
+    private def validate_constraint_name!(name : String?) : String
+      name = CQL::Identifier.validate!(name || raise(ArgumentError.new("A constraint changed by schema.alter needs a name")), "constraint name")
+      return name if name.size <= CQL::Index::MAX_NAME_LENGTH
+      raise ArgumentError.new("Constraint name #{name.inspect} is longer than #{CQL::Index::MAX_NAME_LENGTH} characters; give the constraint a shorter name")
     end
   end
 end

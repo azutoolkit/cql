@@ -32,7 +32,9 @@ migrator.down_to(42_i64)  # raises CQL::Migrator::Error: No migration with versi
 | `migrator.rollback(n)`, `migrator.down(n)` | the `n` newest applied migrations |
 | `migrator.down_to(v)` | every applied migration newer than `v`; raises `CQL::Migrator::Error` if no migration has version `v` |
 | `migrator.down` | every applied migration |
-| `migrator.redo` | `rollback`, then `up` (every pending migration) |
+| `migrator.redo` | `rollback`, then the same migration up again; other pending migrations stay pending, older ones included |
+
+Each of these raises `CQL::Migrator::Error` when an applied version newer than the oldest one it would revert has no loaded migration class, instead of reverting the migration beneath it: require the class, or delete its row from the migrations table if the migration is gone for good.
 
 ## Add a Rollback Command
 
@@ -52,10 +54,41 @@ crystal src/migrate.cr version   # 4
 ```
 
 A `down` that runs in a new process needs the tables it touches, and the columns `rename_column` renames, declared on
-the schema; `drop_column` emits its `DROP COLUMN` either way. See
-[Create a Migration](create-migration.md#write-a-migration).
+the schema; `remove_column` emits its `DROP COLUMN` either way. See
+[Create a Migration](create-migration.md#write-a-migration-with-up-and-down).
+
+The rollback of a `change` reads the schema the same way, as the migration left it: see
+[Migration verbs](../../reference/api/migration-dsl.md#migration-verbs) for the one case it cannot resolve.
+
+## Undo an Earlier Migration in a New One
+
+Once a migration has run in production, take it back with a new migration, not by editing or deleting the old
+one. `revert` undoes a whole migration, or the changes written in its block:
+
+{% code title="db/migrations/009_remove_tags.cr" %}
+```crystal
+class RemoveTags < CQL::Migration(9)
+  def change
+    revert CreateTags          # runs CreateTags backwards
+
+    revert do                  # undoes only this change of an earlier migration
+      add_index :posts, :title
+    end
+  end
+end
+```
+{% endcode %}
+
+Applying `RemoveTags` drops what `CreateTags` created and the index; rolling it back applies `CreateTags` again
+and adds the index. The class given to `revert` must be loaded, so keep the file of the migration you revert.
+The reverted changes run in the transaction of the migration that holds the `revert`: if one of them is a
+concurrent index change, give that migration `disable_ddl_transaction!`.
 
 ## Handle Irreversible Migrations
+
+A migration written with `change` raises `CQL::IrreversibleMigration` on rollback when one of its changes cannot be
+undone (see [Inverses](../../reference/api/migration-dsl.md#inverses)); nothing has run at that point. With `up` and
+`down`, the `down` raises:
 
 {% code title="db/migrations/006_drop_legacy_users.cr" %}
 ```crystal
