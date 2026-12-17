@@ -158,6 +158,9 @@ module CQL
         # ```
         def self.touch_all(ids : Array(Pk), *fields, time : Time = Time.utc)
           return 0_i64 if ids.empty?
+          {% if Pk < Tuple %}
+            CQL::ActiveRecord::BoundModel(self).new(schema.binding).touch_all(ids, *fields, time: time)
+          {% else %}
 
           # Default to :updated_at if no fields specified
           touch_fields = fields.empty? ? [:updated_at] : fields.to_a
@@ -186,6 +189,7 @@ module CQL
             touched += update_of(chunk).set(attrs).commit.rows_affected
           end
           touched
+          {% end %}
         end
 
         # Save the record to the database or update it if it already exists

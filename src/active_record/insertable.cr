@@ -90,7 +90,7 @@ module CQL
             generate_id = nil
           {% end %}
           rows = rows.map { |row| row.dup.tap { |stamped| cql_stamp_inheritance(stamped) } } if cql_sti_names
-          CQL::ActiveRecord::BulkInsert.new(self.schema, self.table, rows, generate_id, conflict, primary_key_column, self.name)
+          CQL::ActiveRecord::BulkInsert.new(self.schema, self.table, rows, generate_id, conflict, primary_key_columns.first, self.name)
         end
 
         # Create a new record with given attributes and return it as stored, with the values the
@@ -122,11 +122,25 @@ module CQL
           schema = model.schema
           table = self.table
           table_columns = schema.fetch_table(table, model: self.name).columns
-          insertable_attrs = attrs.select { |key, _| key != primary_key_column && table_columns.has_key?(key) }
+          {% if Pk < Tuple %}
+            # The key is the caller's: its columns are written as given
+            insertable_attrs = attrs.select { |key, _| table_columns.has_key?(key) }
+          {% else %}
+            insertable_attrs = attrs.select { |key, _| key != primary_key_column && table_columns.has_key?(key) }
+          {% end %}
           cql_stamp_inheritance(insertable_attrs)
           fill_secure_tokens(insertable_attrs)
 
-          {% if Pk == UUID %}
+          {% if Pk < Tuple %}
+            missing = primary_key_columns.reject { |column| insertable_attrs.has_key?(column) }
+            raise ArgumentError.new("#{name}.create! needs every primary key column, missing #{missing.join(", ")}") unless missing.empty?
+            values = { {% for type, index in Pk.type_vars %} insertable_attrs[primary_key_columns[{{index}}]], {% end %} }
+            key = begin
+              id_from(values)
+            rescue OverflowError
+              nil
+            end || raise ArgumentError.new("#{name}.create! key #{values} does not fit #{Pk}")
+          {% elsif Pk == UUID %}
             # Stored as a String for SQLite compatibility
             generated_id = UUID.random
             insertable_attrs[primary_key_column] = generated_id.to_s.as(DB::Any)
@@ -138,7 +152,10 @@ module CQL
           insert = CQL::Insert.new(schema).into(table).values(insertable_attrs)
           return insert.back(table_columns.keys).get!(self).with_binding(context.try(&.binding)) if static_query? && schema.dialect.supports_returning?
 
-          {% if Pk == UUID || Pk == String %}
+          {% if Pk < Tuple %}
+            insert.commit
+            CQL::ActiveRecord::DefaultScope.skip { model.find!(key) }
+          {% elsif Pk == UUID || Pk == String %}
             insert.commit
             CQL::ActiveRecord::DefaultScope.skip { model.find!(generated_id) }
           {% else %}
@@ -200,14 +217,25 @@ module CQL
           schema = record.persistence_schema
           record.ensure_exact_decimals!
           attrs = record.writable_attributes
-          attrs.delete(primary_key_column)
+          {% unless Pk < Tuple %}
+            attrs.delete(primary_key_column)
+          {% end %}
 
           # Filter out ignored fields (fields not in the database schema)
           table = self.table
           table_columns = schema.fetch_table(table, model: self.name).columns.keys
           filtered_attrs = attrs.select { |key, _| table_columns.includes?(key) }
 
-          {% if Pk == UUID %}
+          {% if Pk < Tuple %}
+            # The key's columns are the record's own properties, written with the others
+            CQL::Insert
+              .new(record.persistence_schema)
+              .into(self.table)
+              .values(filtered_attrs)
+              .commit
+
+            record.id = record.primary_key_value
+          {% elsif Pk == UUID %}
             # Generate UUID before insert, store as String for SQLite compatibility
             generated_id = UUID.random
             filtered_attrs[primary_key_column] = generated_id.to_s.as(DB::Any)

@@ -108,6 +108,9 @@ module CQL
           {% metadata = CQL::ActiveRecord::AssociationRegistry.constant(registry_constant).resolve %}
           {% kind = metadata.constant(:KIND) %}
           {% owner = metadata.constant(:OWNER).resolve %}
+          {% if owner.constant(:CQL_PRIMARY_KEY_TYPE) && owner.constant(:CQL_PRIMARY_KEY_TYPE).resolve < Tuple %}
+            {{ raise "CQL #{kind == :polymorphic ? "belongs_to".id : kind.id} error in #{owner}: #{owner} has a composite primary key, and associations do not support composite keys yet: read the related records with a query (`where(...)`) instead." }}
+          {% end %}
           {% if kind == :polymorphic %}
             {% association = metadata.constant(:ASSOCIATION) %}
             {% foreign_key = metadata.constant(:FOREIGN_KEY) %}
@@ -192,6 +195,10 @@ module CQL
             {% unless side.constant(:FOREIGN_KEY) == foreign_key && side.constant(:FOREIGN_TYPE) == metadata.constant(:FOREIGN_TYPE) %}
               {{ raise "CQL #{kind.id} error in #{owner}: `#{association.id}` uses #{target}'s columns `#{foreign_key.id}` and `#{metadata.constant(:FOREIGN_TYPE).id}`, but polymorphic `#{metadata.constant(:AS).id}` is stored in `#{side.constant(:FOREIGN_KEY).id}` and `#{side.constant(:FOREIGN_TYPE).id}`: pass those as `foreign_key:` and `foreign_type:`." }}
             {% end %}
+          {% end %}
+
+          {% if target.constant(:CQL_PRIMARY_KEY_TYPE) && target.constant(:CQL_PRIMARY_KEY_TYPE).resolve < Tuple %}
+            {{ raise "CQL #{kind.id} error in #{owner}: `#{association.id}` reads #{target}, which has a composite primary key, and associations do not support composite keys yet: read the related records with a query (`where(...)`) instead." }}
           {% end %}
 
           {% if (kind == :has_many || kind == :has_one) && metadata.has_constant?(:INVERSE_OF) && metadata.constant(:INVERSE_OF).is_a?(SymbolLiteral) %}

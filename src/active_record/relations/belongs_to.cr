@@ -117,6 +117,11 @@ module CQL::ActiveRecord::Relations
             {{ raise "CQL belongs_to error in #{@type}: foreign key `#{foreign_key}` is not defined. Add a typed getter/property before the association, for example `property #{foreign_key.id} : #{klass}.id_type?`." }}
           {% end %}
         {% end %}
+        {% for side in [@type, target_model] %}
+          {% if side.constant(:CQL_PRIMARY_KEY_TYPE) && side.constant(:CQL_PRIMARY_KEY_TYPE).resolve < Tuple %}
+            {{ raise "CQL belongs_to error in #{@type}: #{side} has a composite primary key, and associations do not support composite keys yet: read the related records with a query (`where(...)`) instead." }}
+          {% end %}
+        {% end %}
         {% target_id_getter = target_model.methods.find { |method| method.name == "id!" && method.args.empty? } %}
         {% if target_id_getter %}
           {% fk_type = fk_getter.return_type.stringify.split("|").map(&.strip).reject { |part| part == "Nil" || part == "::Nil" }.join(" | ") %}

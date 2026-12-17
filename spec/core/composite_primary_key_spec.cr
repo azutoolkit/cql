@@ -129,12 +129,34 @@ describe "a composite primary key" do
     expect_raises(ArgumentError, "returning_primary_key_sql has no single key") { insert.returning_primary_key_sql }
   end
 
-  it "is refused as the table of a model, which maps one key column" do
+  it "is refused as the table of a model that maps one key column" do
     schema = composite_key_schema(CQL::Adapter::SQLite, :composite_model)
     error = expect_raises(CQL::ActiveRecord::SchemaMappingError) do
       CQL::ActiveRecord::SchemaValidator.validate_model!("OrderLine", schema, :order_lines, {"id" => "Int64 | ::Nil"}, primary_key: :order_id)
     end
-    error.message.to_s.should contain("declares the composite primary key (order_id, line), and a model maps one key column")
+    error.message.to_s.should contain("declares the composite primary key (order_id, line), and the model maps one key column")
+    error.message.to_s.should contain("primary_key: [:order_id, :line]")
+  end
+
+  it "maps a model keyed on every column of the key, checking each column against its own property" do
+    schema = composite_key_schema(CQL::Adapter::SQLite, :composite_model_ok)
+    getters = {"id" => "Tuple(Int64, Int32) | ::Nil", "order_id" => "Int64", "line" => "Int32"}
+    CQL::ActiveRecord::SchemaValidator.validate_model!("OrderLine", schema, :order_lines, getters, primary_key: [:order_id, :line])
+
+    error = expect_raises(CQL::ActiveRecord::SchemaMappingError) do
+      CQL::ActiveRecord::SchemaValidator.validate_model!("OrderLine", schema, :order_lines, getters.merge({"line" => "String"}), primary_key: [:order_id, :line])
+    end
+    error.message.to_s.should contain("`order_lines.line`")
+  end
+
+  it "refuses a model whose key columns differ from the table's, in set or order" do
+    schema = composite_key_schema(CQL::Adapter::SQLite, :composite_model_other)
+    [[:line, :order_id], [:order_id]].each do |key|
+      error = expect_raises(CQL::ActiveRecord::SchemaMappingError) do
+        CQL::ActiveRecord::SchemaValidator.validate_model!("OrderLine", schema, :order_lines, {} of String => String, primary_key: key)
+      end
+      error.message.to_s.should contain("declares primary key (order_id, line), but the model maps (#{key.join(", ")})")
+    end
   end
 
   it "follows a renamed column and goes with a dropped one in the declaration" do

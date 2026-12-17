@@ -111,7 +111,7 @@ module CQL
           timestamp = Time.utc
 
           # Update the record in the database
-          where_attrs = {self.class.primary_key_column => CQL::ActiveRecord::IdChunks.bound(id!)}
+          where_attrs = self.class.primary_key_conditions(id!)
 
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = timestamp.as(DB::Any)
@@ -169,7 +169,7 @@ module CQL
           check_writable!("restore")
           return false unless deleted?
 
-          where_attrs = {self.class.primary_key_column => CQL::ActiveRecord::IdChunks.bound(id!)}
+          where_attrs = self.class.primary_key_conditions(id!)
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = nil.as(DB::Any)
 
@@ -264,7 +264,11 @@ module CQL
 
         # Restores every soft-deleted record with one UPDATE per chunk of ids and returns how many.
         def self.restore_all : Int64
-          sum_over_id_chunks(only_deleted.ids(as: stored_id_type)) { |chunk| set_deleted_at(chunk, nil) }
+          {% if Pk < Tuple %}
+            CQL::ActiveRecord::BoundModel(self).new(schema.binding).restore_all
+          {% else %}
+            sum_over_id_chunks(only_deleted.ids(as: stored_id_type)) { |chunk| set_deleted_at(chunk, nil) }
+          {% end %}
         end
 
         # Count including soft-deleted records

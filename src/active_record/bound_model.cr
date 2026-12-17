@@ -207,11 +207,11 @@ module CQL::ActiveRecord
     end
 
     def update_of(id)
-      update.where({primary_key_column => IdChunks.bound(id)})
+      update.where(T.primary_key_conditions(id))
     end
 
     def delete_of(id)
-      delete.where({primary_key_column => IdChunks.bound(id)})
+      delete.where(T.primary_key_conditions(id))
     end
 
     def update_row!(id, & : CQL::Update -> CQL::Update)
@@ -242,7 +242,7 @@ module CQL::ActiveRecord
 
     def update_by(where_attrs, update_attrs)
       attributes = update_attrs.dup
-      attributes.delete(primary_key_column)
+      attributes.delete(primary_key_column) unless T.composite_primary_key?
       update.set(attributes).where(where_attrs).commit
     end
 
@@ -292,11 +292,19 @@ module CQL::ActiveRecord
 
     def restore_all : Int64
       total = 0_i64
-      IdChunks.each(only_deleted.ids(as: T.stored_id_type), adapter.dialect.max_bind_params - 1) do |chunk|
-        key = declared_table.fetch_column(primary_key_column).expression
-        total += update.set(deleted_at: nil).where { key.in(chunk) }.commit.rows_affected
+      each_keys_condition(deleted_keys, 1) do |keys|
+        total += update.set(deleted_at: nil).where { keys }.commit.rows_affected
       end
       total
+    end
+
+    # The keys of the soft-deleted rows: a composite key's tuples are read from the rows.
+    private def deleted_keys : Array
+      {% if T.has_method?(:_cql_composite_key) %}
+        only_deleted.all.compact_map(&.id)
+      {% else %}
+        only_deleted.ids(as: T.stored_id_type)
+      {% end %}
     end
 
     def count_with_deleted(column : Symbol = :*)
@@ -309,12 +317,11 @@ module CQL::ActiveRecord
 
     def delete_ids(ids : Array) : Int64
       total = 0_i64
-      IdChunks.each(ids, adapter.dialect.max_bind_params - 1) do |chunk|
-        key = declared_table.fetch_column(primary_key_column).expression
+      each_keys_condition(ids, 1) do |keys|
         {% if T.has_method?(:deleted?) %}
-          total += update.set(deleted_at: Time.utc).where(deleted_at: nil).where { key.in(chunk) }.commit.rows_affected
+          total += update.set(deleted_at: Time.utc).where(deleted_at: nil).where { keys }.commit.rows_affected
         {% else %}
-          total += delete.where { key.in(chunk) }.commit.rows_affected
+          total += delete.where { keys }.commit.rows_affected
         {% end %}
       end
       total
@@ -331,9 +338,8 @@ module CQL::ActiveRecord
       check_update_columns(attrs, "update_all")
       return 0_i64 if ids.empty?
       total = 0_i64
-      key = declared_table.fetch_column(primary_key_column).expression
-      IdChunks.each(ids, adapter.dialect.max_bind_params - attrs.size) do |chunk|
-        total += update.set(attrs).where { key.in(chunk) }.commit.rows_affected
+      each_keys_condition(ids, attrs.size) do |keys|
+        total += update.set(attrs).where { keys }.commit.rows_affected
       end
       total
     end
@@ -347,17 +353,34 @@ module CQL::ActiveRecord
       counters = with_version_bump(counters)
       return 0_i64 if ids.empty?
       total = 0_i64
-      key = declared_table.fetch_column(primary_key_column).expression
-      IdChunks.each(ids, adapter.dialect.max_bind_params - counters.size) do |chunk|
-        total += update.increment(counters).where { key.in(chunk) }.commit.rows_affected
+      each_keys_condition(ids, counters.size) do |keys|
+        total += update.increment(counters).where { keys }.commit.rows_affected
       end
       total
     end
 
+    # Yields, for each chunk of *ids* whose values fit the bind limit beside *reserved* others, the condition
+    # selecting those rows: `key IN (...)`, or for a composite key one `a = ? AND b = ?` per row, ORed.
+    private def each_keys_condition(ids : Array, reserved : Int32, &) : Nil
+      columns = T.primary_key_columns.map { |name| declared_table.fetch_column(name).expression }
+      {% if T.has_method?(:_cql_composite_key) %}
+        size = {(adapter.dialect.max_bind_params - reserved) // columns.size, 1}.max
+        ids.uniq.each_slice(size) do |chunk|
+          yield IdChunks.any_of(chunk.map { |key| key_condition(columns, key) })
+        end
+      {% else %}
+        IdChunks.each(ids, adapter.dialect.max_bind_params - reserved) { |chunk| yield columns.first.in(chunk) }
+      {% end %}
+    end
+
+    private def key_condition(columns : Array(Expression::BaseColumn), key : Tuple) : Expression::ConditionBuilder
+      columns.map_with_index { |column, index| column == IdChunks.bound(key[index]) }.reduce { |all, one| all & one }
+    end
+
     private def check_update_columns(attrs : Hash(Symbol, DB::Any), action : String) : Nil
       raise ArgumentError.new("#{action} needs at least one column") if attrs.empty?
-      if attrs.has_key?(primary_key_column)
-        raise ArgumentError.new("#{action} cannot change the primary key #{primary_key_column} of #{T.name}: the rows are updated by key")
+      if key = T.primary_key_columns.find { |column| attrs.has_key?(column) }
+        raise ArgumentError.new("#{action} cannot change the primary key #{key} of #{T.name}: the rows are updated by key")
       end
       declared = declared_table
       attrs.each_key { |name| declared.fetch_column(name).writable! }
@@ -403,7 +426,7 @@ module CQL::ActiveRecord
                       nil
                     {% end %}
       values = rows.map { |row| T.cql_bindings(row) }
-      BulkInsert.new(schema, table, values, generate_id, conflict, primary_key_column, T.name)
+      BulkInsert.new(schema, table, values, generate_id, conflict, T.primary_key_columns.first, T.name)
       {% end %}
     end
 
@@ -417,9 +440,8 @@ module CQL::ActiveRecord
         attrs[name] = time
       end
       total = 0_i64
-      IdChunks.each(ids, adapter.dialect.max_bind_params - attrs.size) do |chunk|
-        key = declared.fetch_column(primary_key_column).expression
-        total += update.set(attrs).where { key.in(chunk) }.commit.rows_affected
+      each_keys_condition(ids, attrs.size) do |keys|
+        total += update.set(attrs).where { keys }.commit.rows_affected
       end
       total
     end

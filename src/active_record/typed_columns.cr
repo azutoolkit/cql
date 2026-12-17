@@ -121,6 +121,9 @@ module CQL
             # The schema column, or a clear error when the getter has no column behind it.
             # The `id` getter maps to the declared primary key column.
             def self.cql_column(name : Symbol) : CQL::BaseColumn
+              if name == :id && composite_primary_key? && !table_columns.has_key?(:id)
+                raise ArgumentError.new("#{self} has a composite primary key (#{primary_key_columns.join(", ")}): name its columns instead of id")
+              end
               table_columns[name == :id ? {{ owner_key }} : name]? || raise ArgumentError.new("#{self} has no column #{name.inspect} in table #{table}. Columns: #{table_columns.keys.join(", ")}")
             end
 

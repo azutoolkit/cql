@@ -20,8 +20,7 @@ module CQL
 
         # A delete of the row whose primary key (`primary_key_column`) is *id*.
         protected def self.delete_of(id : Pk) : CQL::Delete
-          cql_sti_scoped(CQL::Delete.new(schema).from(table))
-            .where({primary_key_column => CQL::ActiveRecord::IdChunks.bound(id)})
+          cql_sti_scoped(CQL::Delete.new(schema).from(table)).where(primary_key_conditions(id))
         end
 
         # A delete of the rows whose primary key is any of *ids*, already bound (`IdChunks.each`
@@ -75,7 +74,11 @@ module CQL
         # Deletes the rows with *ids* without callbacks, one statement per chunk of the dialect's
         # bind limit, and returns the number deleted.
         def self.delete_ids(ids : Array) : Int64
-          sum_over_id_chunks(ids) { |chunk| delete_chunk(chunk) }
+          {% if Pk < Tuple %}
+            CQL::ActiveRecord::BoundModel(self).new(schema.binding).delete_ids(ids)
+          {% else %}
+            sum_over_id_chunks(ids) { |chunk| delete_chunk(chunk) }
+          {% end %}
         end
 
         # Runs the block for each chunk of *ids* that fits one statement beside one other bound

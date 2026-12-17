@@ -46,10 +46,14 @@ module CQL
         # next_page = User.after_cursor(first_page.last.id!, limit: 10)
         # ```
         def self.after_cursor(cursor_id : Pk, limit : Int32 = 10)
-          query.tap(&.query.where_gt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
-               .order(primary_key_column)
-               .limit(CQL::Paging.limit(limit))
-               .all(self)
+          {% if Pk < Tuple %}
+            raise ArgumentError.new("#{name} has a composite primary key: page it with order and where on its key columns")
+          {% else %}
+            query.tap(&.query.where_gt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
+              .order(primary_key_column)
+              .limit(CQL::Paging.limit(limit))
+              .all(self)
+          {% end %}
         end
 
         # Cursor-based pagination: get records before a given cursor ID
@@ -66,11 +70,15 @@ module CQL
         # previous_page = User.before_cursor(page.first.id!, limit: 10)
         # ```
         def self.before_cursor(cursor_id : Pk, limit : Int32 = 10)
-          query.tap(&.query.where_lt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
-               .tap(&.query.order_by.[]=(table_columns[primary_key_column], ::Expression::Ordering.desc))
-               .limit(CQL::Paging.limit(limit))
-               .all(self)
-               .reverse
+          {% if Pk < Tuple %}
+            raise ArgumentError.new("#{name} has a composite primary key: page it with order and where on its key columns")
+          {% else %}
+            query.tap(&.query.where_lt(primary_key_column, CQL::ActiveRecord::IdChunks.bound(cursor_id)))
+              .tap(&.query.order_by.[]=(table_columns[primary_key_column], ::Expression::Ordering.desc))
+              .limit(CQL::Paging.limit(limit))
+              .all(self)
+              .reverse
+          {% end %}
         end
 
         # Keyset pagination with a custom column

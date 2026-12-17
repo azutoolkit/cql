@@ -945,10 +945,10 @@ module CQL
         # The reversed order, with the primary key DESC appended to break ties
         # (alone when the query is unordered); nil when neither exists.
         private def reversed_for_last(query : Query) : Query?
-          primary_key = @query.schema.fetch_table(T.table, model: T.name).primary_key
-          return if primary_key.nil? && !query.order_by?
+          keys = @query.schema.fetch_table(T.table, model: T.name).primary_key_columns
+          return if keys.empty? && !query.order_by?
           reversed = query.clone.reverse_order
-          reversed.order_by.put_if_absent(primary_key, Expression::Ordering.desc) if primary_key
+          keys.each { |key| reversed.order_by.put_if_absent(key, Expression::Ordering.desc) }
           reversed
         end
 
@@ -996,17 +996,46 @@ module CQL
           clone_builder.tap(&.query.where(primary_key_expression == bindable_key(key)))
         end
 
-        # Rows whose primary key is any of *keys*; none for an empty array.
+        # The row whose composite key (`T.primary_key_columns`) is *key*: one equality per column.
+        def where_primary_key(key : Tuple) : QueryBuilder(T)
+          clone_builder.tap(&.query.where(composite_key_condition(key)))
+        end
+
+        # Rows whose primary key is any of *keys* (tuples for a composite key); none for an empty array.
         def where_primary_key(keys : Array) : QueryBuilder(T)
           return none if keys.empty?
-          bound = keys.map { |key| bindable_key(key).as(DB::Any) }
-          clone_builder.tap(&.query.where(primary_key_expression.in(bound)))
+          {% if T.has_method?(:_cql_composite_key) %}
+            conditions = keys.map do |key|
+              raise ArgumentError.new("#{T} has a composite primary key: give each key as a tuple, got #{key.inspect}") unless key.is_a?(Tuple)
+              composite_key_condition(key).as(Expression::ConditionBuilder)
+            end
+            condition = CQL::ActiveRecord::IdChunks.any_of(conditions)
+            clone_builder.tap(&.query.where(condition))
+          {% else %}
+            bound = keys.map { |key| bindable_key(key).as(DB::Any) }
+            clone_builder.tap(&.query.where(primary_key_expression.in(bound)))
+          {% end %}
         end
 
         # Qualified by the model's table, the query's first: a joined table can have a column of that name.
         private def primary_key_expression : Expression::Column
-          key = T.primary_key_column
+          key_column_expression(T.primary_key_column)
+        end
+
+        private def key_column_expression(key : Symbol) : Expression::Column
           @query.column_expression(@query.query_tables.first_key?.try { |table| "#{table}.#{key}" } || key)
+        end
+
+        # `a = ? AND b = ?` over the key's columns, *key*'s values bound in order.
+        private def composite_key_condition(key : Tuple) : Expression::ConditionBuilder
+          columns = T.primary_key_columns
+          unless key.size == columns.size
+            raise ArgumentError.new("#{T} has a #{columns.size}-column primary key (#{columns.join(", ")}), got #{key.size} values")
+          end
+          conditions = key.to_a.map_with_index do |value, index|
+            key_column_expression(columns[index]) == CQL::ActiveRecord::IdChunks.bound(value)
+          end
+          conditions.reduce { |all, one| all & one }
         end
 
         private def bindable_key(key : UUID) : String
@@ -1098,8 +1127,9 @@ module CQL
         private def break_ties_by_primary_key(query : Query) : Nil
           selected = !query.columns.empty? || query.select_expressions?
           return if query.group_by? || query.having || query.distinct_on? || (query.distinct? && selected)
-          primary_key = @query.schema.fetch_table(T.table, model: T.name).primary_key
-          query.order_by.put_if_absent(primary_key, Expression::Ordering.asc) if primary_key
+          @query.schema.fetch_table(T.table, model: T.name).primary_key_columns.each do |key|
+            query.order_by.put_if_absent(key, Expression::Ordering.asc)
+          end
         end
 
         # Binds keys outside `DB::Any` (UUID) by their string form.
@@ -1195,23 +1225,34 @@ module CQL
         # the rows only under a limit or offset. There, a DISTINCT query's ids are read from the rows it
         # selects: PostgreSQL refuses DISTINCT beside an ORDER BY column an id-only select list lacks.
         private def selected_ids(ordered : Bool) : Array
-          if @query.limit || @query.offset
-            return ids_of_selected_rows if @query.distinct? || @query.distinct_on?
-            ids(as: T.stored_id_type).uniq
-          elsif ordered
-            unscope(:distinct).ids(as: T.stored_id_type).uniq
-          else
-            unscope(:order).ids(as: T.stored_id_type)
-          end
+          {% if T.has_method?(:_cql_composite_key) %}
+            # A composite key cannot be plucked as one column: its tuples are read from the selected rows
+            rows = (ordered || @query.limit || @query.offset) ? self : unscope(:order)
+            rows.selected_rows.compact_map(&.id).uniq!
+          {% else %}
+            if @query.limit || @query.offset
+              return ids_of_selected_rows if @query.distinct? || @query.distinct_on?
+              ids(as: T.stored_id_type).uniq
+            elsif ordered
+              unscope(:distinct).ids(as: T.stored_id_type).uniq
+            else
+              unscope(:order).ids(as: T.stored_id_type)
+            end
+          {% end %}
         end
 
         # Reads the model's own columns whatever the query selected, without preloads.
         private def ids_of_selected_rows : Array
+          selected_rows.map { |record| CQL::ActiveRecord::IdChunks.bound(record.id) }.uniq!
+        end
+
+        # The rows the query selects, read as records of the model's own columns, without preloads.
+        protected def selected_rows : Array(T)
           query = @query.clone
           query.columns.clear
           query.select_expressions.clear if query.select_expressions?
           query.columns.concat(@query.schema.fetch_table(T.table, model: T.name).columns.values)
-          query.all(as: T).map { |record| CQL::ActiveRecord::IdChunks.bound(record.id) }.uniq!
+          query.all(as: T)
         end
 
         # Get maximum value of a column
@@ -1339,7 +1380,7 @@ module CQL
           return persistence_model.delete_ids(selected_ids(ordered: false)) unless T.destroy_callbacks? || T.delete_applies_dependents?
           raise ArgumentError.new("batch_size must be positive, got #{batch_size}") unless batch_size > 0
 
-          slice_size = {batch_size, @query.schema.adapter.dialect.max_bind_params}.min
+          slice_size = {batch_size, @query.schema.adapter.dialect.max_bind_params // T.primary_key_columns.size}.min
           deleted = 0_i64
           @query.schema.transaction do
             selected_ids(ordered: true).each_slice(slice_size) do |keys|

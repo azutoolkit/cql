@@ -450,6 +450,16 @@ module CQL
     # The columns of a primary key declared over several columns, in key order, or nil.
     getter composite_primary_key : Array(Symbol)? = nil
 
+    # The primary key's columns in key order: the `primary` column, or those of a composite key; empty when the
+    # table has none.
+    def primary_key_columns : Array(BaseColumn)
+      if names = @composite_primary_key
+        names.compact_map { |name| @columns[name]? }
+      else
+        primary_key.try { |key| [key] } || [] of BaseColumn
+      end
+    end
+
     # :nodoc:
     # The declaration follows a renamed or dropped column; the table's own builder calls `primary_key`.
     def composite_primary_key=(@composite_primary_key : Array(Symbol)?)

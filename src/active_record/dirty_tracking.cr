@@ -233,10 +233,11 @@ module CQL
         @cql_saved_changes = nil
       end
 
-      # The changed columns and their new values, as an UPDATE sets them (never the primary key).
+      # The changed columns and their new values, as an UPDATE sets them (never a one-column primary key).
       def changed_columns : Hash(Symbol, DB::Any)
         changes.each_with_object({} of Symbol => DB::Any) do |(name, (_, value)), columns|
-          columns[name] = value unless name == self.class.primary_key_column
+          # A composite key's columns are written, which moves the row to the new key
+          columns[name] = value if self.class.composite_primary_key? || name != self.class.primary_key_column
         end
       end
 

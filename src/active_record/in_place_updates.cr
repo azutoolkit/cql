@@ -114,7 +114,7 @@ module CQL
         table = persistence_model.schema.fetch_table(persistence_model.table, model: self.class.name)
         keys.each do |key|
           raise table.unknown_column(key) unless table.columns.has_key?(key)
-          raise ArgumentError.new("#{self.class} does not write its primary key in place") if key == self.class.primary_key_column
+          raise ArgumentError.new("#{self.class} does not write its primary key in place") if self.class.primary_key_columns.includes?(key)
         end
       end
 

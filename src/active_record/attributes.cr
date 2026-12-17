@@ -92,7 +92,8 @@ module CQL
       # ```
       #
       # The primary key is not assigned: mass assignment must not re-point a record at another row.
-      # Set it with `id=`.
+      # Set it with `id=`. A composite key's columns are ordinary properties and are assigned: the next save moves
+      # the row to the new key (the record's `id` still names the row it has).
       def attributes(attrs : Hash(Symbol, DB::Any))
         attrs.each { |key, value| assign_attribute(key, value, with_primary_key: false) }
       end

@@ -1721,10 +1721,13 @@
   status: partial
   evidence:
   - spec/core/composite_primary_key_spec.cr
+  - spec/patterns/active_record/composite_key_model_spec.cr
   source:
   - src/table.cr
   - src/schema_dump.cr
-  gap: 'primary_key [:a, :b] in the table DSL, DDL and schema dump; models take one key column (find, update and associations by a composite key are missing)'
+  - src/active_record/definition.cr
+  - src/active_record/identifyable.cr
+  gap: 'models over a composite key (Model({A, B}), primary_key: [...]) save, find, move, update and delete by the key tuple; associations on or to them, ids and cursor pagination are not supported'
   phase: Phase 6 (persistence and associations)
 - id: infrastructure.database-specific-types-postgresql-arrays-array-t
   area: Infrastructure (locking, encryption, instrumentation, …)
@@ -1815,8 +1818,12 @@
 - id: infrastructure.query-constraints-composite-model-keys
   area: Infrastructure (locking, encryption, instrumentation, …)
   feature: query_constraints composite model keys
-  status: missing
-  gap: no query_constraints / composite model key
+  status: partial
+  evidence:
+  - spec/patterns/active_record/composite_key_model_spec.cr
+  source:
+  - src/active_record/definition.cr
+  gap: a composite primary key is the model key (writes use every key column); no query_constraints over columns that are not the primary key
   phase: Later
 - id: infrastructure.schema-cache-schema-introspection-api
   area: Infrastructure (locking, encryption, instrumentation, …)

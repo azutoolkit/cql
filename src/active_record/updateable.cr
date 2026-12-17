@@ -4,8 +4,7 @@ module CQL
       macro included
         # An update of the row whose primary key (`primary_key_column`) is *id*.
         protected def self.update_of(id : Pk) : CQL::Update
-          cql_sti_scoped(CQL::Update.new(schema).table(table))
-            .where({primary_key_column => CQL::ActiveRecord::IdChunks.bound(id)})
+          cql_sti_scoped(CQL::Update.new(schema).table(table)).where(primary_key_conditions(id))
         end
 
         # An update of the rows whose primary key is any of *ids*, already bound (`IdChunks.each`
@@ -111,8 +110,11 @@ module CQL
           record.ensure_exact_decimals!
           attrs = record.without_counter_caches(record.writable_attributes)
 
-          # Remove the ID from the attributes
-          attrs.delete(primary_key_column)
+          # A single-column key is never written; a composite key's columns are, so a save can move the row to new key
+          # values (the WHERE names the key the row had)
+          {% unless Pk < Tuple %}
+            attrs.delete(primary_key_column)
+          {% end %}
 
           cql_update_writing_parents(record.persistence_model.binding, record.id!, attrs) do
             record.persistence_model.update_row!(record.id!, &.set(attrs))
@@ -136,7 +138,9 @@ module CQL
         )
 
           # Remove the ID from the attributes
-          update_attrs.delete(primary_key_column)
+          {% unless Pk < Tuple %}
+            update_attrs.delete(primary_key_column)
+          {% end %}
 
           cql_sti_scoped(CQL::Update.new(self.schema).table(self.table))
             .set(update_attrs)
@@ -190,8 +194,14 @@ module CQL
         def update!
           check_writable!("update")
           saving_changes do
+            {% if Pk < Tuple %}
+              persistence_schema.on_rollback(&persistence_snapshot) # a rolled-back move leaves the row where it was
+            {% end %}
             updated = persistence_model.update!(self)
             cql_assign_stored(updated.attributes)
+            {% if Pk < Tuple %}
+              _cql_loaded! # the row has the key's current values now
+            {% end %}
           end
           self
         end

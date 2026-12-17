@@ -107,6 +107,7 @@ module CQL
         # version does not read, so it raises, as a grouping does.
         private def cache_version_query(stamped : Bool) : CQL::Query
           rows = aggregate_query
+          raise ArgumentError.new("cache_version on #{T.name}: a composite primary key has no one column to count") if T.composite_primary_key?
           raise ArgumentError.new("cache_version on a grouped relation: its rows are groups, not records") if rows.group_by?
           windowed = rows.limit || rows.offset
           if windowed && (rows.distinct? || rows.distinct_on?)

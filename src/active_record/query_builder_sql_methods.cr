@@ -118,7 +118,7 @@ module CQL
         # - **@return** [T] The record
         def find!(id)
           result = find(id)
-          raise DB::NoResultsError.new("No records found with #{T.primary_key_column}=#{id}") unless result
+          raise DB::NoResultsError.new("No records found with #{T.primary_key_columns.join(", ")}=#{id}") unless result
           result
         end
 

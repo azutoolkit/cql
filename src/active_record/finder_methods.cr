@@ -41,14 +41,15 @@ module CQL
         def find(keys : Array) : Array(T)
           ids = keys.compact_map { |key| key_from(key) }.uniq!
           return [] of T if ids.empty?
-          found = Hash(typeof(T.id_from(0).not_nil!), T).new
-          budget = Math.max(1, @query.schema.adapter.dialect.max_bind_params - @query.to_sql[1].size - 1)
+          found = Hash(typeof(ids.first), T).new
+          # A composite key binds one value per column for each key
+          budget = Math.max(1, (@query.schema.adapter.dialect.max_bind_params - @query.to_sql[1].size - 1) // T.primary_key_columns.size)
           if @query.limit || @query.offset
             # A window applies to the matching rows as a whole, so it needs one statement.
             raise ArgumentError.new("find(keys) after limit or offset takes at most #{budget} keys, got #{ids.size}") if ids.size > budget
-            where_primary_key(ids.map { |id| IdChunks.bound(id) }).all.each { |record| record.id.try { |id| found[id] = record } }
+            where_primary_key(ids).all.each { |record| record.id.try { |id| found[id] = record } }
           else
-            IdChunks.each(ids, budget) do |chunk|
+            ids.each_slice(budget) do |chunk|
               where_primary_key(chunk).all.each { |record| record.id.try { |id| found[id] = record } }
             end
           end
@@ -75,7 +76,7 @@ module CQL
           found = find(keys)
           ids = found.compact_map(&.id).to_set
           missing = keys.reject { |key| key_from(key).try { |id| ids.includes?(id) } }.uniq! { |key| key_from(key) || key }
-          raise DB::NoResultsError.new("No records found with #{T.primary_key_column} in #{missing.join(", ")}") unless missing.empty?
+          raise DB::NoResultsError.new("No records found with #{T.primary_key_columns.join(", ")} in #{missing.join(", ")}") unless missing.empty?
           found
         end
 

@@ -64,6 +64,11 @@ module CQL::ActiveRecord::Relations
       {% unless autosave == true || autosave == false %}
         {{ raise "CQL many_to_many error in #{@type}: `autosave:` for `#{name.id}` is true or false, got #{autosave}." }}
       {% end %}
+      {% for side in [@type, klass.resolve?] %}
+        {% if side && side.constant(:CQL_PRIMARY_KEY_TYPE) && side.constant(:CQL_PRIMARY_KEY_TYPE).resolve < Tuple %}
+          {{ raise "CQL many_to_many error in #{@type}: #{side} has a composite primary key, and associations do not support composite keys yet: read the related records with a query (`where(...)`) instead." }}
+        {% end %}
+      {% end %}
 
       apply_on_delete {{name}}
 

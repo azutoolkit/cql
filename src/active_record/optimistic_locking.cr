@@ -76,7 +76,7 @@ module CQL
 
           # The key only scopes the row, and the lock writes the next version itself
           attrs = record.without_counter_caches(record.writable_attributes)
-          attrs.delete(primary_key_column)
+          attrs.delete(primary_key_column) unless composite_primary_key?
           attrs.delete(lock_version_col)
 
           begin
@@ -101,6 +101,7 @@ module CQL
           saving_changes do
             updated = persistence_model.update_with_lock!(self)
             cql_assign_stored(updated.attributes)
+            _cql_loaded! # a composite key's row has its current values now
           end
           self
         end
