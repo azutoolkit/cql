@@ -741,6 +741,20 @@ module CQL
     end
 
     # :nodoc:
+    # A proc that puts every table declaration back as it is now (tables added since are dropped from the schema),
+    # for a migrator that runs the same migrations once per shard from the same starting declarations.
+    def declarations_snapshot : ->
+      tables = @tables.dup
+      restores = tables.each_value.map(&.declaration_snapshot).to_a
+      -> do
+        restores.each(&.call)
+        @tables.clear
+        tables.each { |name, table| @tables[name] = table }
+        nil
+      end
+    end
+
+    # :nodoc:
     # `alter`, with the `AlterTable` handed to the block instead of being its receiver.
     def alter_with(table_name : Symbol, & : AlterTable ->)
       table = fetch_table(table_name)

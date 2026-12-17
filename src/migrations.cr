@@ -139,13 +139,52 @@ module CQL
     getter config : MigratorConfig
     class_property migrations : Array(BaseMigration.class) = [] of BaseMigration.class
     getter repo : Repository(MigrationRecord, Int32)
+    # How many migrations this migrator has run (up or down), to tell which shard changed the declarations.
+    @migrations_run = 0
 
+    # On a schema whose source is a `ShardedSource`, every method runs on each shard in turn (its own ledger and
+    # lock), unless called inside `CQL.connected_to(shard:)`, which picks that one shard.
     def initialize(@schema : Schema, config = MigratorConfig.new)
-      @config = MigrationLedger.resolve(@schema, config)
+      @config = Migrator.on_first_shard(@schema) { MigrationLedger.resolve(@schema, config) }
       @lock = MigrationLock.new(@schema, @config)
       reject_duplicate_versions!
-      @lock.hold { ensure_schema_migrations_table }
+      on_each_shard { @lock.hold { ensure_schema_migrations_table } }
       @repo = Repository(MigrationRecord, Int32).new(schema, @config.migration_table_name)
+    end
+
+    # The shards a call runs on: every shard of a sharded schema outside `connected_to(shard:)`, else nil (the
+    # fiber's database).
+    def self.shards_to_migrate(schema : Schema) : Array(Symbol)?
+      source = schema.source
+      source.shards if source.is_a?(ShardedSource) && Context.shard.nil?
+    end
+
+    # :nodoc:
+    def self.on_first_shard(schema : Schema, &)
+      Context.within(shards_to_migrate(schema).try { |shards| Context::Frame.new(nil, nil, shards.first) }) { yield }
+    end
+
+    # Runs the block on each shard to migrate, one after the other (once, on the fiber's database, when there are
+    # none). A failure stops the run: the shards before it keep what they applied, and the error names the shard.
+    # The table declarations are the schema's, shared by every shard, so each shard starts from the declarations the
+    # first one started from; the last one's are kept.
+    private def on_each_shard(& : Symbol? ->) : Nil
+      shards = Migrator.shards_to_migrate(schema) || [nil] of Symbol?
+      start = schema.declarations_snapshot if shards.size > 1
+      changed = nil.as(->?) # the declarations after the last shard that ran a migration
+      shards.each_with_index do |shard, index|
+        start.try(&.call) if index > 0
+        ran = @migrations_run
+        Context.within(shard.try { |name| Context::Frame.new(nil, nil, name) }) { yield shard }
+        changed = schema.declarations_snapshot if start && @migrations_run > ran
+      rescue ex : ShardMigrationError
+        raise ex
+      rescue ex
+        raise ex unless shard
+        raise ShardMigrationError.new(shard, ex)
+      end
+      # A shard with nothing left to run leaves the declarations it started from, not the ones the others reached.
+      changed.try(&.call)
     end
 
     # Applies the oldest pending migrations, in version order.
@@ -155,7 +194,7 @@ module CQL
     # migrator.up
     # ```
     def up(steps : Int32 = Migrator.migrations.size)
-      migrate_up { pending_migrations.first(steps) }
+      on_each_shard { migrate_up { pending_migrations.first(steps) } }
     end
 
     # Rolls back the newest applied migrations, highest version first.
@@ -165,7 +204,7 @@ module CQL
     # migrator.down
     # ```
     def down(steps : Int32 = Migrator.migrations.size)
-      migrate_down { applied_migration_classes.last(steps) }
+      on_each_shard { migrate_down { applied_migration_classes.last(steps) } }
     end
 
     # Rolls back the newest applied migrations.
@@ -184,6 +223,10 @@ module CQL
     # latest version is required for rollback; it never means "whatever is last".
     # Nontransactional migrations need a separate manual operational procedure.
     def apply_reviewed(expected_applied : Array(Int64), expected_pending : Array(Int64), rollback_version : Int64? = nil) : Nil
+      on_each_shard { apply_reviewed_here(expected_applied, expected_pending, rollback_version) }
+    end
+
+    private def apply_reviewed_here(expected_applied : Array(Int64), expected_pending : Array(Int64), rollback_version : Int64?) : Nil
       reject_duplicate_versions!
       unless schema.dialect.supports_transactional_ddl?
         raise Error.new("Reviewed execution requires transactional DDL; use a manual procedure for this dialect")
@@ -221,8 +264,12 @@ module CQL
     # migrator.redo
     # ```
     def redo
-      migration = applied_migration_classes.last? || return up
-      rollback
+      on_each_shard { redo_here }
+    end
+
+    private def redo_here : Nil
+      migration = applied_migration_classes.last? || return migrate_up { pending_migrations }
+      migrate_down { applied_migration_classes.last(1) }
       reapply(migration)
     end
 
@@ -311,7 +358,7 @@ module CQL
     # ```
     def down_to(version : Int64)
       require_registered!(version)
-      migrate_down { applied_migration_classes.select { |migration| migration.version > version } }
+      on_each_shard { migrate_down { applied_migration_classes.select { |migration| migration.version > version } } }
     end
 
     # Applies every pending migration up to and including *version*.
@@ -323,7 +370,7 @@ module CQL
     # ```
     def up_to(version : Int64)
       require_registered!(version)
-      migrate_up { pending_migrations.select { |migration| migration.version <= version } }
+      on_each_shard { migrate_up { pending_migrations.select { |migration| migration.version <= version } } }
     end
 
     # Where every migration stands, oldest first: the loaded classes, applied or pending, and the ledger rows
@@ -333,15 +380,23 @@ module CQL
     # ```
     # migrator.status.select(&.pending?).map(&.name)
     # ```
+    #
+    # On a sharded schema each row names its shard, and every shard lists its own rows.
     def status : Array(Status)
+      rows = [] of Status
+      on_each_shard { |shard| rows.concat(status_here(shard)) }
+      rows
+    end
+
+    private def status_here(shard : Symbol?) : Array(Status)
       loaded = sorted_migrations
       records = applied_migrations
       applied = records.map(&.version).to_set
       rows = loaded.map do |migration|
-        Status.new(migration.version, migration.name, applied.includes?(migration.version) ? Status::State::Applied : Status::State::Pending)
+        Status.new(migration.version, migration.name, applied.includes?(migration.version) ? Status::State::Applied : Status::State::Pending, shard)
       end
       known = loaded.map(&.version).to_set
-      records.each { |record| rows << Status.new(record.version, record.name, Status::State::Missing) unless known.includes?(record.version) }
+      records.each { |record| rows << Status.new(record.version, record.name, Status::State::Missing, shard) unless known.includes?(record.version) }
       rows.sort_by!(&.version)
     end
 
@@ -401,9 +456,15 @@ module CQL
     # ```
     # migrator.pending_migrations
     # ```
+    #
+    # On a sharded schema, the migrations pending on any shard.
     def pending_migrations : Array(BaseMigration.class)
-      applied = applied_versions
-      sorted_migrations.reject { |migration| applied.includes?(migration.version) }
+      pending = [] of BaseMigration.class
+      on_each_shard do
+        applied = applied_versions
+        pending.concat(sorted_migrations.reject { |migration| applied.includes?(migration.version) })
+      end
+      pending.uniq.sort_by!(&.version)
     end
 
     # Returns the applied migrations.
@@ -434,6 +495,9 @@ module CQL
 
     # A health read: never creates the ledger or starts a transaction.
     def self.ready?(schema : Schema, config = MigratorConfig.new) : Bool
+      if shards = shards_to_migrate(schema)
+        return shards.all? { |shard| Context.within(Context::Frame.new(nil, nil, shard)) { ready?(schema, config) } }
+      end
       config.namespace_prefix
       config = MigrationLedger.resolve(schema, config)
       selected = migrations.select { |migration| config.includes_migration?(migration.name) }
@@ -541,6 +605,7 @@ module CQL
 
     # The migration, saying what it says where this migrator prints.
     private def build(migration : BaseMigration.class) : BaseMigration
+      @migrations_run += 1
       instance = migration.new(schema)
       instance.output = config.output
       instance.verbose = config.verbose?
@@ -676,7 +741,8 @@ module CQL
     class Error < CQL::Error; end
 
     # One row of `Migrator#status`. The ledger does not record when a migration ran, so a row has no time.
-    record Status, version : Int64, name : String, state : State do
+    # *shard* is the shard the row was read from, nil on an unsharded schema.
+    record Status, version : Int64, name : String, state : State, shard : Symbol? = nil do
       enum State
         Applied
         Pending

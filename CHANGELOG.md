@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CQL.connected_to?(shard:)` and `QueryEvent#shard` report it, and a `CQL::Promise` carries it. Raised before anything
   is sent: `CQL::ShardNotSelectedError`, `CQL::ShardKeyMissingError` (no key, or keys on several shards),
   `CQL::CrossShardError` (two shards in one statement or transaction) and `ArgumentError` for an UPDATE of the key.
+- Sharded migrations: on a schema whose source is a `CQL::ShardedSource`, `Migrator` runs `up`, `down`, `rollback`,
+  `redo`, `up_to`, `down_to` and `apply_reviewed` on each shard in turn, each with its own ledger and lock (inside
+  `CQL.connected_to(shard:)`, on that shard only). `status` rows carry their `shard`; `pending_migrations`,
+  `pending?`, `check_pending!`, `Migrator.ready?` and the `migrate`/`pending`/`status` tasks cover every shard. A
+  failure raises `CQL::ShardMigrationError` naming the shard; the shards before it keep what they applied.
 - Sharded models: `shard_by :tenant_id` in a model on a sharded table keeps each record's key as read or inserted and
   runs its `save`, `update!`, `reload!`, `delete!` and `create!` on that shard; `record.record_shard` names it. A save
   after the key changed raises `ArgumentError`; the model's UPDATE never writes the key. The key is read as the row

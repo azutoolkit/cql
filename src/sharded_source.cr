@@ -131,9 +131,10 @@ module CQL
       @shards.each_value(&.validate!)
     end
 
-    # The default shard's pool (else the first shard's); `pool_stats(shard)` for another.
+    # The pool of the shard a statement would run on now (`current_shard?`: a transaction's, the fiber's, the
+    # default), else the first shard's; `pool_stats(shard)` for another.
     def pool_stats : PoolStats
-      pool_stats(@default || shards.first)
+      pool_stats(current_shard? || shards.first)
     end
 
     def pool_stats(shard : Symbol) : PoolStats

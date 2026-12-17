@@ -2480,8 +2480,12 @@
 - id: multiple.connects-to-database-shards-dsl-on-models
   area: Multiple databases & sharding
   feature: 'connects_to (database: / shards: DSL on models)'
-  status: missing
-  gap: No connects_to; db_context ties a model to exactly one Schema.
+  status: partial
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/active_record/sharding.cr
+  gap: A model's db_context names one Schema, whose ShardedSource holds the shards, and shard_by names the key; no connects_to.
   phase: Phase 9 (sharding)
 - id: multiple.connected-to-role-shard-database-block-switching
   area: Multiple databases & sharding
@@ -2582,7 +2586,8 @@
   - spec/core/sharding_spec.cr
   source:
   - src/sharding/strategy.cr
-  gap: 'shard_by :col, CQL::Sharding::Hash.new(shards) on the table or schema; models get it in the next commit.'
+  - src/active_record/sharding.cr
+  gap: 'shard_by :col, CQL::Sharding::Hash.new(shards) on the table, shard_by :col on the model.'
   phase: Phase 9 (sharding)
 - id: multiple.horizontal-sharding-range-based-strategy-range-time-range
   area: Multiple databases & sharding
@@ -2645,9 +2650,9 @@
   evidence:
   - spec/core/sharding_spec.cr
   source:
-  - src/sharded_source.cr
   - src/sharding/router.cr
-  gap: An UPDATE setting the shard key is refused; the model-level guard comes with model sharding.
+  - src/active_record/sharding.cr
+  gap: An UPDATE setting the shard key is refused, and a model save after its key changed raises.
   phase: Phase 9 (sharding)
 - id: multiple.cross-shard-join-detection
   area: Multiple databases & sharding
@@ -2695,27 +2700,36 @@
 - id: multiple.shard-aware-migrations
   area: Multiple databases & sharding
   feature: Shard-aware migrations
-  status: missing
-  gap: Migrator runs against one Schema; no per-shard iteration.
+  status: done
+  evidence:
+  - spec/core/sharded_migrations_spec.cr
+  source:
+  - src/migrations.cr
+  gap: Migrator applies, rolls back and reports on each shard with its own ledger and lock; connected_to(shard:) narrows it to one.
   phase: Phase 9 (sharding)
 - id: multiple.per-shard-connection-with-read-replica-shards-shard-one-writ
   area: Multiple databases & sharding
   feature: 'Per-shard connection with read replica (shards: {shard_one: {writing:, reading:}})'
-  status: missing
-  gap: No shards or replicas.
+  status: done
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/sharded_source.cr
+  - src/routed_source.cr
+  gap: Each shard of a ShardedSource may be a RoutedSource with its own primary and replicas.
   phase: Phase 9 (sharding)
 - id: multiple.find-each-across-all-shards
   area: Multiple databases & sharding
   feature: find_each across all shards
   status: missing
-  gap: No shards.
-  phase: Phase 9 (sharding)
+  gap: 'Not planned: run find_each inside CQL.connected_to(shard:) for each of ShardedSource#shards.'
+  phase: Later
 - id: multiple.async-parallel-shard-execution-shardedexecutor
   area: Multiple databases & sharding
   feature: Async / parallel shard execution (ShardedExecutor)
   status: missing
-  gap: No sharded executor (AsyncEngine#pipeline is one connection).
-  phase: Phase 9 (sharding)
+  gap: 'Not planned: CQL.parallel with one promise per shard, each inside CQL.connected_to(shard:).'
+  phase: Later
 - id: multiple.row-level-multi-tenancy-current-tenant-scoping
   area: Multiple databases & sharding
   feature: Row-level multi-tenancy / current tenant scoping
@@ -2826,21 +2840,25 @@
 - id: multiple.automatic-shard-routing-for-instance-save-update-destroy-on-
   area: Multiple databases & sharding
   feature: Automatic shard routing for instance save/update/destroy on shards_by models
-  status: missing
-  gap: No shards_by models.
+  status: done
+  evidence:
+  - spec/core/sharding_spec.cr
+  source:
+  - src/active_record/sharding.cr
+  gap: 'shard_by :col on the model: save, update!, reload!, delete! and create! run on the record''s shard; other writes take connected_to(shard: record.record_shard).'
   phase: Phase 9 (sharding)
 - id: multiple.scatter-gather-aggregates-sum-average-minimum-maximum-calcul
   area: Multiple databases & sharding
   feature: Scatter-gather aggregates (sum/average/minimum/maximum/calculate) on sharded models
   status: missing
-  gap: No sharded models.
-  phase: Phase 9 (sharding)
+  gap: 'Not planned: a query reaches one shard; loop over ShardedSource#shards with CQL.connected_to(shard:) to read each.'
+  phase: Later
 - id: multiple.scatter-gather-global-limit-offset-and-ordering
   area: Multiple databases & sharding
   feature: Scatter-gather global LIMIT/OFFSET and ordering
   status: missing
-  gap: No scatter-gather queries.
-  phase: Phase 7 (roles and replicas)
+  gap: 'Not planned: a query reaches one shard; loop over ShardedSource#shards with CQL.connected_to(shard:) to read each.'
+  phase: Later
 - id: query.where-hash-keyword-args
   area: Query interface
   feature: where (hash/keyword args)

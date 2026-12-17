@@ -539,6 +539,18 @@ module CQL
     end
   end
 
+  # Raised when migrating one shard of a sharded schema fails (`cause` is the error). The shards migrated before it
+  # keep what they applied; `Migrator#status` shows which shard is behind.
+  class ShardMigrationError < MigrationError
+    getter shard : Symbol
+
+    def initialize(@shard : Symbol, cause : Exception)
+      super("shard :#{@shard} failed, and the shards after it were not migrated (those before it keep what they " \
+            "applied): #{cause.message}")
+      @cause = cause
+    end
+  end
+
   # Raised by `Migrator#check_pending!` when loaded migrations are not applied. `pending` holds the version
   # and name of each, oldest first; `summary` is the message without the "Migration error" prefix.
   class PendingMigrationError < MigrationError

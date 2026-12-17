@@ -109,6 +109,25 @@ end
 A transaction picks its shard when it begins, before its first statement: open it inside `connected_to(shard:)`
 (or rely on `default:`). A statement for another shard inside it raises `CQL::CrossShardError`.
 
+## Migrate every shard
+
+```crystal
+migrator = AppDB.migrator
+migrator.up                                     # each shard in turn, each with its own ledger and lock
+migrator.status.select(&.pending?).map(&.shard) # the shards that are behind
+CQL.connected_to(shard: :s2) { migrator.up }    # one shard
+```
+
+Every shard holds every table, so a migrator applies each migration to each shard, in shard order. When one shard
+fails, `CQL::ShardMigrationError` names it (its `cause` is the error): the shards before it keep what they applied,
+and the next `up` continues where each shard stands. `pending?`, `check_pending!`, `Migrator.ready?` and the
+`migrate`, `pending` and `status` tasks look at every shard.
+
+The rest works on one database: `applied_migrations`, `last`, the schema file (`bootstrap_schema`,
+`update_schema_file`, `verify_schema_consistency`) and the `create`, `drop`, `setup`, `reset`, `seed` and
+`structure:*` tasks use the fiber's shard or the default, and raise `CQL::ShardNotSelectedError` without one. Run
+them inside `connected_to(shard:)` for each shard.
+
 ## Pick a strategy
 
 ```crystal

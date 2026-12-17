@@ -11,7 +11,10 @@ module CQL
 
     # One row per migration, each with the mark of its own state.
     def initialize(statuses : Array(Migrator::Status))
-      @rows = statuses.map { |status| Row.new(mark(status.state), status.name, status.version) }
+      @rows = statuses.map do |status|
+        name = status.shard.try { |shard| "#{status.name} (:#{shard})" } || status.name
+        Row.new(mark(status.state), name, status.version)
+      end
     end
 
     # Centers by what is seen: the colour codes around a mark take no column.
