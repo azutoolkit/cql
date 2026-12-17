@@ -12,6 +12,7 @@ require "./exceptions"
 require "./cql"
 require "./pool_stats"
 require "./connection_source"
+require "./routed_source"
 require "./binding"
 require "./rollback_hooks"
 require "./database_objects"
@@ -384,8 +385,28 @@ module CQL
       if connection = active_connection
         yield connection
       else
-        @source.using_connection { |pooled| yield pooled }
+        @source.pick(nil).using_connection { |pooled| yield pooled }
       end
+    end
+
+    # :nodoc:
+    def route(operation : Symbol, sql : String) : Symbol?
+      @source.role_for(operation, sql)
+    end
+
+    # :nodoc:
+    def exec_query(role : Symbol?, & : DB::Connection -> _)
+      @source.validate!
+      if connection = active_connection
+        yield connection
+      else
+        @source.pick(role).using_connection { |pooled| yield pooled }
+      end
+    end
+
+    # :nodoc:
+    def database_name : Symbol?
+      @name
     end
 
     def exec_query(& : DB::Connection -> _)
@@ -395,7 +416,7 @@ module CQL
       if conn = active_connection
         yield conn
       else
-        @source.using_connection do |db_conn|
+        @source.pick(nil).using_connection do |db_conn|
           yield db_conn
         end
       end
@@ -555,10 +576,18 @@ module CQL
     private def open_transaction(parent : TransactionFrame?, before_begin : String?, &)
       if parent
         parent.transaction.transaction { |tx| yield tx }
-      elsif before_begin
-        @source.transaction(before_begin) { |tx| yield tx }
       else
-        @source.transaction { |tx| yield tx }
+        pin = @source.pin_transaction
+        begin
+          source = @source.pick(pin.try(&.role))
+          if before_begin
+            source.transaction(before_begin) { |tx| yield tx }
+          else
+            source.transaction { |tx| yield tx }
+          end
+        ensure
+          @source.unpin_transaction(pin) if pin
+        end
       end
     end
 

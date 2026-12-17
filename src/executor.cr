@@ -1,4 +1,5 @@
 require "./telemetry"
+require "./context"
 
 module CQL
   # Where statements run: a `Schema` (a pooled connection, or the current
@@ -6,6 +7,22 @@ module CQL
   module Executor
     abstract def adapter : Adapter
     abstract def exec_query(& : DB::Connection -> _)
+
+    # :nodoc:
+    # The role a statement of kind *operation* runs on (`CQL::RoutedSource`), or nil when the executor has no roles.
+    def route(operation : Symbol, sql : String) : Symbol?
+    end
+
+    # :nodoc:
+    # As `exec_query`, on *role*'s connection when the executor has roles.
+    def exec_query(role : Symbol?, & : DB::Connection -> _)
+      exec_query { |connection| yield connection }
+    end
+
+    # :nodoc:
+    # The name telemetry reports the statements under (a schema's name), or nil.
+    def database_name : Symbol?
+    end
   end
 
   # Runs everything on one specific connection, e.g. inside a transaction that
@@ -58,14 +75,17 @@ module CQL
   # measurement feeds telemetry (events, tracing) and the performance monitor.
   module Execution
     def self.run(executor : Executor, sql : String, params : Array(DB::Any), operation : Symbol, track : Bool = true, &)
-      if executor.is_a?(Schema) && executor.source.is_a?(ReadOnlyExecutorSource) && operation != :select && operation != :explain
+      writes = !operation.in?(:select, :explain)
+      if writes && executor.is_a?(Schema) && executor.source.is_a?(ReadOnlyExecutorSource)
         raise CQL::Error.new("Executor-only bindings do not support writes; bind a database, connection or transaction")
       end
+      raise ReadOnlyError.new(operation, Context.role) if Context.preventing_writes? && (writes || OperationKind.locks_rows?(sql))
+      role = executor.route(operation, sql)
       monitor = CQL::Performance.monitor if track
       monitor = nil unless monitor.try &.enabled?
       unless Telemetry.observing? || monitor
         begin
-          return Telemetry.in_span(operation, sql) { executor.exec_query { |connection| yield connection } }
+          return Telemetry.in_span(operation, sql) { executor.exec_query(role) { |connection| yield connection } }
         rescue ex
           raise translated(executor, ex)
         end
@@ -75,16 +95,16 @@ module CQL
       connected = nil
       begin
         result = Telemetry.in_span(operation, sql) do
-          executor.exec_query do |connection|
+          executor.exec_query(role) do |connection|
             connected = Time.instant
             yield connection
           end
         end
       rescue ex
-        report(executor.adapter, operation, sql, params, started, connected, ex, nil, monitor)
+        report(executor, role, operation, sql, params, started, connected, ex, nil, monitor)
         raise translated(executor, ex)
       end
-      report(executor.adapter, operation, sql, params, started, connected, nil, result, monitor)
+      report(executor, role, operation, sql, params, started, connected, nil, result, monitor)
       result
     end
 
@@ -95,9 +115,10 @@ module CQL
     end
 
     # A statement whose connection never arrived waited for it until it failed.
-    private def self.report(adapter, operation, sql, params, started, connected, error, result, monitor) : Nil
+    private def self.report(executor, role, operation, sql, params, started, connected, error, result, monitor) : Nil
       finished = Time.instant
-      event = Telemetry.query_event(adapter, operation, sql, params, finished - started, error, result, (connected || finished) - started)
+      event = Telemetry.query_event(executor.adapter, operation, sql, params, finished - started, error, result,
+        (connected || finished) - started, role: role, database: executor.database_name)
       Telemetry.publish(event)
       monitor.try &.record(event, params)
     end

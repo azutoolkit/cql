@@ -56,8 +56,10 @@
 - id: adapters.replica-load-balancing-read-write-splitting
   area: Adapters & connections
   feature: Replica load balancing (read/write splitting)
-  status: missing
-  gap: No replica configuration or read/write splitting; a Schema has one ConnectionSource.
+  status: partial
+  evidence:
+  - spec/core/routed_source_spec.cr
+  gap: 'CQL::RoutedSource sends reads to one reading source (connected_to, or automatic: true) and writes to the primary; no balancing across several replicas.'
   phase: Phase 7 (roles and replicas)
 - id: adapters.connected-to-multiple-databases-ar-8-api
   area: Adapters & connections
@@ -66,11 +68,12 @@
   evidence:
   - spec/core/explicit_binding_spec.cr
   - spec/integration/adapters/native_binding_types_spec.cr
+  - spec/core/routed_source_spec.cr
   source:
   - src/binding.cr
   - src/active_record/bound_model.cr
   - src/schema.cr
-  gap: 'Model.on(binding)/Schema#bind target another database per call, but there is no block-scoped connected_to and no role:/shard: names.'
+  gap: 'connected_to(role:) is block-scoped per fiber over a RoutedSource; shard: comes with sharding.'
   phase: Phase 7 (roles and replicas)
 - id: adapters.transactions-basic-rollback-requires-new
   area: Adapters & connections
@@ -441,8 +444,10 @@
 - id: adapters.connected-to-predicate
   area: Adapters & connections
   feature: connected_to? predicate
-  status: missing
-  gap: No roles, replicas or shards exist in CQL; no connected_to? predicate.
+  status: partial
+  evidence:
+  - spec/core/routed_source_spec.cr
+  gap: 'CQL.connected_to?(role) and CQL.current_role; no shard: argument yet.'
   phase: Phase 7 (roles and replicas)
 - id: adapters.connected-to-many-connecting-to
   area: Adapters & connections
@@ -459,9 +464,9 @@
 - id: adapters.connected-to-role-reading-implies-prevent-writes
   area: Adapters & connections
   feature: 'connected_to(role: :reading) implies prevent_writes'
-  status: missing
-  gap: 'No reading role; writes are refused only by transaction(read_only: true) or an executor-only Binding.'
-  phase: Phase 7 (roles and replicas)
+  status: done
+  evidence:
+  - spec/core/routed_source_spec.cr
 - id: adapters.adapter-capability-predicates-supports-partial-index-support
   area: Adapters & connections
   feature: Adapter capability predicates (supports_partial_index?, supports_json?, supports_insert_returning?, supports_ddl_transactions?, ...)
@@ -2479,29 +2484,29 @@
   status: partial
   evidence:
   - spec/core/explicit_binding_spec.cr
+  - spec/core/routed_source_spec.cr
   source:
   - src/binding.cr
   - src/active_record/bound_model.cr
-  gap: Per-call switching by explicit handle (Model.on(binding), Schema#bind) only; no block-scoped switch and no role/shard names.
+  gap: 'connected_to(role:) switches a RoutedSource schema for a block (fiber-local); no shard: or database: names yet.'
   phase: Phase 9 (sharding)
 - id: multiple.reading-writing-roles-role-reading-role-writing
   area: Multiple databases & sharding
   feature: 'Reading/writing roles (role: :reading, role: :writing)'
-  status: missing
-  gap: No reading/writing roles.
-  phase: Phase 7 (roles and replicas)
+  status: done
+  evidence:
+  - spec/core/routed_source_spec.cr
 - id: multiple.while-preventing-writes-prevent-writes-flag
   area: Multiple databases & sharding
   feature: while_preventing_writes / prevent_writes flag
-  status: partial
+  status: done
   evidence:
   - spec/core/transaction_options_spec.cr
   - spec/core/explicit_binding_spec.cr
+  - spec/core/routed_source_spec.cr
   source:
   - src/schema.cr
   - src/binding.cr
-  gap: 'Only transaction(read_only: true) (database-enforced, not SQLite) and executor-only bindings that reject writes; no while_preventing_writes block or ReadOnlyError.'
-  phase: Phase 7 (roles and replicas)
 - id: multiple.per-model-connections-connection-macro-database-name
   area: Multiple databases & sharding
   feature: per-model connections (connection macro / database_name)
@@ -2552,8 +2557,10 @@
 - id: multiple.replica-lag-tracking-stick-to-primary-wait-period
   area: Multiple databases & sharding
   feature: Replica lag tracking (stick_to_primary, wait period)
-  status: missing
-  gap: No replicas, so no lag tracking or stick-to-primary.
+  status: partial
+  evidence:
+  - spec/core/routed_source_spec.cr
+  gap: 'A fiber that wrote reads from the primary for sticky_for (automatic: true); replica lag is not measured.'
   phase: Phase 7 (roles and replicas)
 - id: multiple.connection-failover-unhealthy-primary-replica-fallback
   area: Multiple databases & sharding
@@ -2689,8 +2696,10 @@
 - id: multiple.connected-to-many-connecting-to-connected-to
   area: Multiple databases & sharding
   feature: connected_to_many / connecting_to / connected_to?
-  status: missing
-  gap: No roles, replicas or shards exist in CQL; none of connected_to_many/connecting_to/connected_to?.
+  status: partial
+  evidence:
+  - spec/core/routed_source_spec.cr
+  gap: 'connected_to? exists; no connected_to_many or connecting_to.'
   phase: Phase 7 (roles and replicas)
 - id: multiple.prohibit-shard-swapping
   area: Multiple databases & sharding
@@ -2767,11 +2776,12 @@
   evidence:
   - spec/postgres/pool_spec.cr
   - spec/core/error_hierarchy_spec.cr
+  - spec/core/routed_source_spec.cr
   source:
   - src/exceptions.cr
   - src/postgres/errors.cr
   - src/binding.cr
-  gap: CQL::ConnectionError plus PostgreSQL PoolTimeout/PoolClosed/ConnectionLost; no ReadOnlyError or ConnectionNotDefined (an unbound schema raises plain CQL::Error).
+  gap: 'CQL::ConnectionError, PostgreSQL PoolTimeout/PoolClosed/ConnectionLost and CQL::ReadOnlyError; no ConnectionNotDefined (an unbound schema raises plain CQL::Error).'
   phase: Phase 7 (roles and replicas)
 - id: multiple.automatic-shard-routing-for-instance-save-update-destroy-on-
   area: Multiple databases & sharding

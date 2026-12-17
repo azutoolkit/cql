@@ -16,6 +16,8 @@ CQL::Telemetry.subscribe("metrics") do |event|
   event.params         # nil unless capture_params is on
   event.rows_affected  # Int64 for writes and Schema#exec, nil for selects
   event.adapter        # CQL::Adapter::SQLite
+  event.database       # the schema's name, :app
+  event.role           # the role that ran it (CQL::RoutedSource), nil without roles
   event.context        # from with_context, else nil
   event.error          # the exception of a failed statement, else nil
   event.success?       # error.nil?

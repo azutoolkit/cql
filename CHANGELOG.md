@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Roles and read replicas: `CQL::RoutedSource.new(writing:, reading:, automatic: false, sticky_for: 2.seconds)` is a
+  connection source with one source per role (`Schema.define(..., source:)`). `CQL.connected_to(role: :reading) { }`
+  runs the fiber's statements on that role; a transaction keeps the role it began on. With `automatic: true` reads go
+  to the reading role and writes and locking reads to the writing role, and a fiber that wrote reads from the primary
+  for `sticky_for`. `CQL.while_preventing_writes { }`, and `connected_to` with any role but `:writing`, raise the new
+  `CQL::ReadOnlyError` for a write or a locking read before it is sent, on every schema. `CQL.connected_to?(role)`, `CQL.current_role`
+  and `CQL.preventing_writes?` read the fiber's context; `QueryEvent#role` and `#database` say where a statement ran.
+  Bindings (`Model.on`, `Schema#bind`) are not routed.
 - Models over a composite primary key: `include CQL::ActiveRecord::Model({Int64, Int32})` with `db_context ...,
   primary_key: [:order_id, :line]`. The key columns are ordinary properties; `id` is the key tuple of the record's row
   (nil before it has one) and `primary_key_value` the current values, so saving after a key change moves the row.

@@ -39,6 +39,20 @@ module CQL
   class RecordNotSaved < Error
   end
 
+  # Raised when a statement that writes (INSERT, UPDATE, DELETE, DDL, a locking read) runs while writes are
+  # prevented: inside `CQL.connected_to` a role other than `:writing`, or `CQL.while_preventing_writes`. The statement
+  # was not sent. `operation` is the statement's kind, `role` the role the fiber was connected to (nil under `while_preventing_writes` alone).
+  class ReadOnlyError < Error
+    getter operation : Symbol
+    getter role : Symbol?
+
+    def initialize(@operation : Symbol, @role : Symbol?)
+      where = @role ? "connected to role :#{@role}" : "inside CQL.while_preventing_writes"
+      super("Refused this #{@operation} statement: writes are prevented while #{where}. " \
+            "Run it outside the block, or inside CQL.connected_to(role: :writing, prevent_writes: false)")
+    end
+  end
+
   # Raised when a read-only record (read through `readonly`, or marked with `readonly!`) is saved, updated,
   # touched, deleted or restored.
   class ReadOnlyRecord < Error

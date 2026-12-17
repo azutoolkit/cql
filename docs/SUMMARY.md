@@ -99,6 +99,7 @@
 - [Configure Database Connection](how-to/configuration/database-connection.md)
 - [Bind Models to a Database or Transaction](how-to/configuration/explicit-binding.md)
 - [Set Up Connection Pooling](how-to/configuration/connection-pooling.md)
+- [Use a Read Replica](how-to/configuration/read-replicas.md)
 - [Configure Multiple Environments](how-to/configuration/environments.md)
 - [Enable SSL Connections](how-to/configuration/ssl.md)
 - [Use MySQL 8.4 with Verified TLS](how-to/configuration/mysql.md)

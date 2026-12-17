@@ -19,6 +19,33 @@ module CQL
     # Lends one connection to the block and takes it back afterwards.
     abstract def using_connection(& : DB::Connection -> _)
 
+    # :nodoc:
+    # The source that serves *role* (nil: the fiber's role, see `CQL.connected_to`): this one for a source without
+    # roles. It returns a source rather than yielding a connection so a `RoutedSource` never yields through itself.
+    def pick(role : Symbol?) : ConnectionSource
+      self
+    end
+
+    # :nodoc:
+    # The role a transaction opened now runs on, kept for every statement in it until `unpin_transaction`; nil for a
+    # source without roles. Not a yielding method: a block given here would be inlined once per source type, and the
+    # transaction body inside it once more per type.
+    def pin_transaction : TransactionPin?
+      nil
+    end
+
+    # :nodoc:
+    def unpin_transaction(pin : TransactionPin) : Nil
+    end
+
+    # :nodoc:
+    record TransactionPin, role : Symbol, begun : Time::Instant, owner : Bool
+
+    # :nodoc:
+    # The role a statement of kind *operation* goes to, or nil for a source without roles.
+    def role_for(operation : Symbol, sql : String) : Symbol?
+    end
+
     # Whether a transaction opened here is known to be the connection's first. False for a connection the
     # caller lent: it may be inside a transaction of theirs, and crystal-db refuses to begin a second one.
     def begins_transactions? : Bool
