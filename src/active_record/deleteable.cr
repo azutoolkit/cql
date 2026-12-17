@@ -126,24 +126,26 @@ module CQL
           check_writable!("delete")
           return false if id.nil?
 
-          check_delete_restrictions
+          cql_on_record_shard do
+            check_delete_restrictions
 
-          # Run before destroy callbacks
-          return false unless run_callbacks(:before_destroy)
+            # Run before destroy callbacks
+            return false unless run_callbacks(:before_destroy)
 
-          destroy_in_transaction do
-            success = false
-            ran = cql_run_around_destroy do
-              watch_rollback(:destroy)
-              success = delete_with_dependents { delete_row! }
+            destroy_in_transaction do
+              success = false
+              ran = cql_run_around_destroy do
+                watch_rollback(:destroy)
+                success = delete_with_dependents { delete_row! }
+              end
+              if success && ran
+                run_callbacks(:after_destroy)
+                undo_delete_on_rollback
+                clear_id!
+                self.destroyed = true
+              end
+              success && ran
             end
-            if success && ran
-              run_callbacks(:after_destroy)
-              undo_delete_on_rollback
-              clear_id!
-              self.destroyed = true
-            end
-            success && ran
           end
         end
 

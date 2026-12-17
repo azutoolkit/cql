@@ -185,6 +185,7 @@
   source:
   - src/sharded_source.cr
   - src/sharding/router.cr
+  - src/active_record/sharding.cr
   phase: Phase 9 (sharding)
 - id: adapters.postgres-transaction-atomicity-and-same-connection-writes
   area: Adapters & connections

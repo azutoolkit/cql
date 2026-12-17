@@ -14,7 +14,7 @@ module CQL
         # user.reload!
         # ```
         def reload!
-          record = CQL::ActiveRecord::DefaultScope.skip { persistence_model.find!(id!) }
+          record = cql_on_record_shard { CQL::ActiveRecord::DefaultScope.skip { persistence_model.find!(id!) } }
           cql_assign_stored(record.attributes)
           clear_association_caches
           self
@@ -235,8 +235,10 @@ module CQL
 
           saved = false
           begin
-            persistence_schema.atomically do
-              saved = write_with_after_callbacks(creating)
+            cql_on_record_shard do
+              persistence_schema.atomically do
+                saved = write_with_after_callbacks(creating)
+              end
             end
           rescue ex : CQL::RecordNotUnique
             # Two writers passed a `uniqueness:` rule: the unique index refused the second, which is that rule's error.
@@ -288,7 +290,10 @@ module CQL
         # Already validated; the instance create! would validate again. A struct is inserted as a copy: the id
         # comes back from it.
         private def insert_record : Nil
-          saving_changes { self.id = persistence_model.create!(self).id! }
+          saving_changes do
+            self.id = persistence_model.create!(self).id!
+            _cql_store_shard_key!
+          end
         end
 
         # Runs a write of this record. `DirtyTracking` replaces it to keep what the write changed.

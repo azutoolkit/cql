@@ -14,7 +14,7 @@ private def shard_files(name : Symbol) : Hash(Symbol, String)
       db.exec("DROP TABLE IF EXISTS orders")
       db.exec("DROP TABLE IF EXISTS lines")
       db.exec("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)")
-      db.exec("CREATE TABLE orders (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, body TEXT NOT NULL)")
+      db.exec("CREATE TABLE orders (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, body TEXT NOT NULL, lock_version INTEGER NOT NULL DEFAULT 1)")
       db.exec("CREATE TABLE lines (id INTEGER PRIMARY KEY, tenant_id INTEGER NOT NULL, order_id INTEGER NOT NULL)")
       db.exec("INSERT INTO notes (body) VALUES (?)", shard.to_s)
     end
@@ -35,6 +35,7 @@ private def sharded_schema(name : Symbol, default : Symbol? = :s0, sources : Has
     primary :id, Int64
     bigint :tenant_id
     text :body
+    integer :lock_version, default: 1
     shard_by :tenant_id, TENANT_SHARD
   end
   schema.table :lines do
@@ -71,9 +72,62 @@ ShardModelsDB = sharded_schema(:shard_models)
 class ShardOrder
   include CQL::ActiveRecord::Model(Int64)
   db_context schema: ShardModelsDB, table: :orders
+  shard_by :tenant_id
 
   property tenant_id : Int64 = 0
   property body : String = ""
+
+  def initialize(@tenant_id : Int64 = 0, @body : String = "")
+  end
+end
+
+# Changes only what changed, so its UPDATE leaves the key out by itself.
+class ShardTrackedOrder
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::DirtyTracking
+  db_context schema: ShardModelsDB, table: :orders
+  shard_by :tenant_id
+
+  property tenant_id : Int64 = 0
+  property body : String = ""
+end
+
+# A struct record is a copy: it must keep its stored key through each copy.
+struct ShardOrderValue
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: ShardModelsDB, table: :orders
+  shard_by :tenant_id
+
+  property tenant_id : Int64 = 0
+  property body : String = ""
+
+  def initialize(@tenant_id : Int64 = 0, @body : String = "")
+  end
+end
+
+class ShardLockedOrder
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::OptimisticLocking
+  db_context schema: ShardModelsDB, table: :orders
+  shard_by :tenant_id
+  optimistic_locking
+
+  property tenant_id : Int64 = 0
+  property body : String = ""
+  property lock_version : Int32 = 1
+end
+
+# Names a column the table is not sharded by.
+class ShardMisdeclaredOrder
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: ShardModelsDB, table: :orders
+  shard_by :body
+
+  property tenant_id : Int64 = 0
+  property body : String = ""
+
+  def initialize(@tenant_id : Int64 = 0, @body : String = "")
+  end
 end
 
 describe CQL::Sharding::Hash do
@@ -392,5 +446,96 @@ describe CQL::ShardedSource do
     CQL.connected_to(shard: :s1) { answered_by(schema) }.should eq(["seen"])
     schema.query.from(:orders).where { ((orders.tenant_id == 1) & (orders.tenant_id == 2)) | (orders.tenant_id == 4) }
       .count.get(Int64).should eq(0)
+  end
+end
+
+describe "A model with shard_by" do
+  it "saves, reads, updates, reloads and deletes each record on its own shard" do
+    order = ShardOrder.new(tenant_id: 10, body: "ten")
+    order.save!.should be_true
+    order.record_shard.should eq(:s1)
+    orders_on(:shard_models, :s1).should contain("ten")
+
+    created = ShardOrder.create!(tenant_id: 11_i64, body: "eleven")
+    created.record_shard.should eq(:s2)
+    orders_on(:shard_models, :s2).should contain("eleven")
+
+    found = ShardOrder.where(tenant_id: 10).first.not_nil!
+    found.body = "ten, changed"
+    shards_of { found.save! }.uniq.should eq([:s1])
+    orders_on(:shard_models, :s1).should contain("ten, changed")
+
+    shards_of { found.update!(body: "ten, again") }.uniq.should eq([:s1])
+    order.reload!.body.should eq("ten, again")
+
+    shards_of { created.delete!.should be_true }.uniq.should eq([:s2])
+    orders_on(:shard_models, :s2).should_not contain("eleven")
+  end
+
+  it "refuses a save that changes the shard key, and leaves the row where it was" do
+    order = ShardOrder.create!(tenant_id: 13_i64, body: "thirteen")
+    order.tenant_id = 14
+    expect_raises(ArgumentError, /changes tenant_id, the shard key/) { order.save! }
+    orders_on(:shard_models, :s1).should contain("thirteen")
+    order.tenant_id = 13
+    order.save!.should be_true
+  end
+
+  it "finds by id alone only inside connected_to(shard:)" do
+    order = ShardOrder.create!(tenant_id: 16_i64, body: "sixteen")
+    expect_raises(CQL::ShardKeyMissingError) { ShardOrder.find(order.id!) }
+    CQL.connected_to(shard: order.record_shard) { ShardOrder.find!(order.id!).body }.should eq("sixteen")
+  end
+
+  it "runs a record's writes on its shard with dirty tracking, and checks the declared key" do
+    tracked = ShardTrackedOrder.where(tenant_id: 16).first.not_nil!
+    tracked.body = "sixteen, tracked"
+    shards_of { tracked.save! }.uniq.should eq([:s1])
+    orders_on(:shard_models, :s1).should contain("sixteen, tracked")
+
+    expect_raises(ArgumentError, /says shard_by :body, but :orders is sharded by :tenant_id/) do
+      ShardMisdeclaredOrder.new(tenant_id: 17, body: "x").save!
+    end
+  end
+
+  it "keeps a struct record's key, takes the key of create!(attrs) from its attributes, and locks optimistically" do
+    value = ShardOrderValue.new(tenant_id: 19, body: "nineteen")
+    value.save!.should be_true
+    value.record_shard.should eq(:s1)
+    copy = ShardOrderValue.where(tenant_id: 19).first.not_nil!
+    copy.tenant_id = 20
+    expect_raises(ArgumentError, /changes tenant_id/) { copy.save! }
+
+    expect_raises(ArgumentError, /nil/i) { ShardOrder.create!({:body => "no key"} of Symbol => DB::Any) }
+
+    locked = ShardLockedOrder.where(tenant_id: 19).first.not_nil!
+    locked.body = "nineteen, locked"
+    shards_of { locked.save! }.uniq.should eq([:s1])
+    locked.lock_version.should eq(2)
+    orders_on(:shard_models, :s1).should contain("nineteen, locked")
+  end
+
+  it "refuses a record of another shard inside a transaction, and forgets the key of a rolled-back insert" do
+    other = ShardOrder.create!(tenant_id: 21_i64, body: "twenty-one") # s0
+    CQL.connected_to(shard: :s1) do
+      ShardModelsDB.transaction do
+        other.body = "moved?"
+        expect_raises(CQL::CrossShardError) { other.save! }
+      end
+    end
+    orders_on(:shard_models, :s0).should contain("twenty-one")
+
+    fresh = ShardOrder.new(tenant_id: 23, body: "rolled back") # s2
+    CQL.connected_to(shard: :s2) do
+      ShardModelsDB.transaction do
+        fresh.save!
+        raise DB::Rollback.new
+      end
+    end
+    fresh.new_record?.should be_true
+    fresh.tenant_id = 24 # a new key: the insert goes to its shard, not the rolled-back row's
+    fresh.save!.should be_true
+    fresh.record_shard.should eq(:s0)
+    orders_on(:shard_models, :s0).should contain("rolled back")
   end
 end

@@ -75,7 +75,7 @@ module CQL
           raise CQL::Error.new("Version value missing for optimistic locking") if current_version.nil?
 
           # The key only scopes the row, and the lock writes the next version itself
-          attrs = record.without_counter_caches(record.writable_attributes)
+          attrs = record.without_shard_key(record.without_counter_caches(record.writable_attributes))
           attrs.delete(primary_key_column) unless composite_primary_key?
           attrs.delete(lock_version_col)
 

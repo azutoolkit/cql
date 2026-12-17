@@ -108,7 +108,7 @@ module CQL
         def self.update!(record : self)
           record.check_writable!("update")
           record.ensure_exact_decimals!
-          attrs = record.without_counter_caches(record.writable_attributes)
+          attrs = record.without_shard_key(record.without_counter_caches(record.writable_attributes))
 
           # A single-column key is never written; a composite key's columns are, so a save can move the row to new key
           # values (the WHERE names the key the row had)
@@ -193,15 +193,17 @@ module CQL
         # ```
         def update!
           check_writable!("update")
-          saving_changes do
-            {% if Pk < Tuple %}
-              persistence_schema.on_rollback(&persistence_snapshot) # a rolled-back move leaves the row where it was
-            {% end %}
-            updated = persistence_model.update!(self)
-            cql_assign_stored(updated.attributes)
-            {% if Pk < Tuple %}
-              _cql_loaded! # the row has the key's current values now
-            {% end %}
+          cql_on_record_shard do
+            saving_changes do
+              {% if Pk < Tuple %}
+                persistence_schema.on_rollback(&persistence_snapshot) # a rolled-back move leaves the row where it was
+              {% end %}
+              updated = persistence_model.update!(self)
+              cql_assign_stored(updated.attributes)
+              {% if Pk < Tuple %}
+                _cql_loaded! # the row has the key's current values now
+              {% end %}
+            end
           end
           self
         end

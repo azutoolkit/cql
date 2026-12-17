@@ -106,12 +106,14 @@ module CQL
         # user = User.create!({:name => "Alice", :email => "alice@example.com"} of Symbol => DB::Any)
         # ```
         def self.create!(attrs : Hash(Symbol, DB::Any), context : CQL::ActiveRecord::BoundModel(self)? = nil) : self
-          return _cql_insert_attributes(attrs, context) unless cql_writes_parents?
-          inserted = nil.as(self?)
-          (context || self).schema.atomically do
-            inserted = _cql_insert_attributes(attrs, context).tap(&._cql_write_parents(1_i64))
+          cql_on_shard(context ? nil : cql_shard_for(attrs)) do
+            next _cql_insert_attributes(attrs, context) unless cql_writes_parents?
+            inserted = nil.as(self?)
+            (context || self).schema.atomically do
+              inserted = _cql_insert_attributes(attrs, context).tap(&._cql_write_parents(1_i64))
+            end
+            inserted || raise CQL::Error.new("#{name}: the insert did not finish")
           end
-          inserted || raise CQL::Error.new("#{name}: the insert did not finish")
         end
 
         # :nodoc:
@@ -198,12 +200,14 @@ module CQL
         # User.create!(user)
         # ```
         def self.create!(record : self) : self
-          return _cql_insert_record(record) unless cql_writes_parents?
-          inserted = nil.as(self?)
-          record.persistence_schema.atomically do
-            inserted = _cql_insert_record(record).tap(&._cql_write_parents(1_i64))
+          record.cql_on_record_shard do
+            next _cql_insert_record(record) unless cql_writes_parents?
+            inserted = nil.as(self?)
+            record.persistence_schema.atomically do
+              inserted = _cql_insert_record(record).tap(&._cql_write_parents(1_i64))
+            end
+            inserted || raise CQL::Error.new("#{name}: the insert did not finish")
           end
-          inserted || raise CQL::Error.new("#{name}: the insert did not finish")
         end
 
         # :nodoc:
@@ -279,6 +283,7 @@ module CQL
 
           # A rollback deletes the row, so the record becomes unsaved again and a later `save!` inserts it
           schema.on_rollback(&undo_insert)
+          record._cql_store_shard_key!
           record.as(self)
         end
 

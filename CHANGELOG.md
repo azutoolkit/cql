@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CQL.connected_to?(shard:)` and `QueryEvent#shard` report it, and a `CQL::Promise` carries it. Raised before anything
   is sent: `CQL::ShardNotSelectedError`, `CQL::ShardKeyMissingError` (no key, or keys on several shards),
   `CQL::CrossShardError` (two shards in one statement or transaction) and `ArgumentError` for an UPDATE of the key.
+- Sharded models: `shard_by :tenant_id` in a model on a sharded table keeps each record's key as read or inserted and
+  runs its `save`, `update!`, `reload!`, `delete!` and `create!` on that shard; `record.record_shard` names it. A save
+  after the key changed raises `ArgumentError`; the model's UPDATE never writes the key. The key is read as the row
+  stores it (a UUID as text, an enum as its stored value), so a record and `create!(attrs)` pick the same shard.
 - Async queries: `load_async`, `count_async`, `sum_async`, `minimum_async`, `maximum_async`, `average_async`,
   `pluck_async` (columns or a block), `ids_async` and `exists_async` on relations and model classes start the query
   on another fiber and return a `CQL::Promise` (`load_async` returns the relation, whose first read waits). `await`
