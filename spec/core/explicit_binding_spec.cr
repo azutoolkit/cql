@@ -156,6 +156,19 @@ describe "explicit model binding" do
     end
   end
 
+  it "returns every record of `all` bound to the query's binding" do
+    ExplicitBindingSpec.with_databases do |_, _, first_binding, second_binding|
+      ExplicitBindingSpec::BoundUser.on(first_binding).create!(name: "one")
+      ExplicitBindingSpec::BoundUser.on(second_binding).create!(name: "two")
+
+      first = ExplicitBindingSpec::BoundUser.on(first_binding).query.all
+      first.map(&.name).should eq(["one"])
+      first.each(&.binding.should(be(first_binding)))
+      ExplicitBindingSpec::BoundUser.on(second_binding).query.order(:id).limit(5).all.each(&.binding.should(be(second_binding)))
+      ExplicitBindingSpec::BoundUser.on(second_binding).query.to_a.first.binding.should be(second_binding)
+    end
+  end
+
   it "shares an external transaction, creates nested savepoints and rejects closed transactions" do
     ExplicitBindingSpec.with_databases do |a, _, first_binding, _|
       binding = nil.as(CQL::Binding?)

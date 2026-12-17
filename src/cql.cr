@@ -45,6 +45,7 @@ require "./active_record/soft_deletable"
 require "./active_record/dirty_tracking"
 require "./performance"
 require "./configure"
+require "./sqlite/column_names"
 
 module CQL
   # :nodoc:
@@ -61,6 +62,8 @@ module CQL
     Timestamptz
   end
 
+  # :nodoc:
+  # Must stay hidden: `crystal docs` raises on `Slice(UInt8).class` when it renders this alias.
   alias Any = UUID.class | Int32.class |
               Int64.class |
               UInt32.class |

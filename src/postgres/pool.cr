@@ -44,9 +44,9 @@ module CQL::Postgres
         )
       end
 
-      # Only DISCARD ALL keeps tenants apart: RESET ALL leaves the role, temp tables, LISTENs, advisory
-      # locks and prepared statements (which the reset's cache flush would then leak) to the next borrower.
       private def self.reset_statement(value : String?) : String?
+        # Only DISCARD ALL keeps tenants apart: RESET ALL leaves the role, temp tables, LISTENs, advisory
+        # locks and prepared statements (which the reset's cache flush would then leak) to the next borrower.
         return unless value
         raise ArgumentError.new("pool_reset must be discard_all, got #{value.inspect}") unless value == "discard_all"
         "DISCARD ALL"

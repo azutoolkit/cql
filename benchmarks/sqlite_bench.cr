@@ -163,6 +163,10 @@ workload("ar: load 100 rows") do |job|
   job.report("limit(100).all") { ArUser.query.limit(100).all }
 end
 
+workload("ar: ordered page of 20") do |job|
+  job.report("order(:id).limit(20).all") { ArUser.order(:id).limit(20).all }
+end
+
 workload("ar: last") do |job|
   job.report("ArUser.last") { ArUser.last }
 end

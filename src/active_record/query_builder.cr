@@ -673,7 +673,8 @@ module CQL
         # The records of this relation, bound, with their eager loads attached and nothing preloaded.
         protected def read_records : Array(T)
           return eager_records unless @query.eager_loads.empty?
-          classed(row_query(T)).all(T).map { |record| bind_record(record) }
+          # `Executable#all` has bound each record; `bind_record` also applies strict loading and read-only.
+          classed(row_query(T)).all(T).map! { |record| bind_record(record) }
         end
 
         # *query*, reading first the column that names each row's class when `T` has single-table inheritance (see
