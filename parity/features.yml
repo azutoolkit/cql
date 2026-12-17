@@ -3173,9 +3173,9 @@
 - id: query.async-queries-fiber-channel-based
   area: Query interface
   feature: async queries (fiber/channel-based)
-  status: missing
-  gap: No load_async/async_count style API on QueryBuilder; callers must spawn fibers themselves.
-  phase: Phase 8 (async)
+  status: done
+  evidence:
+  - spec/core/promise_spec.cr
 - id: query.exists
   area: Query interface
   feature: exists?

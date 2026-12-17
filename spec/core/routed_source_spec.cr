@@ -63,7 +63,15 @@ class RoutedNote
   end
 end
 
-RoutedDB = routed_schema(:routed_models)
+RoutedDB       = routed_schema(:routed_models)
+RoutedStickyDB = routed_schema(:routed_sticky_models, automatic: true, sticky_for: 1.hour)
+
+class RoutedStickyNote
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: RoutedStickyDB, table: :notes
+
+  property body : String = ""
+end
 
 describe CQL::RoutedSource do
   it "runs statements on the writing role, and on another inside connected_to" do
@@ -192,6 +200,22 @@ describe CQL::RoutedSource do
     source = routed_schema(:routed_direct).source
     expect_raises(CQL::Error, "pick(role).using_connection") { source.using_connection { } }
     expect_raises(CQL::Error, "pick(role).transaction") { source.transaction { } }
+  end
+
+  it "passes a fiber's read-your-writes window on to the promises it starts" do
+    done = Channel(Array(String)).new
+    spawn { done.send(RoutedStickyNote.order(:id).pluck_async(:body, as: String).await) }
+    done.receive.should eq(["replica"])
+    spawn do
+      RoutedStickyDB.insert.into(:notes).values(body: "written").commit
+      done.send(RoutedStickyNote.order(:id).pluck_async(:body, as: String).await)
+    end
+    done.receive.should eq(["primary", "written"])
+    spawn do
+      RoutedStickyDB.insert.into(:notes).values(body: "again").commit
+      done.send(CQL.connected_to(role: :reading) { RoutedStickyNote.order(:id).pluck_async(:body, as: String).await })
+    end
+    done.receive.should eq(["replica"]) # an explicit role wins over the window
   end
 
   it "lends with_connection from the fiber's role" do

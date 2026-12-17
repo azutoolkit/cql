@@ -6,6 +6,10 @@ module CQL
       raise CQL::Error.new("Schema is unbound; use Schema#bind or Model.on with a database, connection or transaction")
     end
 
+    def lends_one_connection? : Bool
+      true
+    end
+
     def pool_stats : PoolStats
       PoolStats.new(0, 0, 0, 0)
     end

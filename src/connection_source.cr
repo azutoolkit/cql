@@ -26,6 +26,20 @@ module CQL
       self
     end
 
+    # Whether every borrower gets the same connection (a borrowed connection or transaction): work started for another
+    # fiber (`CQL::Promise`) must then run on the caller's fiber. A `RoutedSource` answers false: give its roles
+    # pools, not borrowed connections.
+    def lends_one_connection? : Bool
+      false
+    end
+
+    # :nodoc:
+    # The role a fiber must keep for its reads to see its own writes (`RoutedSource` with *automatic*, within
+    # *sticky_for* of a write), nil when any will do: a promise started for it runs there.
+    def sticky_role : Symbol?
+      nil
+    end
+
     # :nodoc:
     # The role a transaction opened now runs on, kept for every statement in it until `unpin_transaction`; nil for a
     # source without roles. Not a yielding method: a block given here would be inlined once per source type, and the

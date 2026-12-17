@@ -12,6 +12,7 @@ module CQL
         @preload_specs : Array(Array(Symbol)) = [] of Array(Symbol)
         # The records once read by `load` or a first iteration; chain calls build a new, unloaded builder.
         @records : Array(T)? = nil
+        @pending_records : CQL::Promise(Array(T))? = nil
         # The owner's model and association name when this relation is a strict owner's association (see
         # `StrictLoading`): its first read is refused. Chain calls build a builder without it.
         @strict_reads : {String, String}? = nil
@@ -777,14 +778,92 @@ module CQL
 
         # Forgets the records read and reads them again (an explicit read: a strict owner's association allows it).
         def reload : self
+          @pending_records = nil
           @records = all
           self
         end
 
         private def loaded_records : Array(T)
           @records ||= begin
-            @strict_reads.try { |model, association| StrictLoading.violation(model, association) }
-            all
+            if pending = @pending_records
+              pending.await.tap { @pending_records = nil } # a failed load raises again on the next read
+            else
+              @strict_reads.try { |model, association| StrictLoading.violation(model, association) }
+              all
+            end
+          end
+        end
+
+        # Starts reading the records on another fiber (`CQL::Promise`) and returns this builder: the first `to_a`,
+        # iteration or other read waits for them, or raises what the read raised. Inside a transaction they are read
+        # now. Does nothing once the records are read or being read. Like the records it keeps, the pending read
+        # belongs to one fiber's relation: do not share a relation between fibers.
+        def load_async : self
+          return self if @records || @pending_records
+          @strict_reads.try { |model, association| StrictLoading.violation(model, association) }
+          @pending_records = async { all.as(Array(T)) } # the block types self as QueryBuilder+, all as either row type
+          self
+        end
+
+        # `count`, read on another fiber: a `CQL::Promise(Int64)`.
+        def count_async(column : Symbol = :*)
+          async { count(column) }
+        end
+
+        # `sum`, `minimum`, `maximum` and `average`, read on another fiber.
+        def sum_async(column : Symbol)
+          async { sum(column) }
+        end
+
+        # :ditto:
+        def minimum_async(column : Symbol)
+          async { minimum(column) }
+        end
+
+        # :ditto:
+        def maximum_async(column : Symbol)
+          async { maximum(column) }
+        end
+
+        # :ditto:
+        def average_async(column : Symbol)
+          async { average(column) }
+        end
+
+        # `pluck`, read on another fiber.
+        def pluck_async(*columns : Symbol, as as_kind = DB::Any)
+          async { pluck(*columns, as: as_kind) }
+        end
+
+        # `pluck { }`, read on another fiber; the block runs now, to name the columns.
+        def pluck_async(&)
+          columns = T.cql_columns
+          selected = with columns yield columns
+          async { plucked(selected) }
+        end
+
+        # `ids` and `exists?`, read on another fiber.
+        def ids_async(as as_kind = Int64)
+          async { ids(as: as_kind) }
+        end
+
+        # :ditto:
+        def exists_async
+          async { exists? }
+        end
+
+        # A promise for the block: on another fiber, or now when this fiber has a transaction open on the relation's
+        # schema (another connection would not see its rows) or the schema is bound to one connection (two fibers
+        # cannot share it). A fiber that must read from the primary to see its own writes (`RoutedSource`
+        # *sticky_for*) passes that on.
+        private def async(&block : -> V) : CQL::Promise(V) forall V
+          schema = @query.schema
+          return CQL.async(inline: true, &block) if schema.in_transaction? || schema.source.lends_one_connection?
+          if role = schema.source.sticky_role
+            prevent = CQL.preventing_writes?
+            CQL.async { CQL.connected_to(role: role, prevent_writes: prevent) { block.call } }
+          else
+            CQL.async(&block)
           end
         end
 
@@ -835,6 +914,7 @@ module CQL
         # Drops the loaded rows, after a statement that changed them.
         protected def forget_loaded : Nil
           @records = nil
+          @pending_records = nil
         end
 
         # Execute the query and return all results as a custom type
@@ -1469,6 +1549,7 @@ module CQL
         include SqlMethods(T)
 
         @rows : Array(R)? = nil
+        @pending_rows : CQL::Promise(Array(R))? = nil
 
         def to_a : Array(R)
           loaded_rows.dup
@@ -1485,7 +1566,19 @@ module CQL
         end
 
         private def loaded_rows : Array(R)
-          @rows ||= all
+          @rows ||= begin
+            if pending = @pending_rows
+              pending.await.tap { @pending_rows = nil }
+            else
+              all
+            end
+          end
+        end
+
+        def load_async : self
+          return self if @rows || @pending_rows
+          @pending_rows = async { all }
+          self
         end
 
         private def memo
@@ -1494,6 +1587,7 @@ module CQL
 
         protected def forget_loaded : Nil
           @rows = nil
+          @pending_rows = nil
           super
         end
 

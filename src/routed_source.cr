@@ -80,6 +80,11 @@ module CQL
     end
 
     # :nodoc:
+    def sticky_role : Symbol?
+      @writing_role if @automatic && Context.role.nil? && sticky? # an explicit connected_to role wins, as in role_for
+    end
+
+    # :nodoc:
     def pick(role : Symbol?) : ConnectionSource
       source(role || current_role)
     end

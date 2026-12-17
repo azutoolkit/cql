@@ -160,6 +160,11 @@ module CQL
       new_generator
     end
 
+    # Whether the running fiber has a transaction (or savepoint) open on this schema.
+    def in_transaction? : Bool
+      !active_frame.nil?
+    end
+
     # Gets the active connection for the current fiber, if any.
     # Used internally for transaction support.
     private def active_connection : DB::Connection?

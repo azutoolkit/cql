@@ -39,9 +39,20 @@ module CQL
   class RecordNotSaved < Error
   end
 
+  # Raised by `CQL::Promise#await(limit)` when the work has not finished in time; the work keeps running, and a
+  # later `await` returns its result.
+  class PromiseTimeout < Error
+    getter timeout : Time::Span
+
+    def initialize(@timeout : Time::Span)
+      super("The promise did not finish within #{@timeout}; it keeps running, and a later await returns its result")
+    end
+  end
+
   # Raised when a statement that writes (INSERT, UPDATE, DELETE, DDL, a locking read) runs while writes are
   # prevented: inside `CQL.connected_to` a role other than `:writing`, or `CQL.while_preventing_writes`. The statement
-  # was not sent. `operation` is the statement's kind, `role` the role the fiber was connected to (nil under `while_preventing_writes` alone).
+  # was not sent. `operation` is the statement's kind, `role` the role the fiber was connected to (nil under
+  # `while_preventing_writes` alone).
   class ReadOnlyError < Error
     getter operation : Symbol
     getter role : Symbol?

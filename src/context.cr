@@ -3,7 +3,8 @@ require "./compat"
 module CQL
   # The database context of the running fiber: the role its statements use (`CQL.connected_to`) and whether writes
   # are prevented (`CQL.while_preventing_writes`). Blocks nest; the innermost one that says something decides. A
-  # fiber spawned inside a block starts with no context of its own.
+  # fiber spawned inside a block starts with no context of its own, except one `CQL::Promise` starts: that one
+  # carries its caller's.
   module Context
     # :nodoc:
     # One block's settings: *role* nil leaves the role to the blocks around it.
@@ -46,6 +47,15 @@ module CQL
     # Whether the innermost block prevents writes.
     def self.preventing_writes? : Bool
       frames.try(&.last?.try(&.prevent_writes)) || false
+    end
+
+    # :nodoc:
+    # The running fiber's context as one frame (its role and whether writes are prevented), or nil without one: what a
+    # fiber spawned for it (`CQL::Promise`) runs `within`.
+    def self.snapshot : Frame?
+      stack = frames
+      return if stack.nil? || stack.empty?
+      Frame.new(stack.reverse_each.compact_map(&.role).first?, stack.last.prevent_writes)
     end
 
     private def self.frames : Array(Frame)?

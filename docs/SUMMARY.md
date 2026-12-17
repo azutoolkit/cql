@@ -63,6 +63,7 @@
 - [Paginate Results](how-to/querying/pagination.md)
 - [Use Cursor Pagination](how-to/querying/cursor-pagination.md)
 - [Inspect Queries with to_sql and explain](how-to/querying/explain-and-to-sql.md)
+- [Run Queries in Parallel](how-to/querying/async-queries.md)
 
 ### Advanced SQL
 

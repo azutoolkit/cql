@@ -62,6 +62,7 @@ New to CQL? Start with the [tutorials](../tutorials/README.md); for every option
 - [Paginate Results](querying/pagination.md)
 - [Use Cursor Pagination](querying/cursor-pagination.md)
 - [Inspect Queries with to_sql and explain](querying/explain-and-to-sql.md)
+- [Run Queries in Parallel](querying/async-queries.md)
 
 ## Advanced SQL
 

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Async queries: `load_async`, `count_async`, `sum_async`, `minimum_async`, `maximum_async`, `average_async`,
+  `pluck_async` (columns or a block), `ids_async` and `exists_async` on relations and model classes start the query
+  on another fiber and return a `CQL::Promise` (`load_async` returns the relation, whose first read waits). `await`
+  returns the value or raises the query's error, and `await(timeout)` raises `CQL::PromiseTimeout`.
+  `CQL.async { }` runs any block that way and `CQL.parallel(relation, promise, ...)` starts several and returns
+  their values in order. The fiber carries the caller's `connected_to` role, write prevention and telemetry context;
+  inside a transaction the relation methods run inline. `Schema#in_transaction?` says whether the fiber has one open.
 - Roles and read replicas: `CQL::RoutedSource.new(writing:, reading:, automatic: false, sticky_for: 2.seconds)` is a
   connection source with one source per role (`Schema.define(..., source:)`). `CQL.connected_to(role: :reading) { }`
   runs the fiber's statements on that role; a transaction keeps the role it began on. With `automatic: true` reads go

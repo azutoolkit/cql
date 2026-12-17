@@ -567,6 +567,18 @@ module CQL
           query.right(**tables_with_aliases)
         end
 
+        {% for name in %w[load_async count_async sum_async minimum_async maximum_async average_async pluck_async ids_async exists_async] %}
+          # The relation's `{{name.id}}`: see `QueryBuilder#{{name.id}}`.
+          def self.{{name.id}}(*args, **options)
+            query.{{name.id}}(*args, **options)
+          end
+        {% end %}
+
+        # :ditto:
+        def self.pluck_async(&)
+          query.pluck_async { |columns| with columns yield columns }
+        end
+
         # Execute count aggregate
         # - **@param** column [Symbol] The column to count (defaults to *)
         # - **@return** [Int64] The count result
