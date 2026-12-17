@@ -537,6 +537,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- CI runs the specs with `script/specs`, one program per spec directory (`spec/core` and `spec/patterns` in three
+  parts): compiled whole, the suite ran the runner out of memory. Run it locally the same way.
 - A model subclass queries as its own class: `Dog.query`, `where`, `first!`, `find!`, `create!`, `find_or_create_by`,
   `page`, `build`, `update!` and inherited scopes read and return `Dog` records (they built the parent's relation and
   returned parent instances), and so do `Dog.on(binding)`, the block forms (`each`, `find_each`, `find_in_batches`,
