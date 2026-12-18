@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-18
+
 ### Added
 
 - Sharding: `CQL::ShardedSource.new({:s0 => source, :s1 => source}, default: :s0)` is a connection source with one
