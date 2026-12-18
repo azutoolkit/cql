@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-18
+
 ### Changed
 
 - SQLite: the schema dump and `schema.database` report a lone primary key declared exactly `INTEGER` as `Int64`, the
