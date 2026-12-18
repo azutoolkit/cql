@@ -17,8 +17,13 @@
 # - `<!-- docs-check: run -->` on a shell block in a tutorial runs its `crystal src/x.cr` commands instead of only
 #   compiling them, and runs its other lines with bash, one line at a time, for a step whose output (a generated schema
 #   file) a later step needs. Running needs SQLite; each command has 10 minutes.
+# - `<!-- docs-check: compile-fail -->` on a crystal block outside the tutorials says that no line of it compiles.
+#   Each line with code is added, alone, to the page's program so far (or the prelude) and must be refused by the
+#   compiler with the message the page quotes: the line's trailing comment, or, when a `text` block follows with one
+#   `Error: ` line per code line, that line (another number of them stops the run). `...` in a quoted message stands for any text, and line breaks in the compiler's output count as spaces. A line that compiles, or
+#   fails with another message, fails the check, so a documented compiler error cannot quietly stop happening.
 #
-# Also skipped: a block containing `# ❌` (an intentional error) or a bare `...` line, and a program that requires one
+# Also skipped: an unmarked block containing `# ❌` (an intentional error) or a bare `...` line, and a program that requires one
 # of OPTIONAL_SHARDS when it is missing from lib/ (reported, not failed); any other unresolved require fails.
 # Compiler errors are reported at the Markdown page and line.
 #
@@ -113,6 +118,11 @@ class Block:
     marker: str | None
 
     @property
+    def must_fail(self):
+        """Tell whether the page says no line of the block compiles."""
+        return self.marker == "compile-fail"
+
+    @property
     def skipped(self):
         """Tell whether the block is left out: marked skip, an intentional error (# ❌) or elided (...)."""
         return self.marker == "skip" or "# ❌" in self.code or re.search(r"^\s*\.\.\.\s*$", self.code, re.M)
@@ -148,6 +158,7 @@ class Check:
     label: str
     argv: list  # run in the scratch project
     files: dict  # path in the scratch project -> Source, written before argv runs
+    refusal: list | None = None  # set when the command must fail: the fragments its output must hold, in order
 
 
 def compile_check(label, entry, files):
@@ -206,10 +217,50 @@ def with_prelude(source):
     return Source(header + source.text, spans)
 
 
+def fragments(message):
+    """Split a quoted compiler message at its `...` elisions into the pieces the output must hold."""
+    return [" ".join(piece.split()) for piece in message.split("...") if piece.strip()]
+
+
+def refusals(block, following):
+    """Return (page line, code line, message fragments) for each line of a compile-fail block."""
+    lines = [(block.start + offset, line) for offset, line in enumerate(block.code.split("\n"))
+             if line.strip() and not line.lstrip().startswith("#")]
+    quoted = []
+    if following is not None and following.lang == "text":
+        quoted = [line[len("Error: "):] for line in following.code.split("\n") if line.startswith("Error: ")]
+    if quoted and len(quoted) != len(lines):
+        raise SystemExit(f"{block.page}:{block.start}: {len(lines)} lines must not compile, but the text block "
+                         f"after them quotes {len(quoted)} `Error: ` lines")
+    found = []
+    for index, (number, line) in enumerate(lines):
+        code, separator, comment = line.rpartition(" # ")
+        if not separator:
+            code, comment = line, ""
+        found.append((number, code.rstrip(), fragments(quoted[index] if quoted else comment)))
+    return found
+
+
+def refusal_jobs(block, following, program):
+    """Return one job per line of a compile-fail block: *program* plus that line must not compile."""
+    jobs = []
+    for number, code, expected in refusals(block, following):
+        source = Source(program.text, list(program.spans))
+        source.append(Block(block.page, block.lang, None, number, code, None))
+        check = compile_check(f"{block.page}:{number} must not compile", "main.cr", {"main.cr": with_prelude(source)})
+        check.refusal = expected
+        jobs.append([check])
+    return jobs
+
+
 def page_jobs(page):
-    """Return one single-check job per program on a non-tutorial page."""
-    sources = []
-    for block in blocks(page):
+    """Return one single-check job per program on a non-tutorial page, and one per line that must not compile."""
+    sources, refused, found = [], [], blocks(page)
+    for index, block in enumerate(found):
+        if block.lang == "crystal" and block.must_fail:
+            following = found[index + 1] if index + 1 < len(found) else None
+            refused += refusal_jobs(block, following, sources[-1][1] if sources else Source())
+            continue
         if block.lang != "crystal" or block.skipped or (block.title and not starts_program(block)):
             continue
         if starts_program(block):
@@ -217,7 +268,7 @@ def page_jobs(page):
         if sources:
             sources[-1][1].append(block)
     return [[compile_check(f"{page}:{start}", "main.cr", {"main.cr": with_prelude(source)})]
-            for start, source in sources]
+            for start, source in sources] + refused
 
 
 def tutorial_job(pages):
@@ -225,6 +276,9 @@ def tutorial_job(pages):
     checks, files, seen = [], {}, set()
     for page in pages:
         for block in blocks(page):
+            if block.must_fail:
+                raise SystemExit(f"{block.page}:{block.start}: compile-fail is not supported in a tutorial; "
+                                 "show the error on a how-to page")
             if block.lang == "crystal" and block.title and block.title.endswith(".cr") and not block.skipped:
                 source = Source()
                 source.append(block)
@@ -318,10 +372,30 @@ def perform(check, project, lib, stdlib):
         )
     except subprocess.TimeoutExpired:
         return "FAIL", f"{check.label}\n    timed out after {COMMAND_TIMEOUT} s"
+    if check.refusal is not None:
+        return refused(check, result)
     if result.returncode == 0:
         return "OK", check.label
     errors = to_page_locations(result.stdout + result.stderr, project, check).strip()
     return "FAIL", f"{check.label}\n" + "\n".join("    " + line for line in errors.splitlines()[-40:])
+
+
+def refused(check, result):
+    """Return (status, message) for a command that must fail with the message the page quotes."""
+    raw = result.stdout + result.stderr
+    output = " ".join(raw.split())  # the compiler wraps a message over several lines
+    if result.returncode == 0:
+        return "FAIL", f"{check.label}\n    it compiles: the page says it does not"
+    if not check.refusal:
+        return "FAIL", f"{check.label}\n    the page quotes no compiler message for this line"
+    position = 0
+    for piece in check.refusal:
+        position = output.find(piece, position)
+        if position < 0:
+            shown = "\n".join("    " + line for line in raw.strip().splitlines()[-12:])
+            return "FAIL", f"{check.label}\n    the compiler does not say: {piece}\n{shown}"
+        position += len(piece)
+    return "OK", check.label
 
 
 def run_job(checks, lib, stdlib, scratch):

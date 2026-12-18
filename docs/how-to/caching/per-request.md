@@ -53,12 +53,9 @@ app = Azu::App.default
 app.start(app.default_handlers + [CQL::Cache::Middleware::HTTP.new] of HTTP::Handler)
 ```
 
-`Azu::App` has no `use`, so the deprecated `CQL::Cache::Middleware::Azu.setup!(app)` does not compile with it;
-`Azu::HandlerPipeline#use` still accepts the handler (`pipeline.use(CQL::Cache::Middleware::HTTP.new)`).
-`CQL::Cache::Middleware::Azu::Handler` is deprecated: a subclass of `CQL::Cache::Middleware::HTTP` that adds nothing;
-`CQL::Cache::Middleware::Azu::Controller` is deprecated: it registers `before_action`/`after_action`, which Azu
-endpoints do not have. The Azu-aware piece is Azu's own bridge, `require "azu/cql"`: its `Azu::CQL::Middleware`
-tags each statement with the request for Azu's dashboard and can run the request in a transaction.
+The Azu-aware piece is Azu's own bridge, `require "azu/cql"`: its `Azu::CQL::Middleware` tags each statement with
+the request for Azu's dashboard and can run the request in a transaction. The earlier `CQL::Cache::Middleware::Azu`
+names are [deprecated](../../reference/deprecations.md#cache-middleware).
 {% endtab %}
 
 {% tab title="Lucky" %}
@@ -123,11 +120,13 @@ Inside a request, the counts are that request's. Outside a request, `hits`, `mis
 ## Control Tracking
 
 ```crystal
-CQL::Cache::RequestQueryCacheHelper.enabled = true   # track outside requests too, in one process-wide tracker
+CQL::Cache::RequestQueryCacheHelper.enabled = true   # opt in: statements outside any request go to one shared tracker
 CQL::Cache::RequestQueryCacheHelper.enabled = false  # stop, even for requests still active
 CQL::Cache::RequestQueryCacheHelper.enabled?         # true on a fiber with an active request, or after enabled = true
 CQL::Cache::RequestQueryCacheHelper.clear            # drop the current request's tracked statements, keep its id
 ```
+
+Requests keep their own per-fiber trackers whatever this switch says; it only decides whether statements that belong to no request (a job, a script, a console) are counted, and those share one tracker for the process.
 
 {% hint style="warning" %}
 `end_request` must run on the fiber that called `start_request`. One skipped on an error path keeps tracking on for that fiber, which in `HTTP::Server` serves every request of a keep-alive connection, so end requests in an `ensure` (as `Manual.with_request`, `CQL.with_request_cache` and `Middleware::HTTP` do). The state of a fiber that has died is dropped by a later `start_request` once at least 64 request fibers (or twice as many as are left) have state.

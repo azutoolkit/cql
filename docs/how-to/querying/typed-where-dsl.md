@@ -45,18 +45,24 @@ Post.query.where { views_count > id }          # another column of the same type
 
 ## Let the Compiler Catch Mistakes
 
+None of these lines compiles; the comment quotes the compiler:
+
+<!-- docs-check: compile-fail -->
 ```crystal
-# ❌ Compile errors
 User.query.where { agee > 1 }                  # undefined local variable or method 'agee' for User::Columns
 User.query.where { age > "old" }               # CQL: cannot compare a Int32 column with String using `>`
 User.order_by(nope: :asc)                      # CQL order_by: User has no column `nope`. Columns: id, name, ...
-User.where(agee: 30)                           # CQL: User has no column `agee`. Its columns: age, id, name ...
+User.where(agee: 30)                           # CQL: User has no column `agee`. Its columns: ...
 User.create!(nmae: "A")                        # CQL: User has no column `nmae`. ... Declare it as a property ...
 User.joins(:posts) { posts.nope == 1 }         # undefined method 'nope' for Post::Columns
 User.joins(:post)                              # ... to match a member of enum User::Association. Did you mean :posts?
 User.preload(:nope)                            # ... to match a member of enum User::Association. Options are: ...
-User.joins(postz: :comments)                   # CQL: User has no association `postz`. Its associations: posts, profile.
+User.joins(postz: :comments)                   # CQL: User has no association `postz`. Its associations: posts ...
+```
 
+These compile and raise when they run:
+
+```crystal
 # ❌ Runtime ArgumentError
 User.joins("nope")                  # User has no association :nope. Associations: posts, profile
 User.query.select(:name, :nope)     # User has no column :nope in table users. Columns: id, name, ...

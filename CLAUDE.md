@@ -11,6 +11,7 @@ crystal spec spec/core/query_spec.cr      # one file
 crystal tool format --check src spec validation   # CI format check
 crystal run lib/ameba/bin/ameba.cr -- -f progress ./src ./spec ./validation   # CI lint, as CI runs it
 python3 script/docs/check_links.py && python3 script/docs/check_nav.py && python3 script/docs/gitbook_lint.py  # CI docs
+python3 script/docs/check_versions.py     # CI docs: pins and Crystal floor in README/docs match shard.yml
 python3 script/docs/compile_snippets.py docs/how-to/models/timestamps.md   # compile a page's programs (CI: all pages)
 ```
 
