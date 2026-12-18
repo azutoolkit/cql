@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the API reference from the doc comments in src/ into DIR (default _site), as published to GitHub Pages.
 #
-#   script/api-docs 0.0.862            # CI: the api-docs job in .github/workflows/crystal.yml
-#   script/api-docs 0.0.862 /tmp/api  # preview locally, then open /tmp/api/index.html
+#   script/api-docs 1.2.1            # CI: the api-docs job in .github/workflows/crystal.yml
+#   script/api-docs 1.2.1 /tmp/api  # preview locally, then open /tmp/api/index.html
 #
 # `crystal docs` renders README.md as the index page, but the README uses GitHub-only markup (alerts, Mermaid), so the
 # build swaps in a short landing page and restores README.md afterwards. Source links point at the vVERSION tag.

@@ -16,7 +16,7 @@ SQLite, PostgreSQL, MySQL and CockroachDB. See [Database Support](../reference/d
 
 ### Is CQL stable?
 
-CQL is pre-1.0: `shard.yml` carries a `0.0.x` version, and CI tags a new release for every push to `master`. Pin a version in your `shard.yml` and read the **Upgrade notes** in `CHANGELOG.md` before you update.
+Yes. CQL follows semantic versioning since 1.0.0: a `1.x` release keeps the public API, and a [deprecated name](../reference/deprecations.md) keeps working until the next major version. CI releases every push to `master` that changes code, so pin `~> 1.2` in your `shard.yml` and read `CHANGELOG.md` before you update.
 
 ## Models
 

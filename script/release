@@ -3,8 +3,8 @@
 # a "## [VERSION] - DATE" heading, commits both files, tags that commit vVERSION, pushes the commit and the tag, and
 # publishes a GitHub release whose notes are those changelog entries.
 #
-#   script/release 0.0.862             # CI: the release job in .github/workflows/crystal.yml
-#   script/release 0.0.862 --dry-run   # commit and tag locally, then print what would be pushed and published
+#   script/release 1.2.1             # CI: the release job in .github/workflows/crystal.yml
+#   script/release 1.2.1 --dry-run   # commit and tag locally, then print what would be pushed and published
 #
 # Needs git with push access to origin and, unless --dry-run, the gh CLI with GH_TOKEN set.
 # When origin/master has moved past HEAD (before or during the run), nothing is released: the run for the newer commit

@@ -1,7 +1,27 @@
 # CQL v1 release review
 
-> Historical record of the review before the 1.0.0 release. It is not kept up to date: for what changed since, read
-> `CHANGELOG.md`; for current behaviour, `docs/`.
+> Historical record of the review before the 1.0.0 release. The sections from "Audit and changes" on are not kept up
+> to date: for what changed since, read `CHANGELOG.md`. The status table below is kept current, and CI checks its links.
+
+## Status today
+
+What the review established and the documentation still states. Each row links to the page that owns the claim;
+when the two disagree, the page is right and this row is a bug.
+
+| Claim | Current statement |
+| --- | --- |
+| Versioning | Stable since 1.0.0, semantic versions; a deprecated name lasts until the next major: [Deprecations](docs/reference/deprecations.md) |
+| Compiler | Crystal 1.19.1 or later; CI builds with 1.22.1 and the floor: [Installation](docs/installation.md) |
+| Databases tested live | SQLite, PostgreSQL 14/17/18, MySQL 8.0 and 8.4, CockroachDB 24.3: [Tested versions](docs/reference/database-support.md#tested-versions) |
+| Connection circuit breaker | Opt-in, off by default, never replays SQL: [Circuit Breaking](docs/how-to/postgres-native/async-engine.md#circuit-breaking) |
+| MySQL 8.4 | `require "cql/mysql"` for `caching_sha2_password` and verified TLS: [Use MySQL 8.4 with Verified TLS](docs/how-to/configuration/mysql.md) |
+| Poolers | PgBouncer in session and transaction mode; RDS Proxy and Supavisor untested: [Poolers](docs/how-to/postgres-native/tls-and-poolers.md#poolers) |
+| Pipelines | For many small statements, each result held whole; stream big results: [Streaming and pipelining](docs/how-to/postgres-native/streaming-and-pipelining.md) |
+| Request query tracking | Per fiber, one tracker per request, stores no rows: [Use Per-Request Caching](docs/how-to/caching/per-request.md) |
+| Telemetry and N+1 detection | Off until enabled; no automatic `EXPLAIN ANALYZE`: [Telemetry](docs/how-to/observability/telemetry.md) |
+| Transactional DDL | PostgreSQL and SQLite only; MySQL and CockroachDB migrations need external serialization: [Dialect properties](docs/reference/database-support.md#dialect-properties) |
+
+## Review record
 
 This work continues PR #65 at `d393ce94595bedf012a58c363128dd46863a5a62`, on its existing
 `claude/sharp-galileo-ygjvv3` branch. The PR changes 139 files relative to master, adding roughly 5,433 lines and

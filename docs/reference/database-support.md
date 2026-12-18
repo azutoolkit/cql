@@ -30,7 +30,22 @@ AppDB.query.from(:users).where(name: "Ada").to_sql(for: CQL::Adapter::Postgres)
 
 The main model suite uses SQLite, while native-driver specs use real PostgreSQL and CockroachDB servers when
 configured. The release validation matrix adds live model and transaction contracts across all four dialects;
-generated-SQL tests cover the broader dialect syntax. See the tested versions and limits below.
+generated-SQL tests cover the broader dialect syntax. See [Tested versions](#tested-versions) and the limits below.
+
+## Tested versions
+
+What CI runs against a live server. Anything else is covered by generated-SQL specs only.
+
+| Database | Versions | Where |
+| :--- | :--- | :--- |
+| SQLite | the version in the `crystallang/crystal` image | every push: the whole model suite |
+| PostgreSQL | 17 on every push; 14, 17 and 18 before a release | native driver, TLS probes, pool recovery and the dialect contract |
+| MySQL | 8.0 (`mysql_native_password`) and 8.4 (`caching_sha2_password`, TLS required) before a release | the dialect contract; 8.4 through [`require "cql/mysql"`](../how-to/configuration/mysql.md) |
+| CockroachDB | 24.3 before a release | the dialect contract |
+| PgBouncer | four configurations before a release | [Poolers](../how-to/postgres-native/tls-and-poolers.md#poolers) |
+| crystal-db | 0.13.1, 0.14.0, 0.15.0 and the latest release | compiled against each on every push and nightly |
+
+PostgreSQL 11 to 18 and other poolers were run by hand with `script/pg-matrix`: see [TLS, poolers and timeouts](../how-to/postgres-native/tls-and-poolers.md).
 
 ## Dialect properties
 

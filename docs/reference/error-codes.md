@@ -177,7 +177,7 @@ All inherit from `CQL::Postgres::Error < CQL::Error`. Messages never contain cre
 | `ConnectionClosed` < `ConnectionLost` | The connection was already closed, so nothing was sent; through crystal-db it is the `cause` of a `DB::ConnectionLost`, which the pool retries |
 | `QueryTimeout` | No answer within the read timeout; the statement is canceled on the server |
 | `PoolTimeout` / `PoolClosed` | The `AsyncEngine` pool had no free connection in time / is closed |
-| `CircuitOpen` | The native engine temporarily refuses new connections after repeated connect/setup failures; wait for `connect_retry_delay` and investigate the underlying outage |
+| `CircuitOpen` | The native engine temporarily refuses new connections after repeated connect/setup failures; wait for `connect_retry_delay` and investigate the underlying outage: [Circuit Breaking](../how-to/postgres-native/async-engine.md#circuit-breaking) |
 | `TransactionClosed` | A `TransactionScope` was used after its transaction ended |
 | `WrongFiber` | A `RowStream` or `TransactionScope` was used by another fiber; open a separate stream or transaction in that fiber |
 | `StreamClosed` | A `RowStream` was read after its block ended or its statement failed |

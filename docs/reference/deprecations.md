@@ -24,6 +24,16 @@ One relation, `QueryBuilder(T)`, holds the query methods, and the model class of
 
 A column chosen at run time cannot go in a typed block. Compare it on the SQL query the relation wraps, which still checks the name against the table and binds the value: `User.query.tap(&.query.where_gt(column, 5))`. Keep an allow list of the columns a caller may pick.
 
+## Cache Middleware
+
+`CQL::Cache::Middleware::HTTP` is the handler for Azu, as for any `HTTP::Server`: see [Use Per-Request Caching](../how-to/caching/per-request.md#hook-it-into-your-framework).
+
+| Deprecated | Use | Why |
+| :--- | :--- | :--- |
+| `CQL::Cache::Middleware::Azu::Handler` | `CQL::Cache::Middleware::HTTP` | a subclass that adds nothing |
+| `CQL::Cache::Middleware::Azu::Controller` | mount `CQL::Cache::Middleware::HTTP` in the app's handlers | it registers `before_action`/`after_action`, which Azu endpoints do not have |
+| `CQL::Cache::Middleware::Azu.setup!(app)` | `app.start(app.default_handlers + [CQL::Cache::Middleware::HTTP.new] of HTTP::Handler)` | `Azu::App` has no `use`, so it does not compile with one; `Azu::HandlerPipeline#use` still accepts the handler |
+
 ## Migration DSL
 
 The earlier names of the table and alter verbs (`create_index`, `drop_index`, `drop_column`, `drop_foreign_key`, `unique_constraint`, `check_constraint`) are listed in [Migration DSL: Deprecated names](api/migration-dsl.md#deprecated-names).
