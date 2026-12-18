@@ -68,7 +68,7 @@ class Post
   property title : String
   property published : Bool = false
   property user_id : Int64
-  belongs_to :user, User, foreign_key: :user_id
+  belongs_to :user, User
 
   def initialize(@title : String, @user_id : Int64)
   end
@@ -100,7 +100,7 @@ users = User.preload(:posts, :profile).all
 
 # ✅ Filter by an association in one query
 # SELECT DISTINCT users.id, ... FROM users INNER JOIN posts ON (posts.user_id = users.id) AND (posts.published = ?)
-authors = User.query.joins(:posts) { posts.published == true }.distinct.all
+authors = User.joins(:posts) { posts.published == true }.distinct.all
 ```
 
 {% hint style="info" %}
@@ -241,7 +241,7 @@ schema.table :users do
   primary :id, Int64
   column :email, String
   column :status, String, index: true  # where(status: ...)
-  index [:email], unique: true         # exists?(email: ...), upsert_all(on_conflict: :email)
+  index :email, unique: true           # exists?(email: ...), upsert_all(on_conflict: :email)
 end
 
 schema.alter :posts do

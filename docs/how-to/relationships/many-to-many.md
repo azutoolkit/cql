@@ -24,8 +24,8 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
     primary :id, Int64, auto_increment: true
     column :post_id, Int64
     column :tag_id, Int64
-    foreign_key [:post_id], references: :posts, references_columns: [:id], on_delete: :cascade
-    foreign_key [:tag_id], references: :tags, references_columns: [:id], on_delete: :cascade
+    foreign_key :post_id, references: :posts, on_delete: :cascade
+    foreign_key :tag_id, references: :tags, on_delete: :cascade
     index [:post_id, :tag_id], unique: true   # no duplicate links
   end
 end
@@ -40,8 +40,8 @@ class PostTag
   property post_id : Int64?
   property tag_id : Int64?
 
-  belongs_to :post, Post, :post_id
-  belongs_to :tag, Tag, :tag_id
+  belongs_to :post, Post
+  belongs_to :tag, Tag
 end
 
 class Post
@@ -120,8 +120,8 @@ class PostTag
   include CQL::ActiveRecord::Model(Int64)
   property post_id : Int64?
   property tag_id : Int64?
-  belongs_to :post, Post, :post_id
-  belongs_to :tag, Tag, :tag_id
+  belongs_to :post, Post
+  belongs_to :tag, Tag
 end
 class Post
   include CQL::ActiveRecord::Model(Int64)

@@ -50,7 +50,7 @@ class Post
   db_context AppDB, :posts
   property title : String
   property user_id : Int64
-  belongs_to :user, User, foreign_key: :user_id
+  belongs_to :user, User
 
   def initialize(@title : String, @user_id : Int64)
   end

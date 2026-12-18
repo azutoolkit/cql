@@ -17,7 +17,7 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
     primary :id, Int64, auto_increment: true
     column :body, String
     column :post_id, Int64, null: true
-    foreign_key [:post_id], references: :posts, references_columns: [:id]
+    foreign_key :post_id, references: :posts
   end
 end
 
@@ -261,7 +261,7 @@ class Reply
 
   # Error: CQL belongs_to error in Reply: foreign key `:post_id` type Int32 does not match
   # Post.id! primary key type Int64. Change `:post_id` to Int64 or update the target model primary key type.
-  belongs_to :post, Post, :post_id
+  belongs_to :post, Post
 end
 ```
 

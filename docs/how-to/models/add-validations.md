@@ -199,7 +199,7 @@ user.errors[:email] # => ["email has already been taken"]
 ```
 
 Each rule runs one query for another row with the value. Two writers can both pass it, so back the rule with a
-unique index (`index [:email], unique: true`): when the index refuses the second write, `save` reports the same
+unique index (`index :email, unique: true`): when the index refuses the second write, `save` reports the same
 error instead of raising `CQL::RecordNotUnique`.
 
 ## Validate a Subclass

@@ -42,19 +42,11 @@ Each of these raises `CQL::Migrator::Error` when an applied version newer than t
 
 ## Add a Rollback Command
 
-```crystal
-# src/migrate.cr (see Run Migrations)
-case ARGV[0]?
-when "up"       then migrator.up
-when "rollback" then migrator.rollback
-when "version"  then puts migrator.applied_migrations.max_of?(&.version) || 0
-else                 abort "Usage: crystal src/migrate.cr up|rollback|version"
-end
-```
+`src/migrate.cr` in [Run Migrations](run-migrations.md#write-a-migration-command) has the task:
 
 ```bash
-crystal src/migrate.cr rollback
-crystal src/migrate.cr version   # 4
+crystal src/migrate.cr rollback     # the newest migration
+crystal src/migrate.cr rollback 2   # the 2 newest
 ```
 
 A `down` that runs in a new process needs the tables it touches, and the columns `rename_column` renames, declared on

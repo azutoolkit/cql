@@ -38,7 +38,7 @@ product.save!
 Product.find!(product.id.not_nil!).price # => 0.3, exactly
 ```
 
-`precision` is the number of digits kept in all, `scale` those after the point. MySQL declares `DECIMAL(10, 2)`. In a migration, add one to an existing table with `add_column :price, CQL::Decimal, precision: 10, scale: 2` ([Add Columns](../migrations/add-columns.md#add-a-decimal-column)).
+`precision` is the number of digits kept in all, `scale` those after the point. MySQL declares `DECIMAL(10, 2)`. In a migration, add one to an existing table with `add_column :price, CQL::Decimal, precision: 10, scale: 2, null: true` ([Add Columns](../migrations/add-columns.md#add-a-decimal-column)).
 
 `cql/decimal` is a separate file because Crystal's `big` links libgmp and nothing else in CQL does. Without it, a model with a `BigDecimal` property does not compile, and the error names the require.
 

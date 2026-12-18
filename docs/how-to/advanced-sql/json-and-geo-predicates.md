@@ -154,7 +154,7 @@ end
 
 ```crystal
 # Document: a model over documents whose data getter is JSON::Any
-Document.query.where { data.json_eq(["profile", "country"], "US") }
+Document.where { data.json_eq(["profile", "country"], "US") }
 Document.where { Document.table_column(:location).within_distance(-122.4, 37.8, 500) }
 ```
 

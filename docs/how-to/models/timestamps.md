@@ -85,18 +85,13 @@ Post.order(created_at: :desc).limit(10).all
 {% code title="db/migrations/20260115_add_timestamps_to_posts.cr" %}
 ```crystal
 class AddTimestampsToPosts < CQL::Migration(20260115)
-  def up
-    schema.alter :posts do
+  def change
+    change_table :posts do
       add_column :created_at, Time, null: true
       add_column :updated_at, Time, null: true
     end
-    schema.exec("UPDATE posts SET created_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP")
-  end
-
-  def down
-    schema.alter :posts do
-      remove_column :created_at
-      remove_column :updated_at
+    reversible do |dir|
+      dir.up { execute "UPDATE posts SET created_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP" }
     end
   end
 end

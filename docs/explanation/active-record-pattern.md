@@ -84,7 +84,7 @@ class Post
   property title : String
   property slug : String = ""
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User
   has_many :comments, Comment, :post_id
 
   validate :title, presence: true

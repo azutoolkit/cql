@@ -35,10 +35,10 @@ params = {"email" => "Ada@Example.com"}
 
 ```crystal
 # ✅ The value is bound
-User.query.where("lower(email) = ?", params["email"].downcase)
+User.where("lower(email) = ?", params["email"].downcase)
 
 # ❌ User input becomes SQL
-User.query.where("lower(email) = '#{params["email"]}'")
+User.where("lower(email) = '#{params["email"]}'")
 ```
 
 ## Identifiers Cannot Be Bound

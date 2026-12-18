@@ -117,7 +117,7 @@ puts "Published this week: #{recent}"
 # Through associations
 puts "Alice wrote #{alice.posts.count} posts; the intro has #{intro.comments.all.size} comments"
 puts "Tech posts: #{Post.where(category_id: tech.id!, published: true).count}"
-by_alice = Post.query.joins(:user) { user.username == "alice" }.to_a
+by_alice = Post.joins(:user) { user.username == "alice" }.to_a
 puts "Joined on author: #{by_alice.map(&.title)}"
 ```
 

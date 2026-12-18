@@ -81,7 +81,7 @@ AppDB.users.drop!       # DROP TABLE IF EXISTS users
 ```
 
 ```bash
-APP_ENV=test crystal src/migrate.cr up && APP_ENV=test crystal spec
+APP_ENV=test crystal src/migrate.cr migrate && APP_ENV=test crystal spec
 ```
 
 ## Roll Back Each Example

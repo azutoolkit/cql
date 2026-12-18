@@ -73,7 +73,7 @@ class Post
   property flagged : Bool = false
   property created_at : Time?
   property updated_at : Time?
-  belongs_to :user, User, foreign_key: :user_id
+  belongs_to :user, User
 
   def initialize(@title : String, @user_id : Int64)
   end

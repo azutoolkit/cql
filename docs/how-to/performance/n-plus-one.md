@@ -59,7 +59,7 @@ class Post
   property title : String
   property comments_total : Int32 = 0
   property user_id : Int64
-  belongs_to :user, User, foreign_key: :user_id
+  belongs_to :user, User
   has_many :comments, Comment, foreign_key: :post_id
 
   def initialize(@title : String, @user_id : Int64)
@@ -72,7 +72,7 @@ class Comment
   property body : String
   property post_id : Int64
   property author_id : Int64?
-  belongs_to :author, User, foreign_key: :author_id
+  belongs_to :author, User
 
   def initialize(@body : String, @post_id : Int64, @author_id : Int64? = nil)
   end
@@ -95,8 +95,6 @@ module Factory
     Post.create!(title: "Post", user_id: 1_i64)
   end
 end
-
-schema = AppDB
 -->
 
 ```crystal
@@ -140,7 +138,7 @@ users.each { |user| user.posts.each { |post| post.comments.each(&.author) } }  #
 
 ```crystal
 # SELECT posts.id, ... FROM posts INNER JOIN users ON (users.id = posts.user_id) AND (users.active = ?)
-posts = Post.query.joins(:user) { user.active == true }.all
+posts = Post.joins(:user) { user.active == true }.all
 ```
 
 The join filters rows but does not populate `post.user`. Use `left_joins` to keep posts without a match, and
@@ -178,9 +176,10 @@ For a count read on every page, keep it in a column; its default fills the exist
 [Add a Column With a Default](../migrations/add-columns.md#add-a-column-with-a-default)):
 
 ```crystal
-# Migration
-schema.alter :posts do
-  add_column :comments_total, Int32, default: 0, null: false
+class AddCommentsTotalToPosts < CQL::Migration(7)
+  def change
+    add_column :posts, :comments_total, Int32, default: 0, null: false
+  end
 end
 
 # In the Post model: property comments_total : Int32 = 0

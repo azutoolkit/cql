@@ -121,8 +121,8 @@ The savepoint is what lets the transaction go on, on PostgreSQL in particular.
 {% tab title="SQLite and PostgreSQL" %}
 ```crystal
 AppDB.transaction do
-  AppDB.alter(:users) { add_column :bio, String } # a SAVEPOINT inside the transaction
-  AppDB.update.table(:users).set(bio: "").commit  # an exception here also undoes the column
+  AppDB.alter(:users) { add_column :bio, String, null: true } # a SAVEPOINT inside the transaction
+  AppDB.update.table(:users).set(bio: "").commit              # an exception here also undoes the column
 end
 ```
 
@@ -136,7 +136,7 @@ reply or a timeout on PostgreSQL, a disk error on SQLite: the column may exist) 
 {% tab title="MySQL and CockroachDB" %}
 ```crystal
 AppDB.transaction do
-  AppDB.alter(:users) { add_column :bio, String }
+  AppDB.alter(:users) { add_column :bio, String, null: true }
   # CQL::DialectError: MySQL does not support schema changes inside a transaction
 end
 ```

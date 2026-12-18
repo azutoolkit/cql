@@ -17,7 +17,7 @@ engine.stream(AppDB.query.from(:users).select(:id, :name).where(active: true), f
 end
 
 # A model query
-engine.stream(User.query.where(active: true)) do |rows|
+engine.stream(User.where(active: true)) do |rows|
   rows.each { puts rows.read(Int64) } # the model's columns, id first; fetch_size defaults to 1000
 end
 

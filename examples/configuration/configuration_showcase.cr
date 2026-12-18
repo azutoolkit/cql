@@ -92,8 +92,8 @@ CQL.configure do |config|
   config.sql_logging_colorize = true
 end
 
-# === 🔧 BEFORE vs AFTER COMPARISON ===
-puts "=== 🔧 Before vs After Comparison ==="
+# === 🔧 EVERY SETTING ===
+puts "=== 🔧 Every Setting ==="
 
 # Every setting under its current name:
 CQL.configure do |config|
@@ -115,32 +115,5 @@ CQL.configure do |config|
   config.cache.request_cache = true
   config.cache.invalidation = "timestamp"
 end
-
-# === 🌟 BENEFITS OF NEW CONFIGURATION ===
-puts <<-BENEFITS
-=== 🌟 Benefits of the New Configuration ===
-
-✅ Shorter property names (db vs database_url)
-✅ Memorable syntax (on vs enabled)
-✅ Better organization with emojis and sections
-✅ Consistent naming patterns
-✅ Intuitive boolean helpers (cache.on? vs cache.enabled?)
-✅ Cleaner method names (build_schema vs create_schema)
-✅ Smart defaults based on environment
-✅ Better documentation with real-world examples
-
-📏 Comparison:
-   Old: config.enable_auto_schema_sync = true
-   New: c.auto_sync = true
-
-📦 Cache Configuration:
-   Old: config.cache.enable_memory_cache = true
-   New: c.cache.memory = true
-
-🔍 Helper Methods:
-   Old: config.enable_performance_monitoring?
-   New: config.monitor_performance?
-
-BENEFITS
 
 puts "✅ Configuration showcase complete!"

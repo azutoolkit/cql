@@ -13,7 +13,7 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
     column :name, String
     column :email, String
     column :deleted_at, Time, null: true
-    index [:deleted_at]               # every query filters on it
+    index :deleted_at                 # every query filters on it
   end
 end
 

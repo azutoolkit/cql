@@ -15,10 +15,9 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
 
   table :profiles do
     primary :id, Int64, auto_increment: true
-    column :user_id, Int64, null: true
+    references :user, null: true, index: false
     column :bio, String, default: ""
-    foreign_key [:user_id], references: :users, references_columns: [:id]
-    index [:user_id], unique: true   # one profile per user
+    index :user_id, unique: true   # one profile per user
   end
 end
 
@@ -36,7 +35,7 @@ class Profile
   property user_id : Int64?          # nilable even when the column is NOT NULL
   property bio : String = ""
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User
 
   def initialize(@bio : String = "")
   end

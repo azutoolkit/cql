@@ -9,17 +9,10 @@ description: "Add columns to an existing table with schema.alter, with defaults,
 {% code title="db/migrations/005_add_profile_fields_to_users.cr" %}
 ```crystal
 class AddProfileFieldsToUsers < CQL::Migration(5)
-  def up
-    schema.alter :users do
+  def change
+    change_table :users do
       add_column :avatar_url, String, null: true   # ALTER TABLE users ADD COLUMN avatar_url TEXT
       add_column :bio, String, null: true
-    end
-  end
-
-  def down
-    schema.alter :users do
-      remove_column :avatar_url
-      remove_column :bio
     end
   end
 end
@@ -43,17 +36,9 @@ block.
 {% code title="db/migrations/006_add_active_to_users.cr" %}
 ```crystal
 class AddActiveToUsers < CQL::Migration(6)
-  def up
-    schema.alter :users do
-      add_column :active, Bool, default: true, null: false
-      # ALTER TABLE users ADD COLUMN active BOOLEAN DEFAULT 1 NOT NULL (SQLite; DEFAULT TRUE on PostgreSQL)
-    end
-  end
-
-  def down
-    schema.alter :users do
-      remove_column :active
-    end
+  def change
+    add_column :users, :active, Bool, default: true, null: false
+    # ALTER TABLE users ADD COLUMN active BOOLEAN DEFAULT 1 NOT NULL (SQLite; DEFAULT TRUE on PostgreSQL)
   end
 end
 ```
@@ -105,8 +90,8 @@ schema = AppDB
 
 ```crystal
 schema.alter :users do
-  add_column :nickname, String, collation: "C", comment: "shown in lists"
-  add_column :seen_at, Time, precision: 6
+  add_column :nickname, String, null: true, collation: "C", comment: "shown in lists"
+  add_column :seen_at, Time, null: true, precision: 6
 end
 # PostgreSQL:
 # ALTER TABLE users ADD COLUMN nickname VARCHAR COLLATE "C"

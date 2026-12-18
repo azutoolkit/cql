@@ -15,11 +15,9 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
 
   table :posts do
     primary :id, Int64, auto_increment: true
-    column :user_id, Int64, null: true
+    references :user, null: true
     column :title, String
     column :published, Bool, default: false
-    foreign_key [:user_id], references: :users, references_columns: [:id]
-    index [:user_id]
   end
 end
 
@@ -28,7 +26,7 @@ class User
 
   property name : String = ""
 
-  has_many :posts, Post, foreign_key: :user_id, dependent: :destroy
+  has_many :posts, Post, dependent: :destroy
 end
 
 class Post
@@ -38,7 +36,7 @@ class Post
   property title : String = ""
   property published : Bool = false
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User
 
   def initialize(@title : String = "", @published : Bool = false)
   end
@@ -69,7 +67,7 @@ user.posts.exists?(published: true)   # => Bool
 
 # where, order, order_by, limit and offset return a relation (QueryBuilder(Post)) scoped to the user
 user.posts.where(published: true).order_by(id: :desc).limit(5).all
-user.posts.where { title.like("H%") }.pluck(:title, as: String)
+user.posts.where { title.starts_with("H") }.pluck(:title, as: String)
 user.posts.query.ids         # query: the scoped relation, for any other query method
 # The association does not hide soft-deleted posts (Post.query does): add where(deleted_at: nil)
 
@@ -93,14 +91,14 @@ users), nothing is set; name it, or turn it off:
 <!-- docs-check: setup
 class Post
   property editor_id : Int64?
-  belongs_to :editor, User, :editor_id
+  belongs_to :editor, User
 end
 -->
 
 <!-- docs-check: in="class User" -->
 ```crystal
 has_many :reviewed, Post, foreign_key: :editor_id, inverse_of: :editor  # sets post.editor
-has_many :drafts, Post, foreign_key: :user_id, inverse_of: false        # sets nothing
+has_many :drafts, Post, inverse_of: false                               # sets nothing
 ```
 
 A name that is not a `belongs_to` of `Post`, one that leads to another model or uses another key, or one declared
@@ -224,7 +222,7 @@ To cover the class-level deletes too, let the database cascade, and leave `depen
 
 <!-- docs-check: in="AppDB.table :posts do" -->
 ```crystal
-foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
+references :user, null: true, on_delete: :cascade
 ```
 
 ## See Also
