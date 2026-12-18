@@ -197,6 +197,8 @@ jobs:
           apt-get install -y python3 libsqlite3-dev libgmp-dev
       - name: Install shards
         run: shards install --ignore-crystal-version
+      - name: The docs pin the version in shard.yml
+        run: crystal run script/docs/check_versions.cr
       - name: Compile the programs in the docs
         run: python3 script/docs/compile_snippets.py
   # Every push that changed code and passed is released: shard.yml and the changelog are bumped in one commit, and that
