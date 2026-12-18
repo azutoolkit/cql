@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the text that opens the schema file in place of `X = CQL::Schema.define(...) do`, so the migrator can keep a schema
   declared another way (`AppDB = Azu::CQL.schema :app_db do`) generated from the database. The header is written as given; a blank one raises `ArgumentError` where it is set.
 
+### Fixed
+
+- The schema file the migrator writes (and `SchemaDump`'s output) has no blank line before its closing `end`, so it
+  passes `crystal tool format --check` as written: a project whose CI checks formatting no longer fails on it after
+  `migrate`. A file written by an earlier version has the blank line, so `verify_schema_consistency` reports it as out
+  of sync once; `migrate` (with `auto_sync`) or `update_schema_file` rewrites it.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added

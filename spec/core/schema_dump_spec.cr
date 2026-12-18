@@ -70,6 +70,28 @@ describe CQL::SchemaDump do
       end
     end
 
+    it "writes the file as `crystal tool format` would, so a project's format check passes" do
+      notes = "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)"
+      ["CREATE TABLE tags (id INTEGER PRIMARY KEY)", "CREATE VIEW recent AS SELECT * FROM notes"].each do |last|
+        with_sqlite_dump(notes, last) do |dumper|
+          [dumper.generate_schema_content(:NotesDB, :notes_db),
+           dumper.generate_schema_content(:NotesDB, :notes_db, header: "NotesDB = Azu::CQL.schema :notes_db do")].each do |content|
+            formatted, failure = IO::Memory.new, IO::Memory.new
+            Process.run("crystal", ["tool", "format", "-"], input: IO::Memory.new(content), output: formatted, error: failure)
+              .success?.should be_true, failure.to_s
+            content.should eq(formatted.to_s)
+          end
+        end
+      end
+    end
+
+    it "closes the block right after the header when the database has no table" do
+      with_sqlite_dump("PRAGMA user_version = 1") do |dumper|
+        dumper.generate_schema_content(:NotesDB, :notes_db, header: "NotesDB = Azu::CQL.schema :notes_db do")
+          .should eq("NotesDB = Azu::CQL.schema :notes_db do\nend\n")
+      end
+    end
+
     it "can dump schema to file" do
       UserDB.build # Make sure the database exists
 

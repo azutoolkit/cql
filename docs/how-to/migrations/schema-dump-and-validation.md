@@ -54,7 +54,6 @@ MyApp = CQL::Schema.define(
     timestamps
     foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
   end
-
 end
 ```
 {% endcode %}
