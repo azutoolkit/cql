@@ -28,6 +28,9 @@ class User
 
   property name : String = ""
 
+  def initialize(@name : String = "")
+  end
+
   has_many :posts, Post, foreign_key: :user_id, dependent: :destroy
 end
 

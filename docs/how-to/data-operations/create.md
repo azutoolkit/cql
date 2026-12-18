@@ -25,8 +25,8 @@ user = User.new("", "not-an-email")
 # save returns false for an invalid record and writes nothing
 unless user.save
   user.errors.each { |error| puts "#{error.field}: #{error.message}" }
-  # name: can't be blank
-  # email: is not an email
+  # name: name must be present
+  # email: email must match the pattern /@/
 end
 
 # save! raises instead
@@ -54,7 +54,7 @@ user.status  # => "pending", the schema's column default
 user.role    # => "user"
 user.created_at # the timestamps column default
 
-User.create!(name: "Linus", email: "l@example.com", nickname: "x") # keys that are not columns are ignored
+# User.create!(name: "Linus", nickname: "x") does not compile: nickname is not a column
 
 # Finds the row, or creates it
 User.find_or_create_by(email: "ada@example.com")

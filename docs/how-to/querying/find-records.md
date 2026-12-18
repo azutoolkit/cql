@@ -49,7 +49,9 @@ User.order_by(id: :asc).first(3)      # => Array(User); ... LIMIT ? (or the rela
 User.last                             # => User?; ... ORDER BY users.id DESC LIMIT ?
 User.last!                            # raises DB::NoResultsError when no row matches
 User.order_by(rank: :asc).last(3)     # => Array(User), in rank order; ... ORDER BY users.rank DESC, users.id DESC LIMIT ?
-User.take, User.take(3), User.take!   # first, first(3), first!: LIMIT, no order added
+User.take                             # like first, first(3) and first!: LIMIT, no order added
+User.take(3)
+User.take!
 User.where(email: "ada@example.com").sole   # the one row; DB::NoResultsError for none,
                                             # CQL::SoleRecordExceeded for more (reads at most two)
 User.find_sole_by(email: "ada@example.com") # where(...).sole

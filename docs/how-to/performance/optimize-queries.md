@@ -29,12 +29,12 @@ Reading an association inside a loop sends one query per record. **`preload`** l
 
 ```crystal
 # ❌ N+1: 1 query for posts + 1 query per post
-posts = Post.all
-posts.each { |post| puts post.user.try(&.name) }
+all_posts = Post.all
+all_posts.each { |post| puts post.user.try(&.name) }
 
 # ✅ 2 queries: posts, then SELECT ... FROM users WHERE users.id IN (?, ?, ...)
-posts = Post.preload(:user).all
-posts.each { |post| puts post.user.try(&.name) }
+all_posts = Post.preload(:user).all
+all_posts.each { |post| puts post.user.try(&.name) }
 
 # ✅ One extra query per association (has_many, belongs_to, has_one)
 users = User.preload(:posts, :profile).all

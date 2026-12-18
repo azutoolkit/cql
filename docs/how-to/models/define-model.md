@@ -167,7 +167,7 @@ changes when it is saved, so put a record in a `Set` or use it as a hash key aft
 copy = User.find!(user.id!)
 copy.name = "changed"
 copy == user               # => true
-User.new("a") == User.new("a") # => false for a class model
+User.new("a", "a@example.com") == User.new("a", "a@example.com") # => false for a class model
 ```
 
 ## See Also

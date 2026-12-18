@@ -49,6 +49,9 @@ class Post
 
   property title : String = ""
 
+  def initialize(@title : String = "")
+  end
+
   many_to_many :tags, Tag, join_through: PostTag
 end
 
