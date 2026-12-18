@@ -156,20 +156,20 @@ test_data = "x" * 100 # 100 bytes of data
 puts "  Testing #{operations} operations with #{test_data.size} bytes of data..."
 
 # Memory cache test
-memory_start = Time.monotonic
+memory_start = Time.instant
 operations.times do |i|
   memory_cache.set("test:#{i}", test_data)
   memory_cache.get("test:#{i}")
 end
-memory_time = Time.monotonic - memory_start
+memory_time = Time.instant - memory_start
 
 # Redis cache test
-redis_start = Time.monotonic
+redis_start = Time.instant
 operations.times do |i|
   redis_cache_perf.set("test:#{i}", test_data)
   redis_cache_perf.get("test:#{i}")
 end
-redis_time = Time.monotonic - redis_start
+redis_time = Time.instant - redis_start
 
 puts "  Memory cache: #{memory_time.total_milliseconds.round(2)}ms"
 puts "  Redis cache: #{redis_time.total_milliseconds.round(2)}ms"

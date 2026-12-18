@@ -136,23 +136,23 @@ class AdvancedCachingDemo
     tags = ["computation", "math"]
 
     info("Performing expensive computation (first call)...")
-    start_time = Time.monotonic
+    start_time = Time.instant
     result = fragment_cache.cache_fragment(cache_key, params, tags) do
       sleep(0.1.seconds) # Simulate expensive operation
       sum = (1..1000).sum
       "Result: #{sum}"
     end
-    first_call_time = Time.monotonic - start_time
+    first_call_time = Time.instant - start_time
 
     database_operation("First call result", result.to_s)
     performance("First call time: #{execution_time(first_call_time)}")
 
     # Second call should be cached
-    start_time = Time.monotonic
+    start_time = Time.instant
     cached_result = fragment_cache.cache_fragment(cache_key, params, tags) do
       "This shouldn't execute"
     end
-    second_call_time = Time.monotonic - start_time
+    second_call_time = Time.instant - start_time
 
     database_operation("Second call result", cached_result.to_s)
     performance("Second call time: #{execution_time(second_call_time)} (cached)")

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- CI compiles every Crystal example in the README, the docs and the example READMEs, and every program in `examples/`
+  and `playground/`; a deprecated call fails the build. Examples that no longer matched the API are corrected.
+
 ## [1.2.2] - 2026-12-18
 
 ### Changed

@@ -63,17 +63,17 @@ end
 
 sub_header("Query #1: SELECT users WHERE age = 30")
 query = schema.query.from(:users).where(age: 30)
-start_time = Time.monotonic
+start_time = Time.instant
 result1 = query.all(User)
-exec_time = Time.monotonic - start_time
+exec_time = Time.instant - start_time
 query_result("First execution", result1, false)
 performance("Execution time: #{execution_time(exec_time)}")
 
 # Same query again - it runs again and is counted as a hit
 sub_header("Query #2: SELECT users WHERE age = 30 (identical SQL)")
-start_time = Time.monotonic
+start_time = Time.instant
 result2 = query.all(User)
-exec_time = Time.monotonic - start_time
+exec_time = Time.instant - start_time
 query_result("Second execution (counted as a hit)", result2, false)
 performance("Execution time: #{execution_time(exec_time)}")
 
@@ -102,25 +102,25 @@ CQL::Cache::Middleware::Manual.with_request("request-2") do
   info("🎯 Auto-managed request: request-2")
 
   sub_header("Query #1: SELECT id, name FROM users WHERE name = 'John Doe'")
-  start_time = Time.monotonic
+  start_time = Time.instant
   result1 = schema.query
     .from(:users)
     .select(:id, :name)
     .where(name: "John Doe")
     .all(ShortUser)
-  exec_time = Time.monotonic - start_time
+  exec_time = Time.instant - start_time
 
   query_result("Database query", result1, false)
   performance("Execution time: #{execution_time(exec_time)}")
 
   sub_header("Query #2: SELECT id, name FROM users WHERE name = 'John Doe' (identical)")
-  start_time = Time.monotonic
+  start_time = Time.instant
   result2 = schema.query
     .from(:users)
     .select(:id, :name)
     .where(name: "John Doe")
     .all(ShortUser)
-  exec_time = Time.monotonic - start_time
+  exec_time = Time.instant - start_time
 
   query_result("Repeated query (counted as a hit)", result2, false)
   performance("Execution time: #{execution_time(exec_time)}")
@@ -160,17 +160,17 @@ CQL::Cache::Middleware::Manual.with_request("request-3") do
     .select(users: [:id, :name], posts: [:title])
     .where { users.name == "John Doe" }
 
-  start_time = Time.monotonic
+  start_time = Time.instant
   result1 = join_query.all(UserPost)
-  exec_time = Time.monotonic - start_time
+  exec_time = Time.instant - start_time
 
   query_result("Complex JOIN (database)", result1, false)
   performance("Execution time: #{execution_time(exec_time)}")
 
   sub_header("Complex JOIN Query #2 (identical SQL)")
-  start_time = Time.monotonic
+  start_time = Time.instant
   result2 = join_query.all(UserPost)
-  exec_time = Time.monotonic - start_time
+  exec_time = Time.instant - start_time
 
   query_result("Complex JOIN (counted as a hit)", result2, false)
   performance("Execution time: #{execution_time(exec_time)}")
@@ -206,16 +206,16 @@ end
   user_query = schema.query.from(:users).where(age: 30)
 
   sub_header("API Endpoint Query #1")
-  start_time = Time.monotonic
+  start_time = Time.instant
   result1 = user_query.all(User)
-  exec_time = Time.monotonic - start_time
+  exec_time = Time.instant - start_time
   query_result("First query", result1, false)
   performance("Response time: #{execution_time(exec_time)}")
 
   sub_header("API Endpoint Query #2 (same request)")
-  start_time = Time.monotonic
+  start_time = Time.instant
   result2 = user_query.all(User)
-  exec_time = Time.monotonic - start_time
+  exec_time = Time.instant - start_time
   query_result("Same query (counted as a hit)", result2, false)
   performance("Response time: #{execution_time(exec_time)}")
 
@@ -237,11 +237,11 @@ CQL::Cache::RequestQueryCacheHelper.enabled = false
 warning("Tracking disabled for baseline measurement")
 
 info("Running 100 identical queries without tracking...")
-start_time = Time.monotonic
+start_time = Time.instant
 100.times do
   schema.query.from(:users).all(User)
 end
-no_cache_time = Time.monotonic - start_time
+no_cache_time = Time.instant - start_time
 performance("Total time: #{execution_time(no_cache_time)}")
 performance("Average per query: #{execution_time(no_cache_time / 100)}")
 
@@ -252,11 +252,11 @@ CQL::Cache::RequestQueryCacheHelper.start_request("perf-test")
 success("Tracking enabled")
 
 info("Running 100 identical queries with tracking...")
-start_time = Time.monotonic
+start_time = Time.instant
 100.times do
   schema.query.from(:users).all(User)
 end
-with_cache_time = Time.monotonic - start_time
+with_cache_time = Time.instant - start_time
 
 CQL::Cache::RequestQueryCacheHelper.end_request
 
