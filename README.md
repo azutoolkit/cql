@@ -113,7 +113,7 @@ end
 class User
   include CQL::ActiveRecord::Model(Int64)
   property name : String
-  has_many :posts, Post, foreign_key: :user_id
+  has_many :posts, Post
   validate :name, presence: true
 
   def initialize(@name : String)

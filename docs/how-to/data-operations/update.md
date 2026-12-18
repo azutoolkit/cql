@@ -168,20 +168,16 @@ AppDB.update.table(:users).set(active: false).where(role: "guest").commit.rows_a
 
 AppDB.update.table(:users).set(active: false).where { users.age > 100 }.commit
 # UPDATE users SET active = ? WHERE users.age > ?
-
-User.update_by({:role => "guest"} of Symbol => DB::Any, {:active => false} of Symbol => DB::Any)
-# UPDATE users SET active = ? WHERE users.role = ?
-
-User.update_all({:active => true} of Symbol => DB::Any)
-# UPDATE users SET active = ?   (every row, soft-deleted ones too)
 ```
 
 One statement, no validations, no callbacks, no `updated_at`. Each returns a `DB::ExecResult`.
 
-On a relation, `update_all` takes keyword values and changes only the rows the relation selects, again with no
-validations, callbacks or `updated_at`; it returns how many rows changed (`Int64`):
+On a model or a relation, `update_all` takes keyword values and changes only the rows the query selects (a
+soft-deletable model skips deleted rows), again with no validations, callbacks or `updated_at`; it returns how many
+rows changed (`Int64`):
 
 ```crystal
+User.where(role: "guest").update_all(active: false)          # => 3
 User.where { age > 65 }.update_all(retired: true)            # => 12
 User.order_by(created_at: :asc).limit(100).update_all(tier: "early")
 User.joins(:posts) { posts.flagged == true }.update_all(active: false)

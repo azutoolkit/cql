@@ -101,7 +101,7 @@ undone (see [Inverses](../../reference/api/migration-dsl.md#inverses)); nothing 
 ```crystal
 class DropLegacyUsers < CQL::Migration(6)
   def up
-    schema.exec("DROP TABLE legacy_users")
+    drop_table :legacy_users
   end
 
   def down

@@ -23,8 +23,8 @@ class User
   property created_at : Time?
   property updated_at : Time?
 
-  has_many :posts, Post, :user_id
-  has_many :comments, Comment, :user_id
+  has_many :posts, Post
+  has_many :comments, Comment
 
   def initialize(@username : String, @email : String,
                  @first_name : String? = nil, @last_name : String? = nil, @active : Bool = true)
@@ -57,7 +57,7 @@ class Category
   property created_at : Time?
   property updated_at : Time?
 
-  has_many :posts, Post, :category_id
+  has_many :posts, Post
 
   def initialize(@name : String, slug : String? = nil)
     @slug = slug || Category.generate_slug(@name)

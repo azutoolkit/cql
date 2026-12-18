@@ -70,7 +70,7 @@ When a callback halts the save, `save` returns `false` with no errors, and `save
 ```crystal
 User.create!(name: "", email: "nope", username: "x", age: -1) # class-level create!: inserts without validating
 user.update!(email: "not-an-email")                           # writes the attributes without validating
-User.update_all({:age => 0})                                  # one UPDATE, no validation
+User.update_all(age: 0)                                       # one UPDATE, no validation
 ```
 
 ## Catch duplicates

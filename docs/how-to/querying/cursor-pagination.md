@@ -33,7 +33,7 @@ Each returns an `Array(Post)`. The cursor helpers use the model's primary key co
 
 ```crystal
 def fetch_posts(after : Int64? = nil, limit : Int32 = 20)
-  query = Post.where(published: true).order(id: :desc).limit(limit + 1) # one extra row: is there more?
+  query = Post.where(published: true).order_by(id: :desc).limit(limit + 1) # one extra row: is there more?
   query = query.where { id < after } if after
   items = query.all
   has_more = items.size > limit
@@ -51,7 +51,7 @@ page2 = fetch_posts(page1[:next_cursor], limit: 3) # ids [17, 16, 15], next_curs
 
 ```crystal
 def previous_posts(before : Int64, limit : Int32 = 20)
-  Post.where(published: true).where { id > before }.order(id: :asc).limit(limit).all.reverse
+  Post.where(published: true).where { id > before }.order_by(id: :asc).limit(limit).all.reverse
 end
 
 previous_posts(17_i64, limit: 3).map(&.id) # => [20, 19, 18]
@@ -63,7 +63,7 @@ Add the primary key as a tiebreaker, and carry both values in the cursor:
 
 ```crystal
 def fetch_popular(after : {Int64, Int64}? = nil, limit : Int32 = 20)
-  query = Post.where(published: true).order(views_count: :desc, id: :desc).limit(limit + 1)
+  query = Post.where(published: true).order_by(views_count: :desc, id: :desc).limit(limit + 1)
   if cursor = after
     views, last_id = cursor
     query = query.where { (views_count < views) | ((views_count == views) & (id < last_id)) }

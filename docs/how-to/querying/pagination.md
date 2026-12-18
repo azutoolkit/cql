@@ -16,7 +16,7 @@ end
 page, per_page = 2, 10
 
 Post.where(published: true)
-  .order(created_at: :desc, id: :desc) # a unique last key keeps pages stable
+  .order_by(created_at: :desc, id: :desc) # a unique last key keeps pages stable
   .limit(per_page)
   .offset((page - 1) * per_page)
   .all
@@ -48,7 +48,7 @@ def paginate(query, page : Int32 = 1, per_page : Int32 = 10)
 end
 
 # With 25 posts, ids 1-20 published:
-result = paginate(Post.where(published: true).order(id: :asc), page: 2, per_page: 8)
+result = paginate(Post.where(published: true).order_by(id: :asc), page: 2, per_page: 8)
 result[:items].map(&.id)  # => [9, 10, 11, 12, 13, 14, 15, 16]
 result[:total]            # => 20
 result[:total_pages]      # => 3
@@ -62,7 +62,7 @@ def list_posts(params : Hash(String, String))
   # to_i raises ArgumentError on text that is not a number; use to_i? with a default to avoid it
   page = (params["page"]? || "1").to_i.clamp(1, nil)
   per_page = (params["per_page"]? || "10").to_i.clamp(1, 100)
-  result = paginate(Post.where(published: true).order(created_at: :desc, id: :desc), page, per_page)
+  result = paginate(Post.where(published: true).order_by(created_at: :desc, id: :desc), page, per_page)
 
   {
     posts: result[:items].map(&.title),

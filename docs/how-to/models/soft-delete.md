@@ -68,7 +68,7 @@ User.count_with_deleted      # same as User.with_deleted.count
 User.count_only_deleted      # same as User.only_deleted.count
 
 # Both start a query; chain after them
-User.only_deleted.where(name: "Ada").order(deleted_at: :desc).all
+User.only_deleted.where(name: "Ada").order_by(deleted_at: :desc).all
 ```
 
 ## Delete Permanently
@@ -107,7 +107,7 @@ class Post
   property title : String = ""
 
   # Comment includes SoftDeletable too, so each comment's delete! sets its deleted_at
-  has_many :comments, Comment, foreign_key: :post_id, dependent: :destroy
+  has_many :comments, Comment, dependent: :destroy
 end
 
 post.delete!    # soft deletes the comments, then the post, in one transaction

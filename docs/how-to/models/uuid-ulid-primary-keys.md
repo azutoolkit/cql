@@ -119,7 +119,7 @@ class SessionNote
 end
 
 class Session
-  has_many :notes, SessionNote, foreign_key: :session_id, dependent: :destroy
+  has_many :notes, SessionNote, dependent: :destroy
 end
 
 # Models cannot write a UUID column other than their key yet, so

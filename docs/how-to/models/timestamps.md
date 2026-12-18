@@ -77,7 +77,7 @@ The `touch_all` chunks are separate statements. Wrap the call in a transaction w
 Post.where { created_at > Time.utc.at_beginning_of_day }.all
 Post.where { updated_at > 1.hour.ago }.all
 Post.where { created_at.between(1.week.ago, Time.utc) }.all
-Post.order(created_at: :desc).limit(10).all
+Post.order_by(created_at: :desc).limit(10).all
 ```
 
 ## Add Timestamps to an Existing Table

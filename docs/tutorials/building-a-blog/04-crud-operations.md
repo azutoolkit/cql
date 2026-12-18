@@ -84,7 +84,7 @@ rescue ex : DB::NoResultsError
   puts "find!: #{ex.message}"
 end
 
-latest = Post.where(published: true).order(created_at: :desc, id: :desc).limit(2).all
+latest = Post.where(published: true).order_by(created_at: :desc, id: :desc).limit(2).all
 puts "Latest: #{latest.map(&.title)}"
 puts "First user: #{User.first.try(&.username)}, last post: #{Post.last.try(&.title)}"
 ```
@@ -107,7 +107,7 @@ Add to `src/crud.cr`:
 
 ```crystal
 # Block conditions use the model's typed columns
-popular = Post.where { views_count > 100 }.order(views_count: :desc).all
+popular = Post.where { views_count > 100 }.order_by(views_count: :desc).all
 puts "Popular: #{popular.map(&.title)}"
 extremes = Post.where { (views_count < 5) | (views_count > 1000) }.all
 puts "Extremes: #{extremes.map(&.title)}"
@@ -141,7 +141,7 @@ Add to `src/crud.cr`:
 
 ```crystal
 page, per_page = 2, 2
-page_two = Post.where(published: true).order(created_at: :desc, id: :desc)
+page_two = Post.where(published: true).order_by(created_at: :desc, id: :desc)
   .limit(per_page).offset((page - 1) * per_page).all
 total = Post.where(published: true).count
 puts "Page #{page} of #{(total / per_page.to_f).ceil.to_i}: #{page_two.map(&.title)}"
@@ -220,7 +220,7 @@ Add to `src/crud.cr`:
 def search_posts(term : String)
   Post.where(published: true)
     .where { title.contains(term) | content.contains(term) }
-    .order(views_count: :desc)
+    .order_by(views_count: :desc)
     .all
 end
 
