@@ -28,7 +28,7 @@ Add to `shard.yml`:
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 0.0.808
+    version: ~> 1.2
   sqlite3:
     github: crystal-lang/crystal-sqlite3
 ```

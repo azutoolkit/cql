@@ -12,10 +12,10 @@ SQLite · PostgreSQL · MySQL · CockroachDB
 [![Latest release](https://img.shields.io/github/v/release/azutoolkit/cql?sort=semver)](https://github.com/azutoolkit/cql/releases)
 [![Crystal ≥ 1.19.1](https://img.shields.io/badge/crystal-%E2%89%A5%201.19.1-000000?logo=crystal)](https://crystal-lang.org/install/)
 [![License: MIT](https://img.shields.io/github/license/azutoolkit/cql)](LICENSE)
-[![Docs on GitBook](https://img.shields.io/badge/docs-GitBook-3884FF?logo=gitbook&logoColor=white)](https://azutopia.gitbook.io/cql)
+[![Docs](https://img.shields.io/badge/docs-azutoolkit-3dd2cc)](https://azutoolkit.github.io/azu/docs/cql/)
 [![API reference](https://img.shields.io/badge/API-reference-2E1052)](https://azutoolkit.github.io/cql/)
 
-[Documentation](https://azutopia.gitbook.io/cql) ·
+[Documentation](https://azutoolkit.github.io/azu/docs/cql/) ·
 [Tutorials](docs/tutorials/README.md) ·
 [How-to guides](docs/how-to/README.md) ·
 [Reference](docs/reference/README.md) ·
@@ -26,7 +26,7 @@ SQLite · PostgreSQL · MySQL · CockroachDB
 </div>
 
 > [!TIP]
-> The full guide is at **[azutopia.gitbook.io/cql](https://azutopia.gitbook.io/cql)**: tutorials, task guides, the
+> The full guide is at **[azutoolkit.github.io/azu/docs/cql](https://azutoolkit.github.io/azu/docs/cql/)**: tutorials, task guides, the
 > reference and the design notes. Its source is in [`docs/`](docs/README.md), but it reads best on the site.
 
 ## Why CQL
@@ -83,7 +83,7 @@ Add CQL and your database's driver to `shard.yml`, then run `shards install`:
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 0.0.861
+    version: ~> 1.2
   sqlite3: # for SQLite
     github: crystal-lang/crystal-sqlite3
   mysql: # for MySQL; used by the optional cql/mysql integration
@@ -321,7 +321,7 @@ by default.
 
 ## Documentation
 
-The guide is published at **[azutopia.gitbook.io/cql](https://azutopia.gitbook.io/cql)** and organized by what you
+The guide is published at **[azutoolkit.github.io/azu/docs/cql](https://azutoolkit.github.io/azu/docs/cql/)** and organized by what you
 need:
 
 | Section | For | Start here |
