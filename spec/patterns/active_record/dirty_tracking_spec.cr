@@ -123,6 +123,31 @@ class DtSoftPerson
   property name : String = ""
 end
 
+# Properties without defaults, set by the model's own initializer: these must compile with DirtyTracking.
+class DtRequiredPerson
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::DirtyTracking
+  db_context schema: DirtyTrackingDB, table: :dt_soft_people
+
+  property name : String
+  property deleted_at : Time?
+
+  def initialize(@name : String)
+  end
+end
+
+struct DtRequiredPersonStruct
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::DirtyTracking
+  db_context schema: DirtyTrackingDB, table: :dt_soft_people
+
+  property name : String
+  property deleted_at : Time?
+
+  def initialize(@name : String)
+  end
+end
+
 private def updates(&) : Array(String)
   count_queries(:update) { yield }
 end
@@ -348,5 +373,26 @@ describe CQL::ActiveRecord::DirtyTracking do
     person = DtPerson.create!(name: "Ada", email: "ada@example.com", age: 36).tap(&.age=(37))
     DirtyTrackingDB.exec("DELETE FROM dt_people")
     expect_raises(CQL::RecordNotFound) { person.save! }
+  end
+
+  it "tracks a model whose properties have no defaults" do
+    person = DtRequiredPerson.new("Ada")
+    person.changes[:name].should eq({nil, "Ada"})
+    person.save!
+    person.changed?.should be_false
+
+    loaded = DtRequiredPerson.find!(person.id!)
+    loaded.changed?.should be_false
+    loaded.name = "Ada Lovelace"
+    loaded.changes.should eq({:name => {"Ada", "Ada Lovelace"}})
+    updates { loaded.save! }.first.should_not contain("deleted_at")
+  end
+
+  it "loads a struct model clean" do
+    id = DtRequiredPerson.new("Ada").tap(&.save!).id!
+    loaded = DtRequiredPersonStruct.find!(id)
+    loaded.changed?.should be_false
+    loaded.name = "Bea"
+    loaded.changes.should eq({:name => {"Ada", "Bea"}})
   end
 end

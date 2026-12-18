@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A model that includes `CQL::ActiveRecord::DirtyTracking` can declare a non-nilable property without a default
+  (`property name : String`, set by its own `initialize`). It did not compile: the module defined an `initialize` for
+  loaded rows, and the compiler asked that one to set every property itself. Loaded records are now marked clean in
+  `new(rs)`; what dirty tracking reports does not change.
+
 ## [1.2.2] - 2026-12-18
 
 ### Changed

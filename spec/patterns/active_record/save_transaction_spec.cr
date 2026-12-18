@@ -48,8 +48,8 @@ private class TrackedFailingAfterSaveUser
   db_context TestDBTransactional, :test_users_transactional
   include FailsAfterSave
 
-  property name : String = "" # a default: DirtyTracking's DB::Serializable initializer sets no field itself
-  property email : String? = nil
+  property name : String
+  property email : String?
 
   def initialize(@name : String)
   end
