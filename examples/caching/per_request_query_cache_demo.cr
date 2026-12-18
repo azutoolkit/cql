@@ -15,18 +15,18 @@ info("Creating SQLite database with users and posts tables")
 
 schema = CQL::Schema.define(:cache_demo, "sqlite3://cache_demo.db", CQL::Adapter::SQLite) do
   table :users do
-    primary :id, Int32, auto_increment: true
+    primary :id, Int64, auto_increment: true
     column :name, String
     column :email, String
     column :age, Int32
   end
 
   table :posts do
-    primary :id, Int32, auto_increment: true
+    primary :id, Int64, auto_increment: true
     column :title, String
     column :content, String
-    column :user_id, Int32
-    foreign_key :user_id, :users, :id
+    column :user_id, Int64
+    foreign_key :user_id, references: :users
   end
 end
 
@@ -57,7 +57,7 @@ CQL::Cache::Middleware::Manual.start_request("request-1")
 info("🎯 Started request: request-1")
 
 # First query - this will hit the database
-record User, id : Int32, name : String, email : String, age : Int32 do
+record User, id : Int64, name : String, email : String, age : Int32 do
   include DB::Serializable
 end
 
@@ -93,7 +93,7 @@ info("🏁 Request ended - tracked statements dropped")
 step(2, "Automatic Request Block Management")
 info("Using with_request block for automatic cleanup")
 
-record ShortUser, id : Int32, name : String do
+record ShortUser, id : Int64, name : String do
   include DB::Serializable
 end
 
@@ -132,7 +132,7 @@ info("🏁 Block exited - tracked statements dropped")
 step(3, "Complex Queries with Joins")
 info("Tracking JOIN operations and complex SQL")
 
-record UserPost, id : Int32, name : String, title : String do
+record UserPost, id : Int64, name : String, title : String do
   include DB::Serializable
 end
 

@@ -95,31 +95,7 @@ end
 # === 🔧 BEFORE vs AFTER COMPARISON ===
 puts "=== 🔧 Before vs After Comparison ==="
 
-# BEFORE (old verbose syntax):
-# ```
-# CQL.configure do |config|
-#   config.database_url = "postgresql://localhost/myapp"
-#   config.enable_performance_monitoring = true
-#   config.auto_load_models = true
-#   config.enable_auto_schema_sync = true
-#   config.verify_schema_on_startup = true
-#   config.bootstrap_on_startup = false
-#   config.migration_table_name = :schema_migrations
-#   config.schema_file_name = "app_schema.cr"
-#   config.schema_constant_name = :AppSchema
-#   config.default_timezone = :utc
-#   config.connection_pool.size = 10
-#
-#   config.cache.enabled = true
-#   config.cache.default_ttl = 30.minutes
-#   config.cache.enable_memory_cache = true
-#   config.cache.memory_cache_max_size = 2000
-#   config.cache.enable_request_cache = true
-#   config.cache.invalidation_strategy = "timestamp"
-# end
-# ```
-
-# AFTER (new developer-friendly syntax):
+# Every setting under its current name:
 CQL.configure do |config|
   config.db = "postgresql://localhost/myapp"
   config.monitor_performance = true
@@ -127,7 +103,6 @@ CQL.configure do |config|
   config.auto_sync = true
   config.verify_schema = true
   config.bootstrap = false
-  config.migrations_table = :schema_migrations
   config.schema_file = "app_schema.cr"
   config.schema_class = :AppSchema
   config.timezone = :utc

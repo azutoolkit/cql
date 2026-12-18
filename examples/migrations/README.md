@@ -11,16 +11,16 @@ DATABASE_URL=postgres://user:pass@localhost/scratch \
 | File | What it is |
 | --- | --- |
 | `schema_migration_workflow_pg.cr` | the workflow; `DATABASE_URL` defaults to `postgresql://localhost/cql_example_db` |
-| `generated_schema.cr` | a sample of a generated schema file (a `schema_migrations` table only). It is not a program: it has no `require` |
+| `generated_schema.cr` | a sample of a generated schema file (a `cql_schema_migrations` table only). It is not a program: it has no `require` |
 
 The workflow defines these migrations:
 
 | Migration | Change |
 | --- | --- |
 | `CreateUsersTable < CQL::Migration(1)` | `users`: `id`, `name`, `email`, timestamps |
-| `AddEmailIndex < CQL::Migration(2)` | `add_index :email, unique: true, name: "email_idx"` in `schema.alter :users` |
+| `AddEmailIndex < CQL::Migration(2)` | `add_index :users, :email, unique: true, name: "email_idx"` |
 | `CreatePostsTable < CQL::Migration(3)` | `posts`: `id`, `title`, `content`, `user_id` with a foreign key, timestamps |
-| `AddPublishedToPosts < CQL::Migration(4)` | `add_column :published, Bool, default: false` in `schema.alter :posts` |
+| `AddPublishedToPosts < CQL::Migration(4)` | `add_column :posts, :published, Bool, null: true, default: false` |
 
 and drive them in this order:
 
@@ -47,7 +47,7 @@ PostgreSQL one drops its tables.
 
 > [!CAUTION]
 > `schema_migration_workflow_pg.cr` runs `DROP TABLE IF EXISTS ... CASCADE` on `posts`, `users` and
-> `schema_migrations` when it starts and again when it ends. Point `DATABASE_URL` at a scratch database.
+> `cql_schema_migrations` when it starts and again when it ends. Point `DATABASE_URL` at a scratch database.
 
 The PostgreSQL file requires the `pg` shard before CQL, so the `pg` shard's driver serves its connection rather than
 CQL's own. Its lines about JSONB, array and UUID columns are printed text. It was checked with

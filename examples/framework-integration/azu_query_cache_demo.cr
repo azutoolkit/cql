@@ -39,7 +39,7 @@ schema = CQL::Schema.define(:azu_demo, "sqlite3://azu_demo.db", CQL::Adapter::SQ
     column :content, String
     column :author_id, Int64
     column :published, Bool, default: false
-    foreign_key :author_id, :users, :id
+    foreign_key :author_id, references: :users
     timestamps
   end
 end

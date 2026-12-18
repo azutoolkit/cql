@@ -14,7 +14,7 @@ CacheExampleDB = CQL::Schema.define(
   adapter: CQL::Adapter::SQLite,
   uri: "sqlite3://examples/cache_example.db") do
   table :users do
-    primary :id, Int32
+    primary :id, Int64
     text :name
     text :email
     integer :age, null: true
@@ -22,23 +22,23 @@ CacheExampleDB = CQL::Schema.define(
   end
 
   table :posts do
-    primary :id, Int32
+    primary :id, Int64
     text :title
     text :content
     bigint :user_id
     integer :view_count, default: "0"
     timestamps
-    foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :no_action, on_update: :no_action
+    foreign_key :user_id, references: :users, on_delete: :no_action, on_update: :no_action
   end
 end
 
 # User model (simplified for caching demo)
 class User
-  include CQL::ActiveRecord::Model(Int32)
+  include CQL::ActiveRecord::Model(Int64)
 
   db_context CacheExampleDB, :users
 
-  property id : Int32?
+  property id : Int64?
   property name : String
   property email : String
   property age : Int32?
@@ -51,19 +51,19 @@ end
 
 # Post model (simplified for caching demo)
 class Post
-  include CQL::ActiveRecord::Model(Int32)
+  include CQL::ActiveRecord::Model(Int64)
 
   db_context CacheExampleDB, :posts
 
-  property id : Int32?
+  property id : Int64?
   property title : String
   property content : String
-  property user_id : Int32
+  property user_id : Int64
   property view_count : Int32 = 0
   property created_at : Time?
   property updated_at : Time?
 
-  def initialize(@title : String, @content : String, @user_id : Int32)
+  def initialize(@title : String, @content : String, @user_id : Int64)
   end
 end
 
