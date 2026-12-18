@@ -38,7 +38,7 @@ MyApp = CQL::Schema.define(
   adapter: CQL::Adapter::SQLite,
   uri: ENV.fetch("DATABASE_URL", "sqlite3://db/myapp.db")) do
   table :users do
-    primary :id, Int32
+    primary :id, Int64
     text :name
     text :email
     text :role, default: "'member'"
@@ -47,7 +47,7 @@ MyApp = CQL::Schema.define(
   end
 
   table :posts do
-    primary :id, Int32
+    primary :id, Int64
     text :title
     integer :views, default: "0"
     bigint :user_id
@@ -60,8 +60,8 @@ end
 
 - SQLite, MySQL, PostgreSQL and CockroachDB (through the PostgreSQL path) are read. Unknown types become `text`.
 - A one-column primary key gets `primary`. A composite primary key is written as ordinary columns followed by
-  `primary_key [...]` in key order; its columns are written as required, also where SQLite let them be null. SQLite reports every `INTEGER PRIMARY KEY` as
-  `Int32`, including keys declared `Int64`; edit those lines for `Model(Int64)` models.
+  `primary_key [...]` in key order; its columns are written as required, also where SQLite let them be null. On SQLite a lone
+  `INTEGER PRIMARY KEY` is the rowid, 64 bits wide, and is written as `Int64`, also when it was declared `Int32`.
 - A text column's `collation:`, a timestamp's `precision:` (when it is not the default CQL declares) and a column's
   `comment:` are written, and a table's comment as `table_comment "..."` at the top of its block. SQLite keeps no
   comment and no precision, and a collation on a SQLite column that is not text leaves a `#` comment instead.

@@ -88,12 +88,19 @@ module CQL
         end
       end
 
-      # A lone primary key declared exactly `INTEGER` is the rowid: never NULL, though the pragma reports it as
-      # nullable. Any other primary key (`INT`, `INTEGER(11)`, a composite one) takes NULL unless it says NOT NULL.
+      # SQLite keeps a lone key declared exactly `INTEGER` in 64 bits, whatever type declared it.
+      ROWID_TYPE = "Int64"
+
+      # A lone primary key declared exactly `INTEGER` is the rowid (or stands for it): never NULL, though the pragma
+      # reports it as nullable, and 64 bits wide, though any other `INTEGER` column is read as `Int32`. Any other
+      # primary key (`INT`, `INTEGER(11)`, a composite one) takes NULL unless it says NOT NULL and keeps its type.
       private def mark_rowid_key(table : TableInfo, integer_columns : Array(String)) : Nil
         return unless table.primary_key.size == 1 && integer_columns.includes?(table.primary_key.first)
         table.columns.map! do |column|
-          column.nullable = false if column.primary_key?
+          if column.primary_key?
+            column.nullable = false
+            column.type = ROWID_TYPE
+          end
           column
         end
       end

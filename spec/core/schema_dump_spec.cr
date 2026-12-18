@@ -49,7 +49,7 @@ describe CQL::SchemaDump do
       schema_content.should contain(":test_db")
       schema_content.should contain("CQL::Adapter::SQLite")
       schema_content.should contain("table :users do")
-      schema_content.should contain("primary :id, Int32")
+      schema_content.should contain("primary :id, Int64")
       schema_content.should contain("text :name")
       schema_content.should contain("text :email")
       schema_content.should contain("integer :age")
@@ -211,7 +211,7 @@ describe CQL::SchemaDump do
       # Verify that the generated schema contains the correct column methods
       schema_content.should contain("integer")            # From INTEGER columns
       schema_content.should contain("text")               # From TEXT columns
-      schema_content.should contain("primary :id, Int32") # Primary key still shows type
+      schema_content.should contain("primary :id, Int64") # Primary key still shows type
 
       dumper.close
     end
@@ -406,6 +406,28 @@ describe CQL::SchemaDump do
       end
     end
 
+    it "writes a lone INTEGER key as Int64, whatever type declared it, and leaves other keys as they are" do
+      schema = spec_sqlite_schema("schema_dump_rowid_#{Random::Secure.hex(4)}.db")
+      schema.table(:wide) { primary :id, Int64 }
+      schema.table(:narrow) { primary :id, Int32 }
+      schema.build
+      content = CQL::SchemaDump.open(schema, &.generate_schema_content(:RowidDB, :rowid_db))
+
+      dumped_table(content, "wide").should contain("    primary :id, Int64\n")
+      dumped_table(content, "narrow").should contain("    primary :id, Int64\n")
+
+      with_sqlite_dump("CREATE TABLE sized (id INT PRIMARY KEY, n INTEGER NOT NULL)",
+        "CREATE TABLE pairs (a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (a, b))") do |dumper|
+        other = dumper.generate_schema_content(:KeysDB, :keys_db)
+        other.should_not contain("Int64")
+        dumped_table(other, "sized").should contain("    primary :id, String\n")
+        dumped_table(other, "sized").should contain("    integer :n\n")
+        dumped_table(other, "pairs").should contain("    integer :a\n")
+      end
+    ensure
+      schema.try { |opened| opened.close; File.delete?(opened.uri.lchop("sqlite3://")) }
+    end
+
     it "dumps a schema to the same text again once that text has built a database" do
       first = with_sqlite_dump(
         "CREATE TABLE owners (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE)",
@@ -418,12 +440,12 @@ describe CQL::SchemaDump do
       uri = spec_sqlite_uri("schema_dump_round_#{Random::Secure.hex(4)}.db")
       schema = CQL::Schema.define(:round_db, adapter: CQL::Adapter::SQLite, uri: uri) do
         table :owners do
-          primary :id, Int32
+          primary :id, Int64
           text :email, unique: true
         end
 
         table :things do
-          primary :id, Int32
+          primary :id, Int64
           bigint :owner_id
           text :slug
           integer :price
@@ -441,7 +463,7 @@ describe CQL::SchemaDump do
 
         dumped_table(first, "things").should eq(<<-CRYSTAL + "\n")
             table :things do
-              primary :id, Int32
+              primary :id, Int64
               bigint :owner_id
               text :slug
               integer :price
@@ -714,7 +736,7 @@ describe CQL::SchemaDump do
 
     it "writes table and column names in letters of any script as symbols" do
       with_sqlite_dump("CREATE TABLE café (id INTEGER PRIMARY KEY, naïve TEXT NOT NULL)") do |dumper|
-        dumper.generate_schema_content(:CafeDB, :cafe_db).should contain("  table :café do\n    primary :id, Int32\n    text :naïve\n")
+        dumper.generate_schema_content(:CafeDB, :cafe_db).should contain("  table :café do\n    primary :id, Int64\n    text :naïve\n")
       end
     end
 
@@ -809,7 +831,7 @@ describe CQL::SchemaDump do
     it "dumps keyword columns SQLite builds unquoted, and the dumped DSL builds a table that has them" do
       schema = spec_sqlite_schema("schema_dump_keywords_#{Random::Secure.hex(4)}.db")
       schema.table :keywords do
-        primary :id, Int32
+        primary :id, Int64
         text :key
         text :first
       end
@@ -817,7 +839,7 @@ describe CQL::SchemaDump do
 
       DB.open(schema.uri, &.query_all("SELECT name FROM pragma_table_info('keywords')", as: String)).should eq(%w[id key first])
       dumped_table(CQL::SchemaDump.open(schema, &.generate_schema_content(:KeywordDB, :keyword_db)), "keywords")
-        .should eq("  table :keywords do\n    primary :id, Int32\n    text :key\n    text :first\n  end\n")
+        .should eq("  table :keywords do\n    primary :id, Int64\n    text :key\n    text :first\n  end\n")
     ensure
       schema.try { |opened| opened.close; File.delete?(opened.uri.lchop("sqlite3://")) }
     end

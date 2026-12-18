@@ -212,7 +212,7 @@ AppSchema = CQL::Schema.define(
   end
 
   table :users do
-    primary :id, Int32
+    primary :id, Int64
     text :username, unique: true
     text :email, unique: true
     text :first_name, null: true
@@ -228,7 +228,7 @@ end
 
 Your models use `AppSchema` from Part 3: it knows every table, so a program that never runs the migrations can still query them. Keep the file in version control and recompile after each migration.
 
-- SQLite integer keys come back as `Int32`; the models still declare `Model(Int64)`.
+- SQLite integer keys come back as `Int64`, the type the models declare (`Model(Int64)`).
 - The dump holds columns, foreign keys and one-column unique constraints (`unique: true`); other indexes stay in the migrations.
 - The file reads `DATABASE_URL` and falls back to the URL it was dumped from, without its password and with only known non-secret query parameters such as `foreign_keys`.
 {% endstep %}

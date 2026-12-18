@@ -178,7 +178,7 @@ lines go to `STDOUT`, whatever `io` is. `structure:dump` replaces the file at it
   columns asked for: read `Index#where` when the index must cover every row.
 - A `UNIQUE` constraint on one column is that column's `unique?`; on several it is in `unique_constraints`. MySQL
   has one object for a unique index and a `UNIQUE` constraint, reported the same two ways.
-- SQLite: a lone primary key declared exactly `INTEGER` (the rowid) is `Int32` and not null; any other primary
+- SQLite: a lone primary key declared exactly `INTEGER` (the rowid, kept in 64 bits) is `Int64` and not null; any other primary
   key is nullable unless it says `NOT NULL`, as SQLite allows. A generated column is not listed.
 - `tables` lists tables only; views and materialized views are in `views`, sorted by name. The schema dump
   declares tables and names each view in a comment. `views` runs in the specs on SQLite and PostgreSQL; its MySQL
