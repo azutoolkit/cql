@@ -144,7 +144,6 @@ In the typed model DSL, `JSON::Any` columns offer `json_eq` and `json_contains`.
 <!-- docs-check: setup
 class Document
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :documents
   property data : JSON::Any
 
   def initialize(@data : JSON::Any)

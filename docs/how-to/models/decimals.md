@@ -23,7 +23,6 @@ end
 
 class Product
   include CQL::ActiveRecord::Model(Int64)
-  db_context Shop, :products
 
   property name : String
   property price : BigDecimal

@@ -85,6 +85,7 @@ end
 
 class Event
   include CQL::ActiveRecord::Model(String)
+  db_context AppDB, :events # the table is declared outside the define block
 
   property event_type : String = ""
   property created_at : Time?

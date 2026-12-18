@@ -31,7 +31,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
 
   property title : String = ""
   has_many :comments, Comment, as: :commentable
@@ -39,7 +38,6 @@ end
 
 class Photo
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :photos
 
   property url : String = ""
   has_many :comments, Comment, as: :commentable, dependent: :destroy
@@ -47,7 +45,6 @@ end
 
 class Comment
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :comments
 
   property body : String = ""
   property commentable_id : Int64?

@@ -63,7 +63,6 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :users
   property name : String
   property email : String
   property role : String
@@ -81,7 +80,6 @@ end
 
 class Author
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :authors
   property name : String
   has_one :profile, Profile, foreign_key: :author_id
   has_many :posts, Post, foreign_key: :author_id
@@ -92,7 +90,6 @@ end
 
 class Profile
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :profiles
   property country : String
   property user_id : Int64?
   property author_id : Int64?
@@ -103,7 +100,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
   property title : String
   property views_count : Int64 = 0
   property user_id : Int64?
@@ -119,7 +115,6 @@ end
 
 class Tag
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :tags
   property name : String
   property post_id : Int64
 
@@ -129,7 +124,6 @@ end
 
 class Comment
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :comments
   property body : String
   property post_id : Int64
   belongs_to :post, Post
@@ -141,7 +135,6 @@ end
 
 class Vote
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :votes
   property comment_id : Int64
 
   def initialize(@comment_id : Int64)
@@ -150,7 +143,6 @@ end
 
 class Task
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :tasks
   property status : String
   property score : Float64?
 

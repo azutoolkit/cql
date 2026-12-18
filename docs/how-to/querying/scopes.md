@@ -9,7 +9,6 @@ description: "Name reusable query fragments on a model with scope, then chain th
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
 
   property title : String = ""
   property user_id : Int64?
@@ -85,7 +84,6 @@ end
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
 
   property title : String = ""
   property published : Bool = false

@@ -168,7 +168,6 @@ end
 
 <!-- docs-check: setup
 class Post
-  db_context AppDB, :posts
 end
 -->
 

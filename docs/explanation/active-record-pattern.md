@@ -9,7 +9,6 @@ description: "In the Active Record pattern a class wraps a table and each instan
 ```crystal
 class User
   include CQL::ActiveRecord::Model(Int64) # adds id : Int64?
-  db_context AppDB, :users
 
   property name : String
   property email : String
@@ -78,7 +77,6 @@ draft.save                  # => false; nothing is written (save! raises CQL::Re
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
 
   property user_id : Int64
   property title : String

@@ -23,7 +23,6 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :users
   property name : String
 
   def initialize(@name : String)

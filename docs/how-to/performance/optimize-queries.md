@@ -64,7 +64,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
   property title : String
   property published : Bool = false
   property user_id : Int64
@@ -76,7 +75,6 @@ end
 
 class Profile
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :profiles
   property user_id : Int64
 
   def initialize(@user_id : Int64)
@@ -212,7 +210,6 @@ end
 
 <!-- docs-check: setup
 class User
-  db_context AppDB, :users
   property name : String = ""
   property email : String = ""
   property age : Int32?

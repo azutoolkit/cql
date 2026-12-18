@@ -23,7 +23,6 @@ end
 
 class Profile
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :profiles
 
   property name : String = ""
   property settings : JSON::Any?

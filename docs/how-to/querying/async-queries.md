@@ -20,7 +20,6 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context schema: AppDB, table: :users
 
   property name : String = ""
   property age : Int32 = 0

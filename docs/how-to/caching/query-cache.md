@@ -128,7 +128,6 @@ CQL::Cache::Cache.clear                                  # every entry in the st
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context schema: AppDB, table: :posts
   # ...
   after_save :expire_cache     # runs on save and save!; create! and update! skip callbacks
   after_destroy :expire_cache  # runs on delete!

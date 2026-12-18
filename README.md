@@ -112,7 +112,6 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :users
   property name : String
   has_many :posts, Post, foreign_key: :user_id
   validate :name, presence: true
@@ -123,7 +122,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
   property title : String
   property user_id : Int64?
   belongs_to :user, User

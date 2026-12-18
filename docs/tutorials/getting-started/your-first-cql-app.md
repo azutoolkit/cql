@@ -134,7 +134,7 @@ crystal src/setup.cr
 Applied 1 migration(s)
 ```
 
-CQL's development logger adds `INFO` and `DEBUG` lines. Check that `src/schemas/app_schema.cr` exists: its `AppSchema` knows every table, so the app uses it instead of the empty `AppDB`.
+CQL's development logger adds `INFO` and `DEBUG` lines. Check that `src/schemas/app_schema.cr` exists: its `AppSchema` declares every table, so each model finds its table there by its class name (`User` is `users`).
 {% endstep %}
 
 {% step %}
@@ -144,7 +144,6 @@ CQL's development logger adds `INFO` and `DEBUG` lines. Check that `src/schemas/
 ```crystal
 class User
   include CQL::ActiveRecord::Model(Int64) # adds the id primary key
-  db_context AppSchema, :users
 
   property name : String
   property email : String
@@ -237,7 +236,6 @@ end
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppSchema, :posts
 
   property title : String
   property body : String
