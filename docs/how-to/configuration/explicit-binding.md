@@ -18,7 +18,7 @@ Accounts = CQL::Schema.define(:accounts, adapter: CQL::Adapter::SQLite) do
 end
 
 class Account
-  include CQL::Model(UUID)
+  include CQL::ActiveRecord::Model(UUID)
   db_context schema: Accounts, table: :accounts
   property name : String = ""
 end

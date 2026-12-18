@@ -91,8 +91,8 @@ Connected to sqlite3://./db/development.db?foreign_keys=1
 {% code title="migrations/001_create_users.cr" %}
 ```crystal
 class CreateUsers < CQL::Migration(1)
-  def up
-    schema.table :users do
+  def change # rolled back by dropping the table
+    create_table :users do
       primary :id, Int64, auto_increment: true
       column :name, String # NOT NULL unless you pass null: true
       column :email, String
@@ -101,12 +101,6 @@ class CreateUsers < CQL::Migration(1)
 
       unique [:email]
     end
-
-    schema.users.create!
-  end
-
-  def down
-    schema.users.drop!
   end
 end
 ```
@@ -223,26 +217,14 @@ The id grows on every run.
 {% code title="migrations/002_create_posts.cr" %}
 ```crystal
 class CreatePosts < CQL::Migration(2)
-  def up
-    schema.table :posts do
+  def change
+    create_table :posts do
       primary :id, Int64, auto_increment: true
       column :title, String
       column :body, String
-      column :user_id, Int64
+      references :user, on_delete: :cascade # user_id, its index and a foreign key to users
       timestamps
-
-      foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
     end
-
-    schema.posts.create!
-
-    schema.alter :posts do
-      add_index :user_id
-    end
-  end
-
-  def down
-    schema.posts.drop!
   end
 end
 ```
@@ -260,7 +242,7 @@ class Post
   property created_at : Time?
   property updated_at : Time?
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User # the key is user_id
 
   def initialize(@title : String, @body : String, @user_id : Int64)
   end
@@ -271,7 +253,7 @@ end
 In `src/models/user.cr`, add below the properties:
 
 ```crystal
-  has_many :posts, Post, :user_id
+  has_many :posts, Post # posts.user_id
 ```
 
 Add to the end of `src/myapp.cr`:
@@ -407,7 +389,7 @@ myapp/
 
 The pool opens when code first uses `AppDB`, so a bad PostgreSQL or MySQL URL raises there (for example `DB::ConnectionRefused`); `src/check_connection.cr` shows it.
 
-To reset the database in development, call `down` and then `up` on `AppSchema.migrator`, not `AppDB.migrator`: a `down` method such as `schema.posts.drop!` raises `CQL::UnknownTableError` on `AppDB`, which knows no tables. [Rollback Migrations](../../how-to/migrations/rollback.md) covers rolling back to a version.
+To reset the database in development, call `down` and then `up` on `AppDB.migrator`: each `change` rolls back from its own `create_table` block. [Rollback Migrations](../../how-to/migrations/rollback.md) covers rolling back to a version.
 
 ## Next steps
 

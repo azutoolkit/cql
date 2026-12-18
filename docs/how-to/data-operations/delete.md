@@ -54,7 +54,7 @@ end
 user.posts.exists? ? puts("Cannot delete user with posts") : user.delete!
 
 # Or let the database delete them: declare the key in the posts table block
-foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
+references :user, on_delete: :cascade
 ```
 
 SQLite enforces foreign keys only when the connection enables them: `uri: "sqlite3://./app.db?foreign_keys=true"`.

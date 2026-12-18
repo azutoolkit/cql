@@ -259,7 +259,7 @@ module Monitoring
     puts "Views: #{total_views} total, #{average.round(1)} per published post"
 
     puts "Top posts:"
-    published.order(views_count: :desc).limit(3).all.each do |post|
+    published.order_by(views_count: :desc).limit(3).all.each do |post|
       puts "  #{post.views_count} views - #{post.title}"
     end
 
@@ -295,7 +295,7 @@ Seeders.run
 Monitoring.print_stats
 
 puts "Recent posts:"
-Post.where(published: true).order(created_at: :desc, id: :desc).limit(2).all.each do |post|
+Post.where(published: true).order_by(created_at: :desc, id: :desc).limit(2).all.each do |post|
   puts "  #{post.title} by #{post.user.try(&.full_name)}"
   puts "    #{post.word_count} words | #{post.views_count} views | #{post.comments.count} comments"
   puts "    #{post.excerpt(60)}"

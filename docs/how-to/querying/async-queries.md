@@ -30,7 +30,7 @@ class User
 end
 
 total = User.count_async                       # CQL::Promise
-names = User.order(:name).pluck_async { name } # starts at once too
+names = User.order_by(name: :asc).pluck_async { name } # starts at once too
 adults = User.where { age >= 18 }.load_async   # the relation, reading in the background
 
 puts total.await        # waits, or raises what the query raised
@@ -52,7 +52,7 @@ strict-loading violation raises at the `load_async` call.
 ## Wait for several at once
 
 ```crystal
-users, total = CQL.parallel(User.order(:name).limit(20), User.count_async)
+users, total = CQL.parallel(User.order_by(name: :asc).limit(20), User.count_async)
 ```
 
 `CQL.parallel` starts every item before waiting for any: a relation is loaded and comes back as its records, a

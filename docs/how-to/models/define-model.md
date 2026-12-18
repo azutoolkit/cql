@@ -133,11 +133,11 @@ Label.find!(99)                         # DB::NoResultsError: No records found w
 
 # Hashes name real columns; where_primary_key names the key for you
 Label.where(label_no: 1).all            # where(id: 1) would look for a column called id
-Label.query.where_primary_key([1, 2]).all
+Label.where_primary_key([1, 2]).all
 # In the typed DSL and partial selects, both the declared column name and id map to the key:
-Label.query.where { label_no == 1 }.order_by(label_no: :desc).all
-Label.query.where { id == 1 }.order_by(id: :desc).all
-Label.query.select(:label_no, :name).first!.label_no  # => 1
+Label.where { label_no == 1 }.order_by(label_no: :desc).all
+Label.where { id == 1 }.order_by(id: :desc).all
+Label.select(:label_no, :name).first!.label_no        # => 1
 
 # A number of another width is converted (Int32 into an Int64 attribute, an integer into a Float64 one);
 # an integer that does not fit raises OverflowError, and UUID text fills a UUID attribute. Any other value of

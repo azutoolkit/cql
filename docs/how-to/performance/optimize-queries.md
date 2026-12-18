@@ -41,7 +41,7 @@ users = User.preload(:posts, :profile).all
 
 # ✅ Filter by an association in one query
 # SELECT DISTINCT users.id, ... FROM users INNER JOIN posts ON (posts.user_id = users.id) AND (posts.published = ?)
-authors = User.query.joins(:posts) { posts.published == true }.distinct.all
+authors = User.joins(:posts) { posts.published == true }.distinct.all
 ```
 
 {% hint style="info" %}
@@ -57,9 +57,9 @@ rows = User.select(:id, :email).all                          # Array(User::Row)
 rows.first.email                                             # => "ada@example.com"
 rows.first.name                                              # => nil (not selected)
 
-emails = User.where(active: true).pluck(:email, as: String)  # Array(String)
-pairs = User.pluck(:id, :name, as: {Int64, String})          # Array({Int64, String})
-newest = User.order(id: :desc).pick(:id, as: Int64)          # Int64?
+emails = User.where(active: true).pluck { email }           # Array(String), typed from the model
+pairs = User.pluck { {id, name} }                            # Array({Int64, String})
+newest = User.order_by(id: :desc).pick { id }                # Int64?
 ```
 
 ---
@@ -88,7 +88,7 @@ end
 # The query's own limit/offset are ignored; batch_size <= 0 raises ArgumentError.
 
 # ✅ Pages for users on large tables: a cursor instead of a deep OFFSET
-User.where { id > last_id }.order(id: :asc).limit(20).all
+User.where { id > last_id }.order_by(id: :asc).limit(20).all
 ```
 
 ---

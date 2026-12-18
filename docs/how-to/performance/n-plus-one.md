@@ -53,7 +53,7 @@ users.each { |user| user.posts.each { |post| post.comments.each(&.author) } }  #
 
 ```crystal
 # SELECT posts.id, ... FROM posts INNER JOIN users ON (users.id = posts.user_id) AND (users.active = ?)
-posts = Post.query.joins(:user) { user.active == true }.all
+posts = Post.joins(:user) { user.active == true }.all
 ```
 
 The join filters rows but does not populate `post.user`. Use `left_joins` to keep posts without a match, and
@@ -103,7 +103,7 @@ def add_comment(post : Post, body : String)
   post.save!
 end
 
-Post.order(comments_total: :desc).limit(10).all  # no COUNT queries
+Post.order_by(comments_total: :desc).limit(10).all  # no COUNT queries
 ```
 
 {% hint style="warning" %}

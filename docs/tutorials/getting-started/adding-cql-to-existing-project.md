@@ -153,27 +153,16 @@ first user: ada@example.com
 {% code title="migrations/001_create_orders.cr" %}
 ```crystal
 class CreateOrders < CQL::Migration(1)
-  def up
-    schema.table :orders do
+  def change
+    create_table :orders do
       primary :id, Int64, auto_increment: true
-      column :user_id, Int64
+      references :user # user_id, its index and a foreign key to users
       column :total, Float64
       column :status, String, default: "pending"
       timestamps
 
-      foreign_key [:user_id], references: :users, references_columns: [:id]
+      index [:status]
     end
-
-    schema.orders.create!
-
-    schema.alter :orders do
-      add_index :user_id
-      add_index :status
-    end
-  end
-
-  def down
-    schema.orders.drop!
   end
 end
 ```
@@ -204,7 +193,7 @@ crystal src/migrate.cr
 ...
 ```
 
-The migration declares `orders` only while it runs. Add the table to `AppDB` in `src/cql_config.cr` too, so that models can use it and `down` can drop it:
+The migration declares `orders` only while it runs. Add the table to `AppDB` in `src/cql_config.cr` too, so that models can use it:
 
 ```crystal
   table :orders do # added by migrations/001_create_orders.cr
@@ -262,7 +251,7 @@ class Order
   property created_at : Time?
   property updated_at : Time?
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User
 
   def initialize(@user_id : Int64, @total : Float64)
   end
@@ -272,7 +261,7 @@ end
 
 ```crystal
 # src/models/user.cr: add below the properties
-  has_many :orders, Order, :user_id
+  has_many :orders, Order
 ```
 
 ```crystal
@@ -308,16 +297,8 @@ To read a column such as `user_email` into an `email` property, rename it once o
 
 ```crystal
 class RenameUserEmail < CQL::Migration(20260101130000)
-  def up
-    schema.alter :users do
-      rename_column :user_email, :email
-    end
-  end
-
-  def down
-    schema.alter :users do
-      rename_column :email, :user_email
-    end
+  def change
+    rename_column :users, :user_email, :email
   end
 end
 ```

@@ -46,8 +46,8 @@ session.id      # => UUID?
 session.id!     # => UUID, raises if the record has no id yet; id= takes a UUID
 
 Session.find!(session.id!)
-Session.query.where { id == session.id! }.all            # binds the UUID as text
-Session.query.where { id.in([session.id!, UUID.random]) }.all # each UUID bound as text
+Session.where { id == session.id! }.all                  # binds the UUID as text
+Session.where { id.in([session.id!, UUID.random]) }.all # each UUID bound as text
 Session.find_or_create_by(token: "abc")
 ```
 
@@ -64,7 +64,7 @@ struct BillingAccount
   getter state : String
 end
 
-account = BillingAccount.query.where { organization_id == org_id }.first!
+account = BillingAccount.where { organization_id == org_id }.first!
 account.organization_id! # => UUID
 ```
 {% endtab %}
@@ -114,7 +114,7 @@ class SessionNote
 end
 
 class Session
-  has_many :notes, SessionNote, foreign_key: :session_id, dependent: :destroy
+  has_many :notes, SessionNote, dependent: :destroy
 end
 
 # Models cannot write a UUID column other than their key yet, so

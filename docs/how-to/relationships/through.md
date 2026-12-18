@@ -110,7 +110,7 @@ The through model's default scope applies to the subquery, so a soft-deleted tag
 ## Preload and Join Them
 
 ```crystal
-Post.query.preload(:tags).to_a              # 3 statements: posts, taggings, tags
+Post.preload(:tags).to_a                   # 3 statements: posts, taggings, tags
 Post.joins(:tags).where { tags.name == "crystal" }.to_a
 ```
 

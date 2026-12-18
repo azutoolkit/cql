@@ -23,13 +23,13 @@ class Post
   scope :popular, ->(min_views : Int32) { where { views_count >= min_views } }
   scope :recent, ->(days : Int32) { where { created_at > days.days.ago } }
   scope :by_author, ->(user_id : Int64) { where(user_id: user_id) }
-  scope :newest_first, -> { order(created_at: :desc) }
-  scope :featured, -> { where(published: true).where { views_count > 1000 }.order(views_count: :desc) }
+  scope :newest_first, -> { order_by(created_at: :desc) }
+  scope :featured, -> { where(published: true).where { views_count > 1000 }.order_by(views_count: :desc) }
   scope :active, -> { where { deleted_at == nil }.where(published: true) } # a "default" to start from
 end
 ```
 
-`scope` defines a class method (`Post.published`) and a `QueryBuilder` method, so scopes chain with each other and with `where`, `order` and `limit`. The body runs on the query it is chained to, as if written there: call the builder's methods (`where`, `order`, ...) in it. A body that starts its own query (`Post.query...`) replaces the chain, and a bare `query` is the chain's `CQL::Query`, which `query.where` changes in place. Lambdas have no default values: pass every argument, with the exact type (integer literals are `Int32`).
+`scope` defines a class method (`Post.published`) and a `QueryBuilder` method, so scopes chain with each other and with `where`, `order_by` and `limit`. The body runs on the query it is chained to, as if written there: call the builder's methods (`where`, `order_by`, ...) in it. A body that starts its own query (`Post.query...`) replaces the chain, and a bare `query` is the chain's `CQL::Query`, which `query.where` changes in place. Lambdas have no default values: pass every argument, with the exact type (integer literals are `Int32`).
 
 ## Use Scopes
 
@@ -41,7 +41,7 @@ Post.published.popular(100).recent(7).all # chain in any order; conditions are A
 Post.recent(7).published.popular(100).all
 Post.published.newest_first.limit(10).all
 Post.featured.limit(5).all                # ... ORDER BY posts.views_count DESC LIMIT ?
-Post.active.order(created_at: :desc).all  # ... WHERE (posts.deleted_at IS NULL) AND (posts.published = ?)
+Post.active.order_by(created_at: :desc).all  # ... WHERE (posts.deleted_at IS NULL) AND (posts.published = ?)
 
 # Scopes also follow where, order and limit, on the model or on an association:
 Post.where(user_id: user.id!).published.all # ... WHERE (posts.user_id = ?) AND (posts.published = ?)
@@ -60,7 +60,7 @@ class Post
   end
 end
 
-Post.published_if(params["published"]? == "true").order(created_at: :desc).all
+Post.published_if(params["published"]? == "true").order_by(created_at: :desc).all
 ```
 
 A plain class method like this starts a chain but cannot follow other query methods; use `scope` for that.

@@ -9,16 +9,8 @@ description: "Declare indexes with a new table, add them to existing tables in m
 {% code title="db/migrations/004_create_accounts.cr" %}
 ```crystal
 class CreateAccounts < CQL::Migration(4)
-  def up
-    accounts.create!
-  end
-
-  def down
-    accounts.drop!
-  end
-
-  private def accounts : CQL::Table
-    schema.table :accounts do
+  def change
+    create_table :accounts do
       primary :id, Int64
       column :email, String, index: true
       column :name, String
@@ -32,7 +24,7 @@ end
 {% endcode %}
 
 ```sql
--- table.create! and schema.build run, after CREATE TABLE IF NOT EXISTS accounts (...):
+-- create_table, table.create! and schema.build run, after CREATE TABLE IF NOT EXISTS accounts (...):
 CREATE INDEX IF NOT EXISTS idx_accounts_email ON accounts (email)
 CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_name_status ON accounts (name, status)
 CREATE INDEX IF NOT EXISTS idx_accounts_by_status ON accounts (status)
@@ -51,30 +43,13 @@ CREATE INDEX IF NOT EXISTS idx_accounts_by_status ON accounts (status)
 {% code title="db/migrations/005_add_user_indexes.cr" %}
 ```crystal
 class AddUserIndexes < CQL::Migration(5)
-  def up
-    schema.alter :users do
-      add_index :email, unique: true            # CREATE UNIQUE INDEX idx_users_email ON users (email)
-      add_index [:status, :created_at], name: "idx_users_status_created"   # composite: filter on status, sort by created_at
-      add_index :deleted_at                # SoftDeletable filters on deleted_at
-    end
+  def change # rollback drops each index: DROP INDEX IF EXISTS idx_users_email (MySQL: DROP INDEX idx_users_email ON users)
+    add_index :users, :email, unique: true            # CREATE UNIQUE INDEX idx_users_email ON users (email)
+    add_index :users, [:status, :created_at], name: "idx_users_status_created" # composite: filter on status, sort by created_at
+    add_index :users, :deleted_at                     # SoftDeletable filters on deleted_at
 
-    schema.alter :posts do
-      add_index :user_id                      # foreign keys: joins and preload
-      add_index [:user_id, :published], name: "idx_posts_user_published"
-    end
-  end
-
-  def down
-    schema.alter :users do
-      remove_index :email          # DROP INDEX IF EXISTS idx_users_email (MySQL: DROP INDEX idx_users_email ON users)
-      remove_index name: "idx_users_status_created"
-      remove_index :deleted_at
-    end
-
-    schema.alter :posts do
-      remove_index :user_id
-      remove_index name: "idx_posts_user_published"
-    end
+    add_index :posts, :user_id                        # foreign keys: joins and preload
+    add_index :posts, [:user_id, :published], name: "idx_posts_user_published"
   end
 end
 ```
@@ -83,7 +58,7 @@ end
 `add_index` names the index `idx_<table>_<columns>` unless you pass `name:`, and `remove_index` with the same columns
 drops that name. It emits no `IF NOT EXISTS`, so running it again fails
 (`index idx_users_email already exists` on SQLite). A unique index also rejects duplicate rows:
-`UNIQUE constraint failed: users.email`. The table must be declared on the schema, or `schema.alter` raises
+`UNIQUE constraint failed: users.email`. The table must be declared on the schema, or `add_index` raises
 `CQL::Schema::Error`.
 
 ## Index Some Rows, or an Expression

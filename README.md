@@ -114,7 +114,7 @@ class User
   include CQL::ActiveRecord::Model(Int64)
   db_context AppDB, :users
   property name : String
-  has_many :posts, Post, foreign_key: :user_id
+  has_many :posts, Post
   validate :name, presence: true
 
   def initialize(@name : String)
@@ -126,7 +126,7 @@ class Post
   db_context AppDB, :posts
   property title : String
   property user_id : Int64?
-  belongs_to :user, User, foreign_key: :user_id
+  belongs_to :user, User
 
   def initialize(@title : String, @user_id : Int64? = nil)
   end

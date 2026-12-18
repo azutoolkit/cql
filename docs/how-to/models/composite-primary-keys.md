@@ -109,7 +109,7 @@ Not supported yet on a composite-key model:
   related rows with `where(order_id: ...)`;
 - calls that need one key column raise `ArgumentError`: `ids`, `cache_version`, `id` in a typed column lookup
   (`order_by(id: :asc)`: name the key's columns), and `after_cursor` / `before_cursor` (page with
-  `order(:order_id, :line)` and `where` instead).
+  `order_by(order_id: :asc, line: :asc)` and `where` instead).
 {% endhint %}
 
 ## See Also

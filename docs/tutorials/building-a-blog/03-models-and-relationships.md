@@ -24,8 +24,8 @@ class User
   property created_at : Time?
   property updated_at : Time?
 
-  has_many :posts, Post, :user_id
-  has_many :comments, Comment, :user_id
+  has_many :posts, Post
+  has_many :comments, Comment
 
   def initialize(@username : String, @email : String,
                  @first_name : String? = nil, @last_name : String? = nil, @active : Bool = true)
@@ -59,7 +59,7 @@ class Category
   property created_at : Time?
   property updated_at : Time?
 
-  has_many :posts, Post, :category_id
+  has_many :posts, Post
 
   def initialize(@name : String, slug : String? = nil)
     @slug = slug || Category.generate_slug(@name)
@@ -92,9 +92,9 @@ class Post
   property created_at : Time?
   property updated_at : Time?
 
-  belongs_to :user, User, :user_id
-  belongs_to :category, Category, :category_id
-  has_many :comments, Comment, :post_id
+  belongs_to :user, User
+  belongs_to :category, Category
+  has_many :comments, Comment
 
   def initialize(@title : String, @content : String, @user_id : Int64,
                  @category_id : Int64? = nil, @published : Bool = false, @views_count : Int64 = 0_i64)
@@ -140,8 +140,8 @@ class Comment
   property created_at : Time?
   property updated_at : Time?
 
-  belongs_to :post, Post, :post_id
-  belongs_to :user, User, :user_id
+  belongs_to :post, Post
+  belongs_to :user, User
 
   def initialize(@content : String, @post_id : Int64, @user_id : Int64? = nil)
   end
@@ -263,8 +263,8 @@ The ID grows on each run.
 
 | Declaration | Adds | Use |
 | :--- | :--- | :--- |
-| `belongs_to :user, User, :user_id` | `post.user`, a `User?` | `post.user.try(&.full_name)` |
-| `has_many :posts, Post, :user_id` | `user.posts`, a collection scoped to the user | `user.posts.all` (an `Array(Post)`), `user.posts.count` (a `COUNT(*)` query) |
+| `belongs_to :user, User` (key `posts.user_id`) | `post.user`, a `User?` | `post.user.try(&.full_name)` |
+| `has_many :posts, Post` (key `posts.user_id`) | `user.posts`, a collection scoped to the user | `user.posts.all` (an `Array(Post)`), `user.posts.count` (a `COUNT(*)` query) |
 
 To filter one user's posts in the database, query the model: `Post.where(user_id: user.id!, published: true).all`.
 

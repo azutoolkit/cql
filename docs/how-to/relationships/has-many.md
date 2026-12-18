@@ -15,11 +15,9 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
 
   table :posts do
     primary :id, Int64, auto_increment: true
-    column :user_id, Int64, null: true
+    references :user, null: true # user_id, its index and a foreign key to users
     column :title, String
     column :published, Bool, default: false
-    foreign_key [:user_id], references: :users, references_columns: [:id]
-    index [:user_id]
   end
 end
 
@@ -31,7 +29,7 @@ class User
   def initialize(@name : String = "")
   end
 
-  has_many :posts, Post, foreign_key: :user_id, dependent: :destroy
+  has_many :posts, Post, dependent: :destroy
 end
 
 class Post
@@ -41,7 +39,7 @@ class Post
   property title : String = ""
   property published : Bool = false
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User
 
   def initialize(@title : String = "", @published : Bool = false)
   end
@@ -71,7 +69,7 @@ user.posts.exists?(published: true)   # => Bool
 
 # where, order, order_by, limit and offset return a relation (QueryBuilder(Post)) scoped to the user
 user.posts.where(published: true).order_by(id: :desc).limit(5).all
-user.posts.where { title.like("H%") }.pluck(:title, as: String)
+user.posts.where { title.like("H%") }.pluck { title }
 user.posts.query.ids         # query: the scoped relation, for any other query method
 # The association does not hide soft-deleted posts (Post.query does): add where(deleted_at: nil)
 
@@ -185,7 +183,7 @@ With `dependent: :destroy`, `clear` calls each post's `delete!` in one transacti
 To cover the class-level deletes too, let the database cascade, and leave `dependent:` undeclared if it should do the work alone:
 
 ```crystal
-foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
+references :user, on_delete: :cascade # in the posts table block
 ```
 
 ## See Also

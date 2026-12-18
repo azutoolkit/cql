@@ -60,7 +60,7 @@ AppDB.query.from(:customers).left(:orders) { |j| j.orders.customer_id.eq(j.custo
 AppDB.query.from(:customers).right(:orders) { |j| j.orders.customer_id.eq(j.customers.id) } # RIGHT JOIN orders ON ...
 
 # Without a block, ON comes from a foreign key the schema declares on orders:
-#   foreign_key [:customer_id], references: :customers, references_columns: [:id]
+#   references :customer
 AppDB.query.from(:customers).left(:orders).select(customers: [:name], orders: [:id])
 # SELECT customers.name, orders.id FROM customers LEFT JOIN orders ON orders.customer_id = customers.id
 AppDB.query.from(customers: :c).right(orders: :o) # aliases: ... FROM customers AS c RIGHT JOIN orders AS o ON o.customer_id = c.id

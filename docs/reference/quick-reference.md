@@ -10,7 +10,7 @@ The full signatures of every type and method are in the generated [API reference
 
 | Term | Meaning | API |
 | :--- | :--- | :--- |
-| `QueryBuilder` | The typed, model-aware query `Model.query` and `Model.where` return | `User.where(active: true).order(id: :desc)` |
+| `QueryBuilder` | The typed, model-aware query `Model.query` and `Model.where` return | `User.where(active: true).order_by(id: :desc)` |
 | `CQL::Query` | The table-level SQL builder `AppDB.query` returns; CTEs and window functions live here | `AppDB.query.from(:users).where(name: "Ada")` |
 | Database context | The schema and table a model maps to; inferred from the class name when omitted | `db_context AppDB, :users` |
 | Schema file | The generated Crystal file that mirrors the database; the migrator writes it | `migrator.update_schema_file` |
@@ -82,8 +82,8 @@ class User
   property created_at : Time?
   property updated_at : Time?
 
-  has_many :posts, Post, :user_id
-  has_one :profile, Profile, :user_id
+  has_many :posts, Post      # posts.user_id
+  has_one :profile, Profile # profiles.user_id
 
   validate :name, presence: true, size: 2..50
   validate :email, required: true, match: /@/
@@ -112,7 +112,7 @@ class Post
   property title : String = ""
   property published : Bool = false
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User # user_id
   many_to_many :tags, Tag, join_through: PostTag
 
   def initialize(@title : String = "", @user_id : Int64? = nil) # used by user.posts.create(title:)
@@ -145,12 +145,12 @@ end
 | Macro | Signature | Defaults |
 | :--- | :--- | :--- |
 | `belongs_to` | `belongs_to :user, User` (key `:user_id`; name another as the third argument) | optional (reader returns `User?`) |
-| `has_one` | `has_one :profile, Profile, :user_id, dependent: :destroy` | `dependent: :destroy`; also `:delete`, `:nullify` |
-| `has_many` | `has_many :posts, Post, :user_id, dependent: :nullify` | `dependent: :nullify`; also `:destroy`, `:delete_all`, `:restrict_with_error`; `foreign_key:` may be named |
+| `has_one` | `has_one :profile, Profile, dependent: :destroy` (key `profiles.user_id`; name another as the third argument) | `dependent: :destroy`; also `:delete`, `:nullify` |
+| `has_many` | `has_many :posts, Post, dependent: :nullify` (key `posts.user_id`; name another as the third argument) | `dependent: :nullify`; also `:destroy`, `:delete_all`, `:restrict_with_error` |
 | `many_to_many` | `many_to_many :tags, Tag, join_through: PostTag` | `dependent: :nullify`; also `:destroy`, `:delete_all` |
 | `validate` | `validate :email, match: /@/, message: "is invalid"` | see [Validation Options](api/validation-options.md) |
 | `before_save` etc. | `before_save :method` | see [Callback Hooks](api/callback-hooks.md) |
-| `scope` | `scope :recent, -> { order(id: :desc) }` | |
+| `scope` | `scope :recent, -> { order_by(id: :desc) }` | |
 
 ## Create, read, update, delete
 
@@ -181,12 +181,12 @@ User.first                                 # User?
 User.last                                  # User?
 User.count                                 # SELECT COUNT(*) FROM users
 User.where(active: true).exists?           # Bool
-User.where(active: true).order(created_at: :desc).limit(10).offset(10).all
+User.where(active: true).order_by(created_at: :desc).limit(10).offset(10).all
 User.where { age > 18 }.all                # typed columns, checked at compile time
 User.where { (age >= 18) & (active == true) }.all
 User.where { name.like("G%") }.all
-User.where("lower(email) = ?", "grace@example.com").all
-User.query.joins(:posts) { posts.published == true }.order_by(created_at: :desc).select(:id, :name).to_a
+User.where { email.eq_ignore_case("grace@example.com") }.all
+User.joins(:posts) { posts.published == true }.order_by(created_at: :desc).select(:id, :name).to_a
 User.page(2, per_page: 20)                 # Array(User)
 User.preload(:posts).all                   # has_many, belongs_to, has_one
 User.where(active: true).pluck { email }    # Array(String), typed from the model
@@ -271,8 +271,8 @@ AppDB.query.from(:users).where(name: "Ada").to_sql(for: CQL::Adapter::Postgres) 
 
 ```crystal
 class CreateUsers < CQL::Migration(20250125001401)
-  def up
-    schema.table :users do
+  def change # rollback drops the table
+    create_table :users do
       primary :id, Int64, auto_increment: true
       column :name, String
       column :email, String
@@ -281,11 +281,6 @@ class CreateUsers < CQL::Migration(20250125001401)
       timestamps
       index [:email], unique: true
     end
-    schema.users.create!
-  end
-
-  def down
-    schema.users.drop!
   end
 end
 
