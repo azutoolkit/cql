@@ -88,6 +88,13 @@ module CQL
       # Schema instance symbol
       property schema_name : Symbol = :app_schema
 
+      # What opens the schema file in place of `CQL::Schema.define(...) do` (`MigratorConfig#schema_header`)
+      getter schema_header : String? = nil
+
+      def schema_header=(header : String?) : String?
+        @schema_header = CQL::MigratorConfig.check_header(header)
+      end
+
       # Database table for tracking migrations
       property migrations_table : Symbol = :cql_schema_migrations
 
@@ -273,7 +280,8 @@ module CQL
           schema_name: schema_class || self.schema_class,
           schema_symbol: schema_name || self.schema_name,
           migration_table_name: migrations_table || self.migrations_table,
-          auto_sync: auto_sync.nil? ? self.auto_sync : auto_sync
+          auto_sync: auto_sync.nil? ? self.auto_sync : auto_sync,
+          schema_header: schema_header
         )
       end
 

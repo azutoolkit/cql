@@ -68,6 +68,7 @@ end
 | `schema_file` | `String` | `"app_schema.cr"` (`"test_schema.cr"` in test) | Generated schema file name; must end in `.cr`. |
 | `schema_class` | `Symbol` | `:AppSchema` (`:TestSchema` in test) | Constant written into the schema file (`MigratorConfig#schema_name`). |
 | `schema_name` | `Symbol` | `:app_schema` (`:test_schema` in test) | Schema symbol written into the schema file (`MigratorConfig#schema_symbol`). |
+| `schema_header` | `String?` | `nil` | What opens the schema file in place of `CQL::Schema.define(...) do` (`MigratorConfig#schema_header`), in every environment. |
 | `auto_sync` | `Bool` | `true` (`false` in production) | Passed to the migrator: rewrite the schema file after `up` / `down` (building the migrator writes nothing). Also gates the rewrite in `build_migrator` and `CQL.verify_schema(auto_fix: true)`. |
 | `bootstrap` | `Bool` | `false` | `CQL.build_migrator` dumps the schema file from the database right away. |
 | `verify_schema` | `Bool` | `true` (`false` in test) | `CQL.build_migrator` compares the schema file with the database (skipped when `bootstrap` is on), logs a warning on mismatch and, with `auto_sync` on, rewrites the file. |

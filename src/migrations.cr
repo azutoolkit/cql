@@ -311,7 +311,9 @@ module CQL
       Log.debug { "Verifying schema consistency..." }
 
       begin
-        current_schema = SchemaDump.open(schema, &.generate_schema_content(config.schema_name, config.schema_symbol, config.schema_url_env))
+        current_schema = SchemaDump.open(schema) do |dumper|
+          dumper.generate_schema_content(config.schema_name, config.schema_symbol, config.schema_url_env, header: config.schema_header)
+        end
 
         if File.exists?(config.schema_file_path)
           existing_schema = File.read(config.schema_file_path)
@@ -690,7 +692,8 @@ module CQL
 
     private def write_schema_file : Nil
       SchemaDump.open(schema) do |schema_dumper|
-        schema_dumper.dump_to_file(config.schema_file_path, config.schema_name, config.schema_symbol, env_var: config.schema_url_env)
+        schema_dumper.dump_to_file(config.schema_file_path, config.schema_name, config.schema_symbol,
+          env_var: config.schema_url_env, header: config.schema_header)
       end
     end
 

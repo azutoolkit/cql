@@ -93,9 +93,11 @@ module CQL
     # - **@param** schema_name [Symbol] Name for the schema constant
     # - **@param** schema_symbol [Symbol] Symbol name for the schema
     # - **@param** env_var [String] The environment variable the file's `uri:` line reads
+    # - **@param** header [String?] The file's opening, in place of the `CQL::Schema.define(...) do` lines (see
+    #   `#generate_schema_content`)
     def dump_to_file(file_path : String = DEFAULT_SCHEMA_DUMP_FILE_PATH, schema_name : Symbol = :AppSchema,
-                     schema_symbol : Symbol = :app_schema, env_var : String = "DATABASE_URL")
-      schema_content = generate_schema_content(schema_name, schema_symbol, env_var)
+                     schema_symbol : Symbol = :app_schema, env_var : String = "DATABASE_URL", header : String? = nil)
+      schema_content = generate_schema_content(schema_name, schema_symbol, env_var, header: header)
 
       AtomicFile.replace(file_path) { |file| file << schema_content }
       Log.info { "Schema dumped to #{file_path}" }
@@ -124,8 +126,12 @@ module CQL
     # - **@param** schema_name [Symbol] Name for the schema constant
     # - **@param** schema_symbol [Symbol] Symbol name for the schema
     # - **@param** env_var [String] The environment variable the `uri:` line reads
+    # - **@param** header [String?] What opens the file in place of the `CQL::Schema.define(...) do` lines, for a
+    #   schema declared another way (`AppDB = Azu::CQL.schema :app_db do`), with any comments above it. It must open a
+    #   block: the tables follow it and `end` closes it. Trusted text, written as given.
     # - **@return** [String] The generated schema content
-    def generate_schema_content(schema_name : Symbol, schema_symbol : Symbol, env_var : String = "DATABASE_URL") : String
+    def generate_schema_content(schema_name : Symbol, schema_symbol : Symbol, env_var : String = "DATABASE_URL",
+                                header : String? = nil) : String
       inspector = @adapter.dialect.schema_inspector(@db)
       tables = inspector.tables
       tables.each { |table| check_names(table) }
@@ -134,18 +140,24 @@ module CQL
       extensions = noted(inspector, "extensions", &.extensions)
 
       String.build do |str|
-        str << "#{schema_name} = CQL::Schema.define(\n"
-        str << "  :#{schema_symbol},\n"
-        str << "  adapter: CQL::Adapter::#{@adapter},\n"
-        str << "  uri: #{uri_expression(env_var)}) do\n"
-
-        tables.each do |table|
-          str << generate_table_definition(table)
+        if header
+          raise ArgumentError.new("The schema file header is empty: leave it nil for CQL::Schema.define") if header.blank?
+          str << header.chomp << '\n'
+        else
+          str << "#{schema_name} = CQL::Schema.define(\n"
+          str << "  :#{schema_symbol},\n"
+          str << "  adapter: CQL::Adapter::#{@adapter},\n"
+          str << "  uri: #{uri_expression(env_var)}) do\n"
         end
-        extensions.each { |name| str << extension_note(name) }
-        enums.each { |enum_type| str << enum_note(enum_type) }
-        views.each { |view| str << view_note(view) }
 
+        body = String.build do |parts|
+          tables.each { |table| parts << generate_table_definition(table) }
+          extensions.each { |name| parts << extension_note(name) }
+          enums.each { |enum_type| parts << enum_note(enum_type) }
+          views.each { |view| parts << view_note(view) }
+        end
+        # Each table block ends with a blank line; the last one is dropped, as `crystal tool format` writes it.
+        str << body.rstrip('\n') << '\n' unless body.empty?
         str << "end\n"
       end
     end

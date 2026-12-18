@@ -58,6 +58,40 @@ describe CQL::SchemaDump do
       dumper.close
     end
 
+    it "opens the content with a given header and keeps the dumped tables" do
+      with_sqlite_dump("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)") do |dumper|
+        content = dumper.generate_schema_content(:NotesDB, :notes_db, header: "NotesDB = Azu::CQL.schema :notes_db do\n")
+        default = dumper.generate_schema_content(:NotesDB, :notes_db)
+
+        content.should start_with("NotesDB = Azu::CQL.schema :notes_db do\n  table :notes do")
+        content.should_not contain("CQL::Schema.define")
+        content.should end_with(default[default.index!("  table :notes do")..])
+        expect_raises(ArgumentError, "header is empty") { dumper.generate_schema_content(:NotesDB, :notes_db, header: " \n") }
+      end
+    end
+
+    it "writes the file as `crystal tool format` would, so a project's format check passes" do
+      notes = "CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)"
+      ["CREATE TABLE tags (id INTEGER PRIMARY KEY)", "CREATE VIEW recent AS SELECT * FROM notes"].each do |last|
+        with_sqlite_dump(notes, last) do |dumper|
+          [dumper.generate_schema_content(:NotesDB, :notes_db),
+           dumper.generate_schema_content(:NotesDB, :notes_db, header: "NotesDB = Azu::CQL.schema :notes_db do")].each do |content|
+            formatted, failure = IO::Memory.new, IO::Memory.new
+            Process.run("crystal", ["tool", "format", "-"], input: IO::Memory.new(content), output: formatted, error: failure)
+              .success?.should be_true, failure.to_s
+            content.should eq(formatted.to_s)
+          end
+        end
+      end
+    end
+
+    it "closes the block right after the header when the database has no table" do
+      with_sqlite_dump("PRAGMA user_version = 1") do |dumper|
+        dumper.generate_schema_content(:NotesDB, :notes_db, header: "NotesDB = Azu::CQL.schema :notes_db do")
+          .should eq("NotesDB = Azu::CQL.schema :notes_db do\nend\n")
+      end
+    end
+
     it "can dump schema to file" do
       UserDB.build # Make sure the database exists
 
