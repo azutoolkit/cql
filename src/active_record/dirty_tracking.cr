@@ -13,10 +13,10 @@ module CQL
     #   include CQL::ActiveRecord::DirtyTracking
     #   db_context AcmeDB, :users
     #
-    #   property name : String = ""
+    #   property name : String
     #   property updated_at : Time?
     #
-    #   def initialize
+    #   def initialize(@name : String)
     #   end
     # end
     #
@@ -48,9 +48,12 @@ module CQL
         @[DB::Field(ignore: true)]
         @stamp_on_update : Bool = false
 
-        def initialize(*, __set_for_db_serializable rs : ::DB::ResultSet)
-          super
-          clear_changes!
+        # A loaded record starts clean. Not an `initialize`: one defined here would have to set every
+        # non-nilable property of the model itself.
+        def self.new(rs : ::DB::ResultSet)
+          record = previous_def
+          record.clear_changes!
+          record
         end
 
         # Sends only the changed columns, and nothing when no column changed. A rollback makes them unsaved again.

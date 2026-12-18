@@ -107,11 +107,10 @@ class GeneratedColumnsSpecTrackedLine
   include CQL::ActiveRecord::DirtyTracking
   db_context GENERATED_MODEL_DB, :gen_model_lines
 
-  # Defaults: DirtyTracking's DB::Serializable initializer sets no field itself
   property id : Int64?
-  property price : Int32 = 0
-  property quantity : Int32 = 0
-  property total : Int32? = nil
+  property price : Int32
+  property quantity : Int32
+  property total : Int32?
 
   def initialize(@price : Int32, @quantity : Int32, @total : Int32? = nil)
   end
