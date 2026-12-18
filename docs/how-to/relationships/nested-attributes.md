@@ -27,7 +27,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context schema: AppDB, table: :posts
 
   property title : String? = nil
   property user_id : Int64? = nil
@@ -39,7 +38,6 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context schema: AppDB, table: :users
 
   property name : String = ""
   has_many :posts, Post, autosave: true # a has_many with autosave, declared first

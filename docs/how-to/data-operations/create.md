@@ -32,7 +32,6 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :users
   property name : String
   property email : String
   property age : Int32?
@@ -48,7 +47,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
   property title : String
   property body : String
   property user_id : Int64

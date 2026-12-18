@@ -4,7 +4,7 @@ description: "Map the four tables to model classes, connect them with associatio
 
 # Part 3: Models and Relationships
 
-**You need:** the project from [Part 2](02-database-schema.md), with `src/schemas/app_schema.cr` generated. Every model points at that `AppSchema` with `db_context`.
+**You need:** the project from [Part 2](02-database-schema.md), with `src/schemas/app_schema.cr` generated. Each model finds its table in that `AppSchema` by its class name (`Post` is `posts`), so it needs no `db_context`.
 
 {% stepper %}
 {% step %}
@@ -14,7 +14,6 @@ description: "Map the four tables to model classes, connect them with associatio
 ```crystal
 class User
   include CQL::ActiveRecord::Model(Int64) # adds the id primary key
-  db_context AppSchema, :users
 
   property username : String
   property email : String
@@ -52,7 +51,6 @@ Each `property` maps the column of the same name. Models are classes, not struct
 ```crystal
 class Category
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppSchema, :categories
 
   property name : String
   property slug : String
@@ -81,7 +79,6 @@ end
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppSchema, :posts
 
   property title : String
   property content : String
@@ -132,7 +129,6 @@ end
 ```crystal
 class Comment
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppSchema, :comments
 
   property content : String
   property post_id : Int64

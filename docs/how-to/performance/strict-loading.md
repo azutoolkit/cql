@@ -35,7 +35,6 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :users
   property name : String
   property active : Bool = false
   has_many :posts, Post, foreign_key: :user_id
@@ -47,7 +46,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
   property title : String
   property user_id : Int64
   belongs_to :user, User
@@ -58,7 +56,6 @@ end
 
 class Profile
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :profiles
   property bio : String?
   property user_id : Int64
 
@@ -88,7 +85,6 @@ post.strict_loading!(false)             # lifted
 
 class AuditEntry
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :audit_entries
   strict_loading_by_default             # every record, subclasses too
 end
 ```

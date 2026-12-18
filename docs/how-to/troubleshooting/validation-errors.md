@@ -9,7 +9,6 @@ description: "Read why a record is invalid, handle a save that returns false or 
 ```crystal
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context schema: AppDB, table: :users
 
   property name : String = ""
   property email : String = ""

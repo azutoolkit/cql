@@ -35,7 +35,6 @@ end
 
 class Author
   include CQL::ActiveRecord::Model(Int64)
-  db_context Demo, :authors
 
   property name : String
   property age : Int32
@@ -50,7 +49,6 @@ end
 
 class Profile
   include CQL::ActiveRecord::Model(Int64)
-  db_context Demo, :profiles
 
   property author_id : Int64
   property country : String
@@ -63,7 +61,6 @@ end
 
 class Book
   include CQL::ActiveRecord::Model(Int64)
-  db_context Demo, :books
 
   property title : String
   property author_id : Int64

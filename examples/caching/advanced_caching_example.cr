@@ -36,8 +36,6 @@ end
 class User
   include CQL::ActiveRecord::Model(Int64)
 
-  db_context CacheExampleDB, :users
-
   property id : Int64?
   property name : String
   property email : String
@@ -52,8 +50,6 @@ end
 # Post model (simplified for caching demo)
 class Post
   include CQL::ActiveRecord::Model(Int64)
-
-  db_context CacheExampleDB, :posts
 
   property id : Int64?
   property title : String
