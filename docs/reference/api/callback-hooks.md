@@ -32,6 +32,27 @@ save only; `after_commit` and `after_rollback` take `on: :create`, `on: :update`
 
 An `around_*` method takes a block and yields once to run what it wraps:
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    text :slug
+    boolean :published, default: false
+    timestamp :published_at, null: true
+  end
+end
+
+class Article
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+end
+-->
+
+<!-- docs-check: in="class Article" -->
 ```crystal
 around_save :measure
 
@@ -144,6 +165,11 @@ end
 ```
 
 </details>
+
+<!-- docs-check: setup
+class Post
+end
+-->
 
 ## Order
 

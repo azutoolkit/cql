@@ -18,6 +18,9 @@ MAX_HINTS = 4
 TAG = re.compile(r"\{%\s*(end)?([a-z-]+)\b([^%]*)%\}")
 FENCE_LINE = re.compile(r"^\s*(```+|~~~+)")
 INLINE_CODE = re.compile(r"`[^`\n]+`")
+CHECK_MARKER = re.compile(r"<!--\s*docs-check:([^\n]*?)(-->|$)", re.M)  # read by compile_snippets.py
+CHECK_WORDS = {"skip", "new-program", "run", "compile-fail", "compile-fail-block", "setup"}
+CHECK_ATTRIBUTE = re.compile(r'([\w-]+)="[^"]*"')
 
 
 def pages(args):
@@ -164,13 +167,29 @@ def card_errors(body, page):
     return errors
 
 
+def marker_errors(body):
+    """Check the `docs-check:` comments: a known word, known attributes, a reason on a skip, a closed setup."""
+    errors = []
+    for match in CHECK_MARKER.finditer(body):
+        text, closed = match.group(1).strip(), match.group(2)
+        word = CHECK_ATTRIBUTE.sub("", text).strip()
+        unknown = set(CHECK_ATTRIBUTE.findall(text)) - {"reason", "in"}
+        if word not in CHECK_WORDS | {""} or unknown or not (word or text):
+            errors.append(f"unknown docs-check marker: {text}")
+        elif word == "skip" and not re.search(r'reason="[^"]*\S[^"]*"', text):
+            errors.append('docs-check: skip needs reason="..."')
+        elif (word == "setup") != (not closed) or (not closed and "-->" not in body[match.end():]):
+            errors.append("docs-check: setup is a comment of several lines, closed by --> ; other markers are one line")
+    return errors
+
+
 def lint(page):
     """Return every problem found in *page*."""
     with open(page, encoding="utf-8") as source:
         raw, body, errors = split_frontmatter(source.read())
     if raw is not None:
         errors += frontmatter_errors(raw, page)
-    return errors + BlockChecker(page).check(body) + card_errors(body, page)
+    return errors + BlockChecker(page).check(body) + card_errors(body, page) + marker_errors(body)
 
 
 def main():

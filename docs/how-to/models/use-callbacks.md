@@ -55,6 +55,21 @@ The macros are `before_validation`, `after_validation`, `before_save`, `after_sa
 
 ## Run a Callback Only Sometimes
 
+<!-- docs-check: setup
+class Article
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+
+  def published?; true; end
+  def draft?; false; end
+  def notify_followers; end
+  def refresh_cache; end
+  def send_welcome; end
+  def log_change; end
+end
+-->
+
+<!-- docs-check: in="class Article" -->
 ```crystal
 before_save :notify_followers, if: :published?
 before_save :refresh_cache, unless: :draft?
@@ -103,6 +118,13 @@ These callbacks run before `COMMIT`, and a transaction of yours around the `save
 {% endhint %}
 
 ## Act Once the Write Is Committed
+
+<!-- docs-check: setup
+class User
+  private def forget_pending_upload; end
+end
+account = User.new
+-->
 
 ```crystal
 class User

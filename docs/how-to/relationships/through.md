@@ -43,7 +43,6 @@ end
 
 class Author
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :authors
 
   property name : String = ""
   has_many :posts, Post
@@ -52,7 +51,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
 
   property title : String = ""
   property author_id : Int64 = 0_i64
@@ -65,7 +63,6 @@ end
 
 class Comment
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :comments
 
   property body : String = ""
   property post_id : Int64 = 0_i64
@@ -75,14 +72,12 @@ end
 
 class Tag
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :tags
 
   property name : String = ""
 end
 
 class Tagging
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :taggings
 
   property post_id : Int64 = 0_i64
   property tag_id : Int64 = 0_i64
@@ -110,7 +105,7 @@ The through model's default scope applies to the subquery, so a soft-deleted tag
 ## Preload and Join Them
 
 ```crystal
-Post.query.preload(:tags).to_a              # 3 statements: posts, taggings, tags
+Post.preload(:tags).to_a                    # 3 statements: posts, taggings, tags
 Post.joins(:tags).where { tags.name == "crystal" }.to_a
 ```
 

@@ -29,7 +29,7 @@ database_operation("user:3", cache.get("user:3").to_s)
 
 # TTL demonstration
 sub_header("TTL Demonstration (waiting 3 seconds)")
-sleep(3)
+sleep(3.seconds)
 database_operation("user:1", "#{cache.get("user:1")} (no TTL - still cached)")
 database_operation("user:2", "#{cache.get("user:2") || "❌ EXPIRED"} (had 2s TTL)")
 database_operation("user:3", "#{cache.get("user:3")} (no TTL - still cached)")
@@ -90,22 +90,22 @@ cache_key = "fibonacci"
 params = {"n" => 35.as(DB::Any)} # This will be slow without caching
 
 info("First call (computing fibonacci(35)):")
-start_time = Time.monotonic
+start_time = Time.instant
 result1 = fragment_cache.cache_fragment(cache_key, params) do
   fib_result = expensive_fibonacci(35)
   "Fibonacci(35) = #{fib_result}"
 end
-first_time = Time.monotonic - start_time
+first_time = Time.instant - start_time
 database_operation("Result", result1)
 performance("Time: #{execution_time(first_time)}")
 
 info("Second call (cached):")
-start_time = Time.monotonic
+start_time = Time.instant
 result2 = fragment_cache.cache_fragment(cache_key, params) do
   # This block shouldn't execute
   "This shouldn't run!"
 end
-second_time = Time.monotonic - start_time
+second_time = Time.instant - start_time
 database_operation("Result", result2)
 performance("Time: #{execution_time(second_time)}")
 

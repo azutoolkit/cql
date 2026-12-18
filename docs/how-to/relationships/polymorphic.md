@@ -31,7 +31,6 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
 
   property title : String = ""
   has_many :comments, Comment, as: :commentable
@@ -39,7 +38,6 @@ end
 
 class Photo
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :photos
 
   property url : String = ""
   has_many :comments, Comment, as: :commentable, dependent: :destroy
@@ -47,7 +45,6 @@ end
 
 class Comment
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :comments
 
   property body : String = ""
   property commentable_id : Int64?
@@ -86,8 +83,8 @@ The reader keeps the record it read while both columns stay the same; `reload_co
 ## Preload and Join Them
 
 ```crystal
-Comment.query.preload(:commentable).to_a # comments, then one statement per model they name
-Post.query.preload(:comments).to_a
+Comment.preload(:commentable).to_a # comments, then one statement per model they name
+Post.preload(:comments).to_a
 Post.joins(:comments).where { comments.body == "Nice" }.to_a # joins on the id and the type
 ```
 

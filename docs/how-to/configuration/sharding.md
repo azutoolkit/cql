@@ -56,7 +56,6 @@ the fiber's shard or the default.
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context schema: AppDB, table: :posts
   shard_by :user_id
 
   property user_id : Int64 = 0

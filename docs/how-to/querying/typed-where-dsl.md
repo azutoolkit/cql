@@ -8,16 +8,158 @@ The examples use a `User` with `name`, `email`, `role`, `status : String`, `age 
 
 ## Filter with Bare Column Names
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+    text :email
+    text :role
+    text :status
+    integer :age
+    float :score, null: true
+    timestamps
+  end
+  table :profiles do
+    primary :id, Int64, auto_increment: true
+    text :country
+    bigint :user_id, null: true
+    bigint :author_id, null: true
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    bigint :views_count, default: 0
+    bigint :user_id, null: true
+    bigint :author_id, null: true
+  end
+  table :tasks do
+    primary :id, Int64, auto_increment: true
+    text :status
+    float :score, null: true
+  end
+  table :authors do
+    primary :id, Int64, auto_increment: true
+    text :name
+  end
+  table :tags do
+    primary :id, Int64, auto_increment: true
+    text :name
+    bigint :post_id
+  end
+  table :comments do
+    primary :id, Int64, auto_increment: true
+    text :body
+    bigint :post_id
+  end
+  table :votes do
+    primary :id, Int64, auto_increment: true
+    bigint :comment_id
+  end
+end
+
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  property name : String
+  property email : String
+  property role : String
+  property status : String
+  property age : Int32
+  property score : Float64?
+  property created_at : Time?
+  property updated_at : Time?
+  has_many :posts, Post, foreign_key: :user_id
+  has_one :profile, Profile, foreign_key: :user_id
+
+  def initialize(@name : String, @email : String, @role : String, @status : String, @age : Int32)
+  end
+end
+
+class Author
+  include CQL::ActiveRecord::Model(Int64)
+  property name : String
+  has_one :profile, Profile, foreign_key: :author_id
+  has_many :posts, Post, foreign_key: :author_id
+
+  def initialize(@name : String)
+  end
+end
+
+class Profile
+  include CQL::ActiveRecord::Model(Int64)
+  property country : String
+  property user_id : Int64?
+  property author_id : Int64?
+
+  def initialize(@country : String)
+  end
+end
+
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  property title : String
+  property views_count : Int64 = 0
+  property user_id : Int64?
+  property author_id : Int64?
+  belongs_to :user, User
+  belongs_to :author, Author
+  has_many :tags, Tag, foreign_key: :post_id
+  has_many :comments, Comment, foreign_key: :post_id
+
+  def initialize(@title : String)
+  end
+end
+
+class Tag
+  include CQL::ActiveRecord::Model(Int64)
+  property name : String
+  property post_id : Int64
+
+  def initialize(@name : String, @post_id : Int64)
+  end
+end
+
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+  property body : String
+  property post_id : Int64
+  belongs_to :post, Post
+  has_many :votes, Vote, foreign_key: :comment_id
+
+  def initialize(@body : String, @post_id : Int64)
+  end
+end
+
+class Vote
+  include CQL::ActiveRecord::Model(Int64)
+  property comment_id : Int64
+
+  def initialize(@comment_id : Int64)
+  end
+end
+
+class Task
+  include CQL::ActiveRecord::Model(Int64)
+  property status : String
+  property score : Float64?
+
+  def initialize(@status : String)
+  end
+end
+-->
+
 ```crystal
-User.query.where { (age >= 18) & (status == "active") }
+User.where { (age >= 18) & (status == "active") }
 # ... WHERE (users.age >= ?) AND (users.status = ?)   params: [18, "active"]
 
-User.query.where { (age < 18) | (age > 65) }   # ... WHERE (users.age < ?) OR (users.age > ?)
-User.query.where { (status == "banned").not }  # ... WHERE NOT (users.status = ?)
-User.query.where { age > 1 }.where { status == "x" } # ... WHERE (users.age > ?) AND (users.status = ?)
+User.where { (age < 18) | (age > 65) }         # ... WHERE (users.age < ?) OR (users.age > ?)
+User.where { (status == "banned").not }        # ... WHERE NOT (users.status = ?)
+User.where { age > 1 }.where { status == "x" } # ... WHERE (users.age > ?) AND (users.status = ?)
 
-User.query.where { |user| user.age < 30 }      # the block may take the columns as a parameter
-User.where { age > 1 }                         # the model class has where { } too
+User.where { |user| user.age < 30 }            # the block may take the columns as a parameter
 ```
 
 Parenthesise each comparison: `&` and `|` bind tighter than `>=` and `==` in Crystal.
@@ -26,21 +168,21 @@ Parenthesise each comparison: `&` and `|` bind tighter than `>=` and `==` in Cry
 
 ```crystal
 # ==, !=, <, <=, >, >= and eq, neq, lt, lte, gt, gte: every column
-User.query.where { age.eq(3) | age.gte(9) }
+User.where { age.eq(3) | age.gte(9) }
 # == nil, != nil, null, not_null: every column
-User.query.where { score == nil }              # ... WHERE users.score IS NULL
-User.query.where { score.not_null }            # ... WHERE users.score IS NOT NULL
+User.where { score == nil }                    # ... WHERE users.score IS NULL
+User.where { score.not_null }                  # ... WHERE users.score IS NOT NULL
 # in, not_in (an Array), between: every column
-User.query.where { age.in([1, 2, 3]) & age.between(1, 9) }
-User.query.where { id.in([] of Int64) }  # ... WHERE 1 = 0: an empty list matches no row (not_in: every row)
+User.where { age.in([1, 2, 3]) & age.between(1, 9) }
+User.where { id.in([] of Int64) }  # ... WHERE 1 = 0: an empty list matches no row (not_in: every row)
 # like, not_like, ilike, not_ilike, eq_ignore_case, contains, starts_with, ends_with: String columns
-User.query.where { name.like("A%") }           # ... WHERE users.name LIKE ?
-User.query.where { name.contains("50%") }      # ... WHERE users.name LIKE ? ESCAPE '!': see Filter with Where Clauses
+User.where { name.like("A%") }                 # ... WHERE users.name LIKE ?
+User.where { name.contains("50%") }            # ... WHERE users.name LIKE ? ESCAPE '!': see Filter with Where Clauses
 # json_eq, json_contains: JSON::Any columns; see Query JSON and Geospatial Columns
 
-User.query.where { id == 7 }                   # an integer literal fits an Int64 column
-User.query.where { score > 1 }                 # and a Float64 column: bound as 1.0
-Post.query.where { views_count > id }          # another column of the same type: posts.views_count > posts.id
+User.where { id == 7 }                         # an integer literal fits an Int64 column
+User.where { score > 1 }                       # and a Float64 column: bound as 1.0
+Post.where { views_count > id }                # another column of the same type: posts.views_count > posts.id
 ```
 
 ## Let the Compiler Catch Mistakes
@@ -49,8 +191,8 @@ None of these lines compiles; the comment quotes the compiler:
 
 <!-- docs-check: compile-fail -->
 ```crystal
-User.query.where { agee > 1 }                  # undefined local variable or method 'agee' for User::Columns
-User.query.where { age > "old" }               # CQL: cannot compare a Int32 column with String using `>`
+User.where { agee > 1 }                        # undefined local variable or method 'agee' for User::Columns
+User.where { age > "old" }                     # CQL: cannot compare a Int32 column with String using `>`
 User.order_by(nope: :asc)                      # CQL order_by: User has no column `nope`. Columns: id, name, ...
 User.where(agee: 30)                           # CQL: User has no column `agee`. Its columns: ...
 User.create!(nmae: "A")                        # CQL: User has no column `nmae`. ... Declare it as a property ...
@@ -65,8 +207,8 @@ These compile and raise when they run:
 ```crystal
 # ❌ Runtime ArgumentError
 User.joins("nope")                  # User has no association :nope. Associations: posts, profile
-User.query.select(:name, :nope)     # User has no column :nope in table users. Columns: id, name, ...
-User.query.where { age == 3_000_000_000 } # ArgumentError: 3000000000 does not fit a Int32 column (users.age)
+User.select(:name, :nope)           # User has no column :nope in table users. Columns: id, name, ...
+User.where { age == 3_000_000_000 } # ArgumentError: 3000000000 does not fit a Int32 column (users.age)
 
 # ❌ Runtime CQL::UnknownColumnError
 User.where({:agee => 30})           # the Hash form is checked when it runs
@@ -192,7 +334,7 @@ matching row: use `distinct` or `find_each` for each parent once.
 ## Select Columns
 
 ```crystal
-rows = User.query
+rows = User
   .where { (age >= 18) & (status == "active") }
   .joins(:profile) { profile.country == "US" }
   .select(:id, :name) # keeps the chain; returns User::Row records
@@ -203,7 +345,7 @@ rows = User.query
 
 rows.first.name # => "Ada" (String?)
 rows.first.age  # => nil: not selected
-User.query.select(:name).preload(:posts) # ArgumentError: preload is not supported after a partial select
+User.select(:name).preload(:posts) # ArgumentError: preload is not supported after a partial select
 ```
 
 ## Mix in Raw SQL

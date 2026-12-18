@@ -9,7 +9,6 @@ description: "Read why a record is invalid, handle a save that returns false or 
 ```crystal
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context schema: AppDB, table: :users
 
   property name : String = ""
   property email : String = ""
@@ -44,6 +43,11 @@ CQL::ActiveRecord::Validations::ValidationError: name must be present,email must
 
 `save` returns `false` on an invalid record. `save!` and the instance `create!` raise this instead; it is a `CQL::RecordInvalid`, so `rescue CQL::RecordInvalid` catches it. The message joins the error messages with commas, and `error_fields` lists the failing attributes.
 
+<!-- docs-check: setup
+def redirect_to(record); end
+def render_errors(errors); end
+-->
+
 ```crystal
 if user.save
   redirect_to user
@@ -66,7 +70,7 @@ When a callback halts the save, `save` returns `false` with no errors, and `save
 ```crystal
 User.create!(name: "", email: "nope", username: "x", age: -1) # class-level create!: inserts without validating
 user.update!(email: "not-an-email")                           # writes the attributes without validating
-User.update_all({:age => 0})                                  # one UPDATE, no validation
+User.update_all(age: 0)                                       # one UPDATE, no validation
 ```
 
 ## Catch duplicates

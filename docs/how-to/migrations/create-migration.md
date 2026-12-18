@@ -92,27 +92,17 @@ declares the table (your `CQL::Schema.define` block or the generated schema file
 {% code title="db/migrations/002_create_posts.cr" %}
 ```crystal
 class CreatePosts < CQL::Migration(2)
-  def up
-    posts.create!
-    # CREATE TABLE IF NOT EXISTS posts (..., user_id BIGINT NOT NULL, ...,
-    #   FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE NO ACTION)
-    # CREATE INDEX IF NOT EXISTS idx_posts_user_id ON posts (user_id)
-  end
-
-  def down
-    posts.drop!
-  end
-
-  private def posts : CQL::Table
-    schema.table :posts do
+  def change
+    create_table :posts do
       primary :id, Int64, auto_increment: true
       column :title, String
       column :published, Bool, default: false
-      column :user_id, Int64
+      references :user, on_delete: :cascade # user_id, its index and its foreign key
       timestamps
-      foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
-      index [:user_id]
     end
+    # CREATE TABLE IF NOT EXISTS posts (..., user_id BIGINT NOT NULL, ...,
+    #   CONSTRAINT fk_posts_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE NO ACTION)
+    # CREATE INDEX IF NOT EXISTS idx_posts_user_id ON posts (user_id)
   end
 end
 ```
@@ -123,26 +113,21 @@ end
 {% code title="db/migrations/003_change_users.cr" %}
 ```crystal
 class ChangeUsers < CQL::Migration(3)
-  def up
-    schema.alter :users do
+  def change
+    change_table :users do
       add_column :bio, String, null: true                  # ALTER TABLE users ADD COLUMN bio TEXT
       rename_column :name, :full_name          # ALTER TABLE users RENAME COLUMN name TO full_name
       add_index :email, unique: true
     end
-  end
-
-  def down
-    schema.alter :users do
-      remove_index :email              # DROP INDEX IF EXISTS idx_users_email
-      rename_column :full_name, :name
-      remove_column :bio                         # ALTER TABLE users DROP COLUMN bio /* Warning: Only works on SQLite 3.35.0+ */
-    end
+    # rollback: DROP INDEX IF EXISTS idx_users_email
+    #           ALTER TABLE users RENAME COLUMN full_name TO name
+    #           ALTER TABLE users DROP COLUMN bio /* Warning: Only works on SQLite 3.35.0+ */
   end
 end
 ```
 {% endcode %}
 
-`schema.alter` raises `CQL::UnknownTableError` ("Schema :app declares no table :users ...") unless the schema declares the table, and it
+`change_table` raises `CQL::UnknownTableError` ("Schema :app declares no table :users ...") unless the schema declares the table, and it
 reads columns from that declaration:
 
 | Call | SQLite | If the schema does not declare the column |
@@ -151,11 +136,11 @@ reads columns from that declaration:
 | `rename_column` | yes | raises `CQL::Error` |
 | `remove_column` | yes (SQLite 3.35+) | emits `DROP COLUMN`; the database raises if the column is missing |
 | `change_column :views, Int64` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
-| `foreign_key [...], references: ...` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
+| `add_foreign_key :user_id, references: :users` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
 | `remove_foreign_key :fk_posts_user_id` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
 
 ```sql
--- PostgreSQL, from foreign_key, remove_foreign_key and change_column in schema.alter :posts
+-- PostgreSQL, from add_foreign_key, remove_foreign_key and change_column in schema.alter :posts
 ALTER TABLE posts ADD CONSTRAINT fk_posts_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE NO ACTION
 ALTER TABLE posts DROP CONSTRAINT fk_posts_user_id
 ALTER TABLE posts ALTER COLUMN title TYPE BIGINT
@@ -187,6 +172,10 @@ end
 The exception aborts the rollback; on SQLite and PostgreSQL nothing is reverted.
 
 ## Test a Migration
+
+<!-- docs-check: setup
+require "spec"
+-->
 
 ```crystal
 it "creates and drops users" do

@@ -35,7 +35,6 @@ end
 
 class Author
   include CQL::ActiveRecord::Model(Int64)
-  db_context Demo, :authors
 
   property name : String
   property age : Int32
@@ -50,12 +49,11 @@ end
 
 class Profile
   include CQL::ActiveRecord::Model(Int64)
-  db_context Demo, :profiles
 
   property author_id : Int64
   property country : String
 
-  belongs_to :author, Author, :author_id
+  belongs_to :author, Author
 
   def initialize(@author_id, @country)
   end
@@ -63,13 +61,12 @@ end
 
 class Book
   include CQL::ActiveRecord::Model(Int64)
-  db_context Demo, :books
 
   property title : String
   property author_id : Int64
   property pages : Int32
 
-  belongs_to :author, Author, :author_id
+  belongs_to :author, Author
 
   def initialize(@title, @author_id, @pages)
   end
@@ -103,19 +100,19 @@ statements = [] of CQL::Telemetry::QueryEvent
 CQL::Telemetry.subscribe("demo") { |event| statements << event }
 
 section "1. Typed where: bare column names, checked at compile time"
-adults = Author.query.where { (age >= 18) & (status == "active") }.order_by(age: :desc).limit(20)
+adults = Author.where { (age >= 18) & (status == "active") }.order_by(age: :desc).limit(20)
 show adults.query.to_sql
 puts "  => #{adults.to_a.map(&.name)}"
-# Author.query.where { agee > 1 }       # compile error: unknown column `agee` on Author
-# Author.query.where { age > "old" }    # compile error: cannot compare a Int32 column with String
+# Author.where { agee > 1 }       # compile error: unknown column `agee` on Author
+# Author.where { age > "old" }    # compile error: cannot compare a Int32 column with String
 
 section "2. Association join with a typed condition"
-us = Author.query.joins(:profile) { profile.country == "US" }
+us = Author.joins(:profile) { profile.country == "US" }
 show us.query.to_sql
 puts "  => #{us.to_a.map(&.name)}"
 
 section "3. Partial select returns lightweight rows"
-rows = Author.query.where { age >= 18 }.select(:id, :name).order_by(name: :asc).to_a
+rows = Author.where { age >= 18 }.select(:id, :name).order_by(name: :asc).to_a
 puts "  => #{rows.map { |row| {row.id, row.name} }}"
 
 section "4. Dynamic filters, built conditionally"
@@ -127,7 +124,7 @@ show people.query.to_sql
 
 section "5. Raw fragments are always bound, never interpolated"
 hostile = "x'; DROP TABLE authors; --"
-raw = Author.query.where("lower(name) = lower(:name) OR age > :age", name: hostile, age: 40)
+raw = Author.where("lower(name) = lower(:name) OR age > :age", name: hostile, age: 40)
 show raw.query.to_sql
 puts "  => #{raw.to_a.map(&.name)} (table still exists: #{Author.count} authors)"
 

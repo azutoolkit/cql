@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loaded rows, and the compiler asked that one to set every property itself. Loaded records are now marked clean in
   `new(rs)`; what dirty tracking reports does not change.
 
+## [1.2.3] - 2026-12-18
+
+### Changed
+
+- CI compiles every Crystal example in the README, the docs and the example READMEs, and every program in `examples/`
+  and `playground/`; a deprecated call fails the build. Examples that no longer matched the API are corrected.
+- The examples use the newest forms: `change` migrations with `create_table` and table-first verbs, `User.where { }`
+  without `.query`, derived `belongs_to` keys, `references`, `CQL::Tasks.run`, `Int64` SQLite keys.
+
 ## [1.2.2] - 2026-12-18
 
 ### Changed

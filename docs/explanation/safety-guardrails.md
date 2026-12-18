@@ -29,12 +29,16 @@ Raw fragments follow the same rule. `where("lower(email) = ?", email)`, `where("
 
 **Your side of the contract:** the text of a fragment must be a literal in your source. Binding protects the values, not the fragment.
 
+<!-- docs-check: setup
+params = {"email" => "Ada@Example.com"}
+-->
+
 ```crystal
 # ✅ The value is bound
-User.query.where("lower(email) = ?", params["email"].downcase)
+User.where("lower(email) = ?", params["email"].downcase)
 
 # ❌ User input becomes SQL
-User.query.where("lower(email) = '#{params["email"]}'")
+User.where("lower(email) = '#{params["email"]}'")
 ```
 
 ## Identifiers Cannot Be Bound
@@ -70,6 +74,7 @@ A name with a hyphen, dot, space or non-ASCII character fails early with a messa
 
 With `quote_identifiers: true`, table, column and alias names in queries, DML and DDL (`CREATE`, `ALTER`, `DROP`, `TRUNCATE`, indexes and constraints) are wrapped by the dialect's `quote_identifier`, which doubles any embedded quote character. A table or column named after a reserved word, or a column whose name holds a space, can then be created, altered and dropped through CQL. Index and constraint names must still be plain identifiers; they are checked first and then quoted, so an index or foreign key on a column like `"line item"` needs an explicit `name:`. The condition of a `check` is SQL you write and goes into the statement as it is, so never build it from input:
 
+<!-- docs-check: new-program -->
 ```crystal
 AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::MySql, uri: ENV["DATABASE_URL"], quote_identifiers: true) do
   table :orders do

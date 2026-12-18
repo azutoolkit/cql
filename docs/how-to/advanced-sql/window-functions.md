@@ -100,12 +100,15 @@ AppDB.query.from(:staff).select(:name)
 
 SQL does not allow a window function in `WHERE`, so wrap the windowed query in a CTE and filter on its column:
 
+<!-- docs-check: compile-fail-block -->
 ```crystal
-# ❌ A local variable named like the CTE hides it inside the block: undefined method 'rn' for CQL::Query
+# ❌ A local variable named like the CTE hides it inside the block
 ranked = AppDB.query.from(:staff).select(:name, :dept)
   .window(:row_number, as: :rn, partition_by: :dept, order_by: {salary: :desc})
-AppDB.query.with(:ranked, ranked).from(:ranked).where { ranked.rn <= 2 }
+AppDB.query.with(:ranked, ranked).from(:ranked).where { ranked.rn <= 2 } # undefined method 'rn' for CQL::Query
+```
 
+```crystal
 # ✅ The top two earners per department
 ranked_staff = AppDB.query.from(:staff).select(:name, :dept)
   .window(:row_number, as: :rn, partition_by: :dept, order_by: {salary: :desc})

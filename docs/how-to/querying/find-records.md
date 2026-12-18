@@ -6,6 +6,27 @@ description: "Look up model records by primary key or by attributes, and read si
 
 ## Find by Primary Key
 
+<!-- docs-check: setup
+class User
+  property role : String = "member"
+  property rank : Int32?
+  property deleted_at : Time?
+
+  def initialize
+    @name = ""
+    @email = ""
+  end
+
+  def admin? : Bool
+    role == "admin"
+  end
+end
+
+class Post
+  property published : Bool = false
+end
+-->
+
 ```crystal
 User.find(1)    # => User? (nil when no row matches); find? is the same method
 User.find!(1)   # => User; raises DB::NoResultsError "No records found with id=1"
@@ -49,16 +70,14 @@ User.order_by(id: :asc).first(3)      # => Array(User); ... LIMIT ? (or the rela
 User.last                             # => User?; ... ORDER BY users.id DESC LIMIT ?
 User.last!                            # raises DB::NoResultsError when no row matches
 User.order_by(rank: :asc).last(3)     # => Array(User), in rank order; ... ORDER BY users.rank DESC, users.id DESC LIMIT ?
-User.take                             # like first, first(3) and first!: LIMIT, no order added
-User.take(3)
-User.take!
+User.take; User.take(3); User.take!   # first, first(3), first!: LIMIT, no order added
 User.where(email: "ada@example.com").sole   # the one row; DB::NoResultsError for none,
                                             # CQL::SoleRecordExceeded for more (reads at most two)
 User.find_sole_by(email: "ada@example.com") # where(...).sole
 # take, take! and sole query the database even when the relation is loaded
 
-User.order(created_at: :desc).first   # newest
-User.order(created_at: :asc).last     # newest too: the order reversed, ties to the higher id
+User.order_by(created_at: :desc).first   # newest
+User.order_by(created_at: :asc).last     # newest too: the order reversed, ties to the higher id
 # ... ORDER BY users.created_at DESC, users.id DESC LIMIT ?
 
 User.all                              # => Array(User), a query each time
@@ -139,6 +158,13 @@ takes the scope's equality conditions (`where(published: true)` gives `published
 Name the columns in a block and the compiler types the result from the model's properties; a nullable property
 reads as `T?`, and a joined model's columns are reached by its association:
 
+<!-- docs-check: setup
+class User
+  property nickname : String?
+end
+-->
+
+<!-- docs-check: new-program -->
 ```crystal
 User.where(active: true).pluck { email }            # => Array(String)
 User.order_by(id: :asc).pluck { {id, nickname} }    # => Array({Int64, String?})
@@ -156,7 +182,7 @@ The `Symbol` forms name the result type with `as:`:
 ```crystal
 User.where(active: true).pluck(:email, as: String)  # => ["ada@example.com", ...]
 # SELECT users.email FROM users WHERE users.active = ?
-User.order(id: :desc).pick(:id, as: Int64)          # => Int64? (the newest id)
+User.order_by(id: :desc).pick(:id, as: Int64)          # => Int64? (the newest id)
 User.where(active: true).ids                        # => Array(Int64)
 ```
 

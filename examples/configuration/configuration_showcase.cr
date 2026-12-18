@@ -92,34 +92,10 @@ CQL.configure do |config|
   config.sql_logging_colorize = true
 end
 
-# === 🔧 BEFORE vs AFTER COMPARISON ===
-puts "=== 🔧 Before vs After Comparison ==="
+# === 🔧 EVERY SETTING ===
+puts "=== 🔧 Every Setting ==="
 
-# BEFORE (old verbose syntax):
-# ```
-# CQL.configure do |config|
-#   config.database_url = "postgresql://localhost/myapp"
-#   config.enable_performance_monitoring = true
-#   config.auto_load_models = true
-#   config.enable_auto_schema_sync = true
-#   config.verify_schema_on_startup = true
-#   config.bootstrap_on_startup = false
-#   config.migration_table_name = :schema_migrations
-#   config.schema_file_name = "app_schema.cr"
-#   config.schema_constant_name = :AppSchema
-#   config.default_timezone = :utc
-#   config.connection_pool.size = 10
-#
-#   config.cache.enabled = true
-#   config.cache.default_ttl = 30.minutes
-#   config.cache.enable_memory_cache = true
-#   config.cache.memory_cache_max_size = 2000
-#   config.cache.enable_request_cache = true
-#   config.cache.invalidation_strategy = "timestamp"
-# end
-# ```
-
-# AFTER (new developer-friendly syntax):
+# Every setting under its current name:
 CQL.configure do |config|
   config.db = "postgresql://localhost/myapp"
   config.monitor_performance = true
@@ -127,7 +103,6 @@ CQL.configure do |config|
   config.auto_sync = true
   config.verify_schema = true
   config.bootstrap = false
-  config.migrations_table = :schema_migrations
   config.schema_file = "app_schema.cr"
   config.schema_class = :AppSchema
   config.timezone = :utc
@@ -140,32 +115,5 @@ CQL.configure do |config|
   config.cache.request_cache = true
   config.cache.invalidation = "timestamp"
 end
-
-# === 🌟 BENEFITS OF NEW CONFIGURATION ===
-puts <<-BENEFITS
-=== 🌟 Benefits of the New Configuration ===
-
-✅ Shorter property names (db vs database_url)
-✅ Memorable syntax (on vs enabled)
-✅ Better organization with emojis and sections
-✅ Consistent naming patterns
-✅ Intuitive boolean helpers (cache.on? vs cache.enabled?)
-✅ Cleaner method names (build_schema vs create_schema)
-✅ Smart defaults based on environment
-✅ Better documentation with real-world examples
-
-📏 Comparison:
-   Old: config.enable_auto_schema_sync = true
-   New: c.auto_sync = true
-
-📦 Cache Configuration:
-   Old: config.cache.enable_memory_cache = true
-   New: c.cache.memory = true
-
-🔍 Helper Methods:
-   Old: config.enable_performance_monitoring?
-   New: config.monitor_performance?
-
-BENEFITS
 
 puts "✅ Configuration showcase complete!"

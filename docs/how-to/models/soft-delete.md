@@ -13,7 +13,7 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
     column :name, String
     column :email, String
     column :deleted_at, Time, null: true
-    index [:deleted_at]               # every query filters on it
+    index :deleted_at                 # every query filters on it
   end
 end
 
@@ -68,7 +68,7 @@ User.count_with_deleted      # same as User.with_deleted.count
 User.count_only_deleted      # same as User.only_deleted.count
 
 # Both start a query; chain after them
-User.only_deleted.where(name: "Ada").order(deleted_at: :desc).all
+User.only_deleted.where(name: "Ada").order_by(deleted_at: :desc).all
 ```
 
 ## Delete Permanently
@@ -89,6 +89,16 @@ User.only_deleted.where { deleted_at < 1.year.ago }.all.each(&.force_delete!)
 
 `delete!` and `force_delete!` apply each association's `dependent:` strategy, as a hard delete does (see [When the Parent Is Deleted](../relationships/has-many.md#when-the-parent-is-deleted)):
 
+<!-- docs-check: setup
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::SoftDeletable
+
+  property post_id : Int64 = 0
+end
+post = Post.find!(1)
+-->
+
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)
@@ -97,7 +107,7 @@ class Post
   property title : String = ""
 
   # Comment includes SoftDeletable too, so each comment's delete! sets its deleted_at
-  has_many :comments, Comment, foreign_key: :post_id, dependent: :destroy
+  has_many :comments, Comment, dependent: :destroy
 end
 
 post.delete!    # soft deletes the comments, then the post, in one transaction

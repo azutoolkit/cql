@@ -9,7 +9,7 @@ To tune an application, see [Optimize Queries](../how-to/performance/optimize-qu
 ## A Query Is Built, Rendered, Executed and Hydrated
 
 ```crystal
-User.where(active: true).order(name: :asc).limit(10).all
+User.where(active: true).order_by(name: :asc).limit(10).all
 # SELECT users.id, ... FROM users WHERE users.active = ? ORDER BY users.name ASC LIMIT ?
 ```
 

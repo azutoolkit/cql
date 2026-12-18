@@ -23,7 +23,6 @@ end
 
 class Animal
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :animals
 
   property name : String = ""
   property type : String?

@@ -17,10 +17,20 @@ end
 Rolling back drops the view. The query is SQL you write, and it goes into the statement as it is: never build it
 from user input. A `CQL::Query` is accepted when it binds no value, since a view cannot hold a bound value:
 
+<!-- docs-check: setup
+class CreateUserNames < CQL::Migration(20250301090001)
+  def change
+-->
+
 ```crystal
 create_view :user_names, AppDB.query.from(:users).select(:name)
 # CREATE VIEW user_names AS SELECT users.name FROM users
 ```
+
+<!-- docs-check: setup
+  end
+end
+-->
 
 ## Drop or Replace a View
 

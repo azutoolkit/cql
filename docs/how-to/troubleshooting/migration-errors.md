@@ -6,6 +6,14 @@ description: "Find the error your migration raised, then apply its fix."
 
 Check which migrations have run first, as in [Check Status](../migrations/run-migrations.md#check-status). SQLite messages below come from SQLite. PostgreSQL errors go through CQL's native driver, which prints a fixed title for SQLSTATE classes whose server text can quote values; the server's own text is in `server_message`:
 
+<!-- docs-check: setup
+AppDB.table :partial_table do
+  primary :id, Int64, auto_increment: true
+end
+schema = AppDB
+migrator = AppDB.migrator
+-->
+
 ```crystal
 begin
   migrator.up
@@ -81,8 +89,8 @@ CQL::SQLiteUnsupportedFeatureError: SQLite does not support dropping foreign key
 
 ```crystal
 schema.alter :posts do
-  remove_foreign_key :fk_posts_user_id # name CQL gives a key added with alter; a key declared in a
-                                     # table block is named by the database (PostgreSQL: posts_user_id_fkey)
+  remove_foreign_key :fk_posts_user_id # name CQL gives a key from references or alter; foreign_key in a
+                                     # table block leaves it to the database (PostgreSQL: posts_user_id_fkey)
   remove_index :user_id              # drops idx_posts_user_id, the default name for an index on user_id
   remove_column :user_id
 end

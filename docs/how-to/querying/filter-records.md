@@ -6,6 +6,19 @@ description: "Filter model queries with hash conditions, typed blocks and SQL fr
 
 ## Match Values
 
+<!-- docs-check: setup
+class User
+  property role : String?
+  property deleted_at : Time?
+end
+
+class Post
+  property published : Bool = false
+end
+
+user = User.find!(1)
+-->
+
 ```crystal
 User.where(active: true).all
 # SELECT users.id, ... FROM users WHERE users.active = ?
@@ -148,7 +161,7 @@ The fragment itself must be a literal you wrote; see [Use Raw SQL Fragments Safe
 ## Order, Limit and Count
 
 ```crystal
-User.where(active: true).order(created_at: :desc).limit(10).all
+User.where(active: true).order_by(created_at: :desc).limit(10).all
 # ... WHERE users.active = ? ORDER BY users.created_at DESC LIMIT ?
 
 User.where(active: true).count # SELECT COUNT(*) FROM users WHERE users.active = ?

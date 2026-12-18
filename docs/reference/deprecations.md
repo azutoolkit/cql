@@ -34,6 +34,14 @@ Azu uses `CQL::Cache::Middleware::HTTP`: see [Use Per-Request Caching](../how-to
 | `CQL::Cache::Middleware::Azu::Controller` | mount `CQL::Cache::Middleware::HTTP` in the app's handlers | it registers `before_action`/`after_action`, which Azu endpoints do not have |
 | `CQL::Cache::Middleware::Azu.setup!(app)` | `app.start(app.default_handlers + [CQL::Cache::Middleware::HTTP.new] of HTTP::Handler)` | `Azu::App` has no `use`, so it does not compile with one; `Azu::HandlerPipeline#use` still accepts the handler |
 
+## Other Names
+
+| Deprecated | Use | Why |
+| :--- | :--- | :--- |
+| `CQL::Performance::Config::Reporting#auto_generate?`, `#auto_generate=`, `#interval`, `#interval=` | call a reporter yourself | nothing reads them, so they have no effect |
+| `Schema#gen` | `Schema#new_generator` | two names for one call |
+| `cascade: true` on `CQL::ActiveRecord::Relations::Collection` and `ManyCollection` | `dependent: :destroy` on the association | `dependent:` names every strategy; `cascade` logs a warning when the collection is built, not when the program compiles |
+
 ## Migration DSL
 
 The earlier names of the table and alter verbs (`create_index`, `drop_index`, `drop_column`, `drop_foreign_key`, `unique_constraint`, `check_constraint`) are listed in [Migration DSL: Deprecated names](api/migration-dsl.md#deprecated-names).

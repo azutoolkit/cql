@@ -12,6 +12,7 @@ description: "Add validations, callbacks and transactions, seed sample data, pri
 
 Inside `class User`, below the associations:
 
+<!-- docs-check: in="class User" -->
 ```crystal
   # Predicates: presence, required, size, match, eq, gt, gte, lt, lte, in, exclude,
   # confirmation, accept, uniqueness; message: "..." replaces the default text
@@ -24,6 +25,7 @@ Inside `class User`, below the associations:
 
 Inside `class Post` in `src/models/post.cr`, below the associations:
 
+<!-- docs-check: in="class Post" -->
 ```crystal
   validate :title, presence: true, size: 1..200
   validate :content, presence: true
@@ -72,6 +74,7 @@ save! raised: username must have a size of 3..50,email must match the pattern /\
 
 Inside `class User`, below the validations:
 
+<!-- docs-check: in="class User" -->
 ```crystal
   # save runs: before_validation, the validate rules, after_validation, before_save,
   # before_create or before_update, after_create or after_update, after_save.
@@ -90,6 +93,7 @@ Inside `class User`, below the validations:
 
 Inside `class Post`, below the validations:
 
+<!-- docs-check: in="class Post" -->
 ```crystal
   before_save :clean_title
   after_save :notify_subscribers
@@ -259,7 +263,7 @@ module Monitoring
     puts "Views: #{total_views} total, #{average.round(1)} per published post"
 
     puts "Top posts:"
-    published.order(views_count: :desc).limit(3).all.each do |post|
+    published.order_by(views_count: :desc).limit(3).all.each do |post|
       puts "  #{post.views_count} views - #{post.title}"
     end
 
@@ -295,7 +299,7 @@ Seeders.run
 Monitoring.print_stats
 
 puts "Recent posts:"
-Post.where(published: true).order(created_at: :desc, id: :desc).limit(2).all.each do |post|
+Post.where(published: true).order_by(created_at: :desc, id: :desc).limit(2).all.each do |post|
   puts "  #{post.title} by #{post.user.try(&.full_name)}"
   puts "    #{post.word_count} words | #{post.views_count} views | #{post.comments.count} comments"
   puts "    #{post.excerpt(60)}"

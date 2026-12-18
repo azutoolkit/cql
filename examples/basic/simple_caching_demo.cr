@@ -24,7 +24,7 @@ puts "user:2 = #{cache.get("user:2")}"
 
 # TTL demonstration
 puts "Waiting 3 seconds for user:2 to expire..."
-sleep(3)
+sleep(3.seconds)
 puts "user:1 = #{cache.get("user:1")} (no TTL)"
 puts "user:2 = #{cache.get("user:2") || "EXPIRED"} (had TTL)"
 
@@ -76,23 +76,23 @@ cache_key = "expensive_computation"
 params = {"iterations" => 1000.as(DB::Any)}
 
 puts "First call (expensive):"
-start_time = Time.monotonic
+start_time = Time.instant
 result1 = fragment_cache.cache_fragment(cache_key, params) do
   puts "  Computing..."
-  sleep(0.1) # Simulate expensive operation
+  sleep(0.1.seconds) # Simulate expensive operation
   sum = (1..1000).sum
   "Result: #{sum}"
 end
-first_time = Time.monotonic - start_time
+first_time = Time.instant - start_time
 puts "  #{result1} (took #{(first_time.total_milliseconds).round(1)}ms)"
 
 puts "\nSecond call (cached):"
-start_time = Time.monotonic
+start_time = Time.instant
 result2 = fragment_cache.cache_fragment(cache_key, params) do
   puts "  This shouldn't execute!"
   "Different result"
 end
-second_time = Time.monotonic - start_time
+second_time = Time.instant - start_time
 puts "  #{result2} (took #{(second_time.total_milliseconds).round(1)}ms)"
 
 speedup = first_time / second_time

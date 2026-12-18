@@ -128,7 +128,7 @@ Verbs for what is not a table. They are methods of the migration and, with the s
 - Materialized views and enum types exist on PostgreSQL and CockroachDB; MySQL and SQLite raise their
   `UnsupportedFeatureError`. See [Database Support](../database-support.md#schema-changes).
 - Enum values are written as escaped literals. A column of an enum type is `enum_column :mood, type: :mood` in a
-  table block and `add_column :mood, String, enum_type: :mood` in `schema.alter`; see
+  table block and `add_column :mood, String, enum_type: :mood, null: true` in `schema.alter`; see
   [Column types](#column-types).
 - PostgreSQL does not let a value added by `add_enum_value` be used before the transaction that added it
   commits, and a migration runs in one: use the value in a later migration, or call `disable_ddl_transaction!`.
@@ -183,6 +183,10 @@ Methods available inside `schema.table :name do ... end` (and on a `CQL::Table`)
 | **`decimal(name, precision = nil, scale = nil, as: nil, null: false, default: nil, unique: false, index: false, comment: nil)`** | decimal text (`"19.99"`); `BigDecimal` in a model with `require "cql/decimal"` | An exact number: `NUMERIC(precision, scale)`, `DECIMAL` on MySQL. See [Store Exact Decimals](../../how-to/models/decimals.md). |
 | **`lock_version(name = :version, as: nil, null: false, default: 1, index: false)`** | `Int32` | Marked as a version column (`version_columns`) for optimistic locking. |
 | **`timestamps(precision: nil)`** | `Time` | `created_at` and `updated_at`, `NOT NULL`, defaulting to the database's current time. |
+
+<!-- docs-check: setup
+schema = AppDB
+-->
 
 ```crystal
 schema.table :posts do
@@ -270,14 +274,14 @@ What the newer types do with values:
 - **`time`**: insert and compare with text (`values(opens_at: "09:30:00")`, `where(opens_at: "09:30:00")`); a `Time::Span` is not a value the query builder binds. CQL's PostgreSQL driver and MySQL read the column as `Time::Span`; SQLite gives the text back. A connection of the `pg` shard (crystal-pg) does not decode `TIME`: select it as text there. On MySQL `TIME` is also what `interval` declares, so `schema.database` and the schema dump read a `time` column back as an interval.
 - **`enum_column ..., type: :mood`**: a column of an enum type made with `create_enum` (PostgreSQL and
   CockroachDB; MySQL and SQLite raise). `type:` and `values:` exclude each other: with `type:` the type keeps
-  the list and the column gets no check. In `schema.alter` it is `add_column :mood, String, enum_type: :mood`
+  the list and the column gets no check. In `schema.alter` it is `add_column :mood, String, enum_type: :mood, null: true`
   (and `remove_column :mood, String, enum_type: :mood`, so a rollback can add it back); `enum_type:` on a
   column that is not a `String` raises `ArgumentError`, as do `size:`, `sql_type:`, `collation:`, `precision:`
   and `zone:` beside it. `array: true` makes it an array of the type (with `type:` only), and `check_name:` belongs to `values:`. `"audit.mood"` names a
   type in another namespace. An existing column becomes one of the type with SQL of your own
   (`execute "ALTER TABLE users ALTER COLUMN mood TYPE mood USING mood::mood"`): `change_column` does not.
   Queries and models read and write it as a `String`.
-- **`enum_column`**: an ordinary `String` to queries and models. A value outside the list is refused by the database, not by CQL. In `schema.alter` add the column and its check yourself (`add_column :status, String` and `add_check "status IN ('draft', 'live')"`): there is no `add_column` form that writes MySQL's `ENUM`. The check names the column, and `rename_column` does not rewrite it: drop and add the check when you rename an enum column. `change_column` does not touch the check either, and on MySQL replaces the `ENUM` type with the one you name.
+- **`enum_column`**: an ordinary `String` to queries and models. A value outside the list is refused by the database, not by CQL. In `schema.alter` add the column and its check yourself (`add_column :status, String, null: true` and `add_check "status IN ('draft', 'live')"`): there is no `add_column` form that writes MySQL's `ENUM`. The check names the column, and `rename_column` does not rewrite it: drop and add the check when you rename an enum column. `change_column` does not touch the check either, and on MySQL replaces the `ENUM` type with the one you name.
 - **`array: true`**: CQL declares, reads back (`schema.database`) and dumps the column (a `VARCHAR(n)[]` element's size is not read back, as for a plain `VARCHAR(n)`). The query builder and models neither bind nor read `Array(T)` values: write and read such a column with `schema.exec` and SQL array literals (`'{1,2}'`) or through the driver.
 
 ### Generated columns

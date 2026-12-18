@@ -91,22 +91,16 @@ Connected to sqlite3://./db/development.db?foreign_keys=1
 {% code title="migrations/001_create_users.cr" %}
 ```crystal
 class CreateUsers < CQL::Migration(1)
-  def up
-    schema.table :users do
+  def change
+    create_table :users do
       primary :id, Int64, auto_increment: true
       column :name, String # NOT NULL unless you pass null: true
       column :email, String
       column :active, Bool, default: false
       timestamps # created_at and updated_at
 
-      unique [:email]
+      unique :email
     end
-
-    schema.users.create!
-  end
-
-  def down
-    schema.users.drop!
   end
 end
 ```
@@ -134,13 +128,13 @@ crystal src/setup.cr
 ┌────────┬──────────────────────┬─────────┐
 │ Status │ Migration            │ Version │
 ├────────┼──────────────────────┼─────────┤
-│   ✔    │ CreateUsers │       1 │
+│   ✔    │ CreateUsers          │       1 │
 └────────┴──────────────────────┴─────────┘
 
 Applied 1 migration(s)
 ```
 
-CQL's development logger adds `INFO` and `DEBUG` lines. Check that `src/schemas/app_schema.cr` exists: its `AppSchema` knows every table, so the app uses it instead of the empty `AppDB`.
+CQL's development logger adds `INFO` and `DEBUG` lines. Check that `src/schemas/app_schema.cr` exists: its `AppSchema` declares every table, so each model finds its table there by its class name (`User` is `users`).
 {% endstep %}
 
 {% step %}
@@ -150,7 +144,6 @@ CQL's development logger adds `INFO` and `DEBUG` lines. Check that `src/schemas/
 ```crystal
 class User
   include CQL::ActiveRecord::Model(Int64) # adds the id primary key
-  db_context AppSchema, :users
 
   property name : String
   property email : String
@@ -223,26 +216,17 @@ The id grows on every run.
 {% code title="migrations/002_create_posts.cr" %}
 ```crystal
 class CreatePosts < CQL::Migration(2)
-  def up
-    schema.table :posts do
+  def change
+    create_table :posts do
       primary :id, Int64, auto_increment: true
       column :title, String
       column :body, String
-      column :user_id, Int64
+      references :user, on_delete: :cascade # user_id, its index and a foreign key to users
       timestamps
 
-      foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
+      foreign_key :user_id, references: :users, references_columns: :id, on_delete: :cascade
+      index :user_id
     end
-
-    schema.posts.create!
-
-    schema.alter :posts do
-      add_index :user_id
-    end
-  end
-
-  def down
-    schema.posts.drop!
   end
 end
 ```
@@ -252,7 +236,6 @@ end
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppSchema, :posts
 
   property title : String
   property body : String
@@ -260,7 +243,7 @@ class Post
   property created_at : Time?
   property updated_at : Time?
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User
 
   def initialize(@title : String, @body : String, @user_id : Int64)
   end
@@ -270,8 +253,9 @@ end
 
 In `src/models/user.cr`, add below the properties:
 
+<!-- docs-check: in="class User" -->
 ```crystal
-  has_many :posts, Post, :user_id
+  has_many :posts, Post # posts.user_id
 ```
 
 Add to the end of `src/myapp.cr`:
@@ -310,6 +294,7 @@ Carol has 2 posts: ["My First Post", "Another Post"]
 
 In `src/models/user.cr`, add below `has_many`:
 
+<!-- docs-check: in="class User" -->
 ```crystal
   validate :name, presence: true, size: 1..100
   validate :email, presence: true, match: /@/
@@ -407,7 +392,7 @@ myapp/
 
 The pool opens when code first uses `AppDB`, so a bad PostgreSQL or MySQL URL raises there (for example `DB::ConnectionRefused`); `src/check_connection.cr` shows it.
 
-To reset the database in development, call `down` and then `up` on `AppSchema.migrator`, not `AppDB.migrator`: a `down` method such as `schema.posts.drop!` raises `CQL::UnknownTableError` on `AppDB`, which knows no tables. [Rollback Migrations](../../how-to/migrations/rollback.md) covers rolling back to a version.
+To reset the database in development, call `down` and then `up` on `AppDB.migrator`. [Rollback Migrations](../../how-to/migrations/rollback.md) covers rolling back to a version.
 
 ## Next steps
 

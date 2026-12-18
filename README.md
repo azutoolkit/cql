@@ -112,9 +112,8 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :users
   property name : String
-  has_many :posts, Post, foreign_key: :user_id
+  has_many :posts, Post
   validate :name, presence: true
 
   def initialize(@name : String)
@@ -123,10 +122,9 @@ end
 
 class Post
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :posts
   property title : String
   property user_id : Int64?
-  belongs_to :user, User, foreign_key: :user_id
+  belongs_to :user, User
 
   def initialize(@title : String, @user_id : Int64? = nil)
   end
@@ -200,7 +198,7 @@ running alongside `pg` and opting in to `cockroachdb://` for `DB.open`.
 DATABASE_URL = "postgres://app:secret@db.internal/app?sslmode=verify-full&pool_size=10"
 engine = CQL::Postgres::AsyncEngine.connect(DATABASE_URL)
 
-User.query.where(name: "Ada").using(engine).to_a                                         # ... WHERE users.name = $1
+User.where(name: "Ada").using(engine).to_a                                               # ... WHERE users.name = $1
 AppDB.query.from(:users).select(:name).where("id > ?", 10).using(engine).all(as: String) # ... WHERE id > $1
 
 engine.transaction(isolation: :serializable) do |tx|

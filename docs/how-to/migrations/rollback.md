@@ -6,6 +6,10 @@ description: "Undo applied migrations: the newest one, several, or everything ne
 
 ## Roll Back the Newest Migrations
 
+<!-- docs-check: setup
+migrator = AppDB.migrator
+-->
+
 ```crystal
 migrator.applied_migrations.map(&.version).sort  # => [1, 2, 3, 4, 5]
 
@@ -38,19 +42,11 @@ Each of these raises `CQL::Migrator::Error` when an applied version newer than t
 
 ## Add a Rollback Command
 
-```crystal
-# src/migrate.cr (see Run Migrations)
-case ARGV[0]?
-when "up"       then migrator.up
-when "rollback" then migrator.rollback
-when "version"  then puts migrator.applied_migrations.max_of?(&.version) || 0
-else                 abort "Usage: crystal src/migrate.cr up|rollback|version"
-end
-```
+`src/migrate.cr` in [Run Migrations](run-migrations.md#write-a-migration-command) has the task:
 
 ```bash
-crystal src/migrate.cr rollback
-crystal src/migrate.cr version   # 4
+crystal src/migrate.cr rollback     # the newest migration
+crystal src/migrate.cr rollback 2   # the 2 newest
 ```
 
 A `down` that runs in a new process needs the tables it touches, and the columns `rename_column` renames, declared on
@@ -64,6 +60,17 @@ The rollback of a `change` reads the schema the same way, as the migration left 
 
 Once a migration has run in production, take it back with a new migration, not by editing or deleting the old
 one. `revert` undoes a whole migration, or the changes written in its block:
+
+<!-- docs-check: setup
+class CreateTags < CQL::Migration(8)
+  def change
+    create_table :tags do
+      primary :id, Int64, auto_increment: true
+      text :name
+    end
+  end
+end
+-->
 
 {% code title="db/migrations/009_remove_tags.cr" %}
 ```crystal
@@ -94,7 +101,7 @@ undone (see [Inverses](../../reference/api/migration-dsl.md#inverses)); nothing 
 ```crystal
 class DropLegacyUsers < CQL::Migration(6)
   def up
-    schema.exec("DROP TABLE legacy_users")
+    drop_table :legacy_users
   end
 
   def down

@@ -60,9 +60,9 @@ customers_query.where(CQL.raw("balance > :b", b: 3))  # CQL.raw(sql, *positional
 
 ```crystal
 User.where("age > ?", 18).all
-User.query.where("age > :a", a: 18).where("name = ?", "x")  # ... WHERE (age > ?) AND (name = ?)
+User.where("age > :a", a: 18).where("name = ?", "x")        # ... WHERE (age > ?) AND (name = ?)
 User.where("name IN (?)", ["ada", "grace"]).all
-User.query.where { (age >= 18) & CQL.raw("lower(name) = ?", "ada") } # raw alone does not compile here
+User.where { (age >= 18) & CQL.raw("lower(name) = ?", "ada") } # raw alone does not compile here
 # ... WHERE (users.age >= ?) AND (lower(name) = ?)   params: [18, "ada"]
 
 AppDB.update.table(:customers).set(city: "X").where("balance > :b", b: 3) # params: ["X", 3], SET first

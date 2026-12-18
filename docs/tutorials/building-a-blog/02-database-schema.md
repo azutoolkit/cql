@@ -38,8 +38,8 @@ posts                    comments
 {% code title="migrations/001_create_users.cr" %}
 ```crystal
 class CreateUsers < CQL::Migration(1)
-  def up
-    schema.table :users do
+  def change
+    create_table :users do
       primary :id, Int64, auto_increment: true
       column :username, String # NOT NULL unless null: true
       column :email, String
@@ -48,15 +48,9 @@ class CreateUsers < CQL::Migration(1)
       column :active, Bool, default: true
       timestamps # created_at and updated_at, defaulting to the current time
 
-      unique [:email] # a table-level UNIQUE (email)
-      unique [:username]
+      unique :email # a table-level UNIQUE (email)
+      unique :username
     end
-
-    schema.users.create!
-  end
-
-  def down
-    schema.users.drop!
   end
 end
 ```
@@ -69,21 +63,15 @@ end
 {% code title="migrations/002_create_categories.cr" %}
 ```crystal
 class CreateCategories < CQL::Migration(2)
-  def up
-    schema.table :categories do
+  def change
+    create_table :categories do
       primary :id, Int64, auto_increment: true
       column :name, String
       column :slug, String # URL-friendly name: "Web Development" -> "web-development"
       timestamps
 
-      unique [:slug]
+      unique :slug
     end
-
-    schema.categories.create!
-  end
-
-  def down
-    schema.categories.drop!
   end
 end
 ```
@@ -96,39 +84,26 @@ end
 {% code title="migrations/003_create_posts.cr" %}
 ```crystal
 class CreatePosts < CQL::Migration(3)
-  def up
-    schema.table :posts do
+  def change
+    create_table :posts do
       primary :id, Int64, auto_increment: true
       column :title, String
       column :content, String
       column :published, Bool, default: false
       column :views_count, Int64, default: 0_i64
-      column :user_id, Int64
-      column :category_id, Int64, null: true
+      # Deleting a user deletes their posts; deleting a category keeps its posts with no category
+      references :user, on_delete: :cascade
+      references :category, null: true, on_delete: :set_null
       timestamps
 
-      # Deleting a user deletes their posts; deleting a category keeps its posts with no category
-      foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
-      foreign_key [:category_id], references: :categories, references_columns: [:id], on_delete: :set_null
+      index :published
     end
-
-    schema.posts.create!
-
-    schema.alter :posts do
-      add_index :user_id
-      add_index :category_id
-      add_index :published
-    end
-  end
-
-  def down
-    schema.posts.drop!
   end
 end
 ```
 {% endcode %}
 
-An `index [:user_id]` line inside the `table` block works too; `create!` then creates the index right after the table.
+`references :user` declares `user_id`, its index and its foreign key to `users`.
 {% endstep %}
 
 {% step %}
@@ -137,29 +112,15 @@ An `index [:user_id]` line inside the `table` block works too; `create!` then cr
 {% code title="migrations/004_create_comments.cr" %}
 ```crystal
 class CreateComments < CQL::Migration(4)
-  def up
-    schema.table :comments do
+  def change
+    create_table :comments do
       primary :id, Int64, auto_increment: true
       column :content, String
-      column :post_id, Int64
-      column :user_id, Int64, null: true # anonymous comments have no user
-      timestamps
-
       # Deleting a post deletes its comments; deleting a user keeps their comments as anonymous
-      foreign_key [:post_id], references: :posts, references_columns: [:id], on_delete: :cascade
-      foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :set_null
+      references :post, on_delete: :cascade
+      references :user, null: true, on_delete: :set_null # anonymous comments have no user
+      timestamps
     end
-
-    schema.comments.create!
-
-    schema.alter :comments do
-      add_index :post_id
-      add_index :user_id
-    end
-  end
-
-  def down
-    schema.comments.drop!
   end
 end
 ```
@@ -183,10 +144,10 @@ Running 4 pending migration(s)...
 ┌────────┬──────────────────────┬─────────┐
 │ Status │ Migration            │ Version │
 ├────────┼──────────────────────┼─────────┤
-│   ✔    │ CreateUsers │       1 │
-│   ✔    │ CreateCategories │       2 │
-│   ✔    │ CreatePosts │       3 │
-│   ✔    │ CreateComments │       4 │
+│   ✔    │ CreateUsers          │       1 │
+│   ✔    │ CreateCategories     │       2 │
+│   ✔    │ CreatePosts          │       3 │
+│   ✔    │ CreateComments       │       4 │
 └────────┴──────────────────────┴─────────┘
 
 Migrations complete

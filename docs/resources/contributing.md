@@ -23,7 +23,8 @@ shards install --ignore-crystal-version
 | Format | `crystal tool format --check src spec` | `crystal tool format src spec` applies it. |
 | Lint | `crystal run lib/ameba/bin/ameba.cr -- -f progress ./src ./spec` | What CI runs. To keep a binary, `crystal build lib/ameba/bin/ameba.cr -o bin/ameba`, then run `bin/ameba`. |
 | Docs | `python3 script/docs/check_links.py`, `check_nav.py`, `gitbook_lint.py`, `check_versions.py` | Links and anchors, navigation and redirects, GitBook markup (these two need PyYAML), and the `cql` pins and Crystal version the pages name against `shard.yml`. |
-| Docs programs | `python3 script/docs/compile_snippets.py [PAGE.md ...]` | Compiles the programs and tutorials in `README.md` and `docs/`. The script's header explains which blocks count. |
+| Docs examples | `python3 script/docs/compile_snippets.py [PAGE.md ...]` | Compiles every Crystal block and tutorial in `README.md`, `docs/` and the example READMEs. The script's header explains the markers. |
+| Example programs | `script/examples-check` | Compiles every program in `examples/` and `playground/`. |
 
 The `structure_dump` specs put a fake `pg_dump` / `mysqldump` on `PATH`, so the suite needs neither tool installed.
 

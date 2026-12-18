@@ -40,7 +40,6 @@ end
 
 class Ticket
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :tickets
 
   property title : String = ""
   property priority : Priority = Priority::Normal

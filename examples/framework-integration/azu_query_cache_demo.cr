@@ -39,7 +39,7 @@ schema = CQL::Schema.define(:azu_demo, "sqlite3://azu_demo.db", CQL::Adapter::SQ
     column :content, String
     column :author_id, Int64
     column :published, Bool, default: false
-    foreign_key :author_id, :users, :id
+    foreign_key :author_id, references: :users
     timestamps
   end
 end
@@ -185,22 +185,22 @@ puts ""
 CQL::Cache::RequestQueryCacheHelper.enabled = false
 
 puts "Measuring performance without tracking..."
-start_time = Time.monotonic
+start_time = Time.instant
 50.times do
   schema.query.from(:users).all(as: {id: Int64, name: String, email: String, role: String})
 end
-no_cache_time = Time.monotonic - start_time
+no_cache_time = Time.instant - start_time
 
 # Enable cache for comparison
 CQL::Cache::RequestQueryCacheHelper.enabled = true
 CQL::Cache::RequestQueryCacheHelper.start_request("perf-test")
 
 puts "Measuring performance with tracking..."
-start_time = Time.monotonic
+start_time = Time.instant
 50.times do
   schema.query.from(:users).all(as: {id: Int64, name: String, email: String, role: String})
 end
-with_cache_time = Time.monotonic - start_time
+with_cache_time = Time.instant - start_time
 
 CQL::Cache::RequestQueryCacheHelper.end_request
 

@@ -6,6 +6,61 @@ description: "Insert rows with save, create! or insert_all, and know which of th
 
 ## Build and Save
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+    text :email
+    integer :age, null: true
+    boolean :active, default: false
+    text :status, default: "pending"
+    text :role, default: "user"
+    timestamps
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    text :body
+    bigint :user_id
+    timestamps
+  end
+end
+
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  property name : String
+  property email : String
+  property age : Int32?
+  property active : Bool = false
+  property status : String = "pending"
+  property role : String = "user"
+  property created_at : Time?
+  property updated_at : Time?
+
+  def initialize(@name : String, @email : String)
+  end
+end
+
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  property title : String
+  property body : String
+  property user_id : Int64
+  property created_at : Time?
+  property updated_at : Time?
+  belongs_to :user, User
+
+  def initialize(@title : String, @body : String, @user_id : Int64)
+  end
+end
+
+rows = [{name: "Carol", email: "carol@example.com"}]
+-->
+
 ```crystal
 user = User.new("Ada", "ada@example.com")
 user.save        # => true
@@ -54,10 +109,13 @@ user.status  # => "pending", the schema's column default
 user.role    # => "user"
 user.created_at # the timestamps column default
 
-# User.create!(name: "Linus", nickname: "x") does not compile: nickname is not a column
-
 # Finds the row, or creates it
 User.find_or_create_by(email: "ada@example.com")
+```
+
+<!-- docs-check: compile-fail -->
+```crystal
+User.create!(name: "Linus", email: "l@example.com", nickname: "x") # CQL: User has no column `nickname`. ...
 ```
 
 `create!` returns the row as stored. PostgreSQL and CockroachDB get it from `INSERT ... RETURNING`; SQLite and MySQL

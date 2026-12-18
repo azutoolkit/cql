@@ -245,7 +245,7 @@ These settings are accepted, and `timezone` is validated, but nothing in `src/` 
 
 | Block | Settings (default) |
 | :--- | :--- |
-| top level | `timezone` (`:utc`), `auto_load` (`true`; `false` in test and production), `sql_logging_async` (`false`; SQL logging is always synchronous) |
+| top level | `timezone` (`:utc`), `auto_load` (`true`; `false` in test and production), `sql_logging_async` (`false`; unused, kept for compatibility: SQL logging is always synchronous) |
 | `cache` | `memory` (`true`), `memory_stats` (`true`), `auto_clear` (`true`), `fragments` (`false`), `logging` (`false`; `true` in development), `log_level` (`Debug`; `Info` in production), `auto_cleanup` (`true`), `cleanup_interval` (`5.minutes`), `batch_ops` (`true`), `middleware` (`false`), `request_id_header` (`"X-Request-ID"`) |
 
 `cache_stats` echoes `memory`, `request_cache` and `fragments`.

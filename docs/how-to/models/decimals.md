@@ -23,7 +23,6 @@ end
 
 class Product
   include CQL::ActiveRecord::Model(Int64)
-  db_context Shop, :products
 
   property name : String
   property price : BigDecimal
@@ -38,7 +37,7 @@ product.save!
 Product.find!(product.id.not_nil!).price # => 0.3, exactly
 ```
 
-`precision` is the number of digits kept in all, `scale` those after the point. MySQL declares `DECIMAL(10, 2)`. In a migration, add one to an existing table with `add_column :price, CQL::Decimal, precision: 10, scale: 2` ([Add Columns](../migrations/add-columns.md#add-a-decimal-column)).
+`precision` is the number of digits kept in all, `scale` those after the point. MySQL declares `DECIMAL(10, 2)`. In a migration, add one to an existing table with `add_column :price, CQL::Decimal, precision: 10, scale: 2, null: true` ([Add Columns](../migrations/add-columns.md#add-a-decimal-column)).
 
 `cql/decimal` is a separate file because Crystal's `big` links libgmp and nothing else in CQL does. Without it, a model with a `BigDecimal` property does not compile, and the error names the require.
 
@@ -47,7 +46,7 @@ Product.find!(product.id.not_nil!).price # => 0.3, exactly
 ```crystal
 Product.where { price > BigDecimal.new("9.5") }.all # typed block: a BigDecimal
 Product.where(price: "19.99").all                   # keyword and hash forms: decimal text
-Product.order(:price).all                           # ordered as numbers on every database
+Product.order_by(price: :asc).all                           # ordered as numbers on every database
 Product.sum(:price, as: BigDecimal)                 # also avg, min, max; nil over no rows
 Product.update!(product.id.not_nil!, price: "24.50")
 Product.create!(name: "Mug", price: "7.25")

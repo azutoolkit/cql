@@ -21,7 +21,6 @@ end
 
 class User
   include CQL::ActiveRecord::Model(Int64)
-  db_context AppDB, :users
   property name : String
 
   def initialize(@name : String)
@@ -30,7 +29,7 @@ end
 
 AppDB.users.create!
 User.create!(name: "Ada")
-User.query.where(name: "Ada").first # runs on the engine's pool
+User.where(name: "Ada").first # runs on the engine's pool
 ```
 
 `Schema.new` validates the URL but opens no connection while `pool_min_size` is 0, the default; the first statement connects.

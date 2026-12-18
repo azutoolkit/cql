@@ -6,6 +6,11 @@ description: "Load or export many rows with one COPY, and send the values of arr
 
 ## COPY in Text Format
 
+<!-- docs-check: setup
+require "cql"
+engine = CQL::Postgres::AsyncEngine.connect("postgres://app:secret@db.internal/app")
+-->
+
 ```crystal
 engine.with_connection do |connection|
   copied = connection.copy_in("COPY users (name, email) FROM STDIN") do |io|

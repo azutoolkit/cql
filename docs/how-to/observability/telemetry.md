@@ -47,6 +47,16 @@ Log lines never contain bound values or error messages. For formatted SQL with d
 
 ## Deliver Off the Query Path
 
+<!-- docs-check: setup
+module Exporter
+  def self.record(event)
+  end
+
+  def self.slow(event)
+  end
+end
+-->
+
 ```crystal
 CQL::Telemetry.async_queue_capacity = 8192  # default 4096; read when the first async subscriber builds the queue
 CQL::Telemetry.subscribe("exporter", async: true) { |event| Exporter.record(event) }
