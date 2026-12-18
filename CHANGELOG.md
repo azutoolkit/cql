@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-18
+
 ### Added
 
 - `MigratorConfig#schema_header` (and `schema_header` in `CQL.configure`), `SchemaDump#generate_schema_content(..., header:)` and `#dump_to_file(..., header:)`:
