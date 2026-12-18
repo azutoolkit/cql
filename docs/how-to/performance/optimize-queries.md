@@ -210,8 +210,8 @@ end
 
 <!-- docs-check: setup
 class User
-  property name : String = ""
-  property email : String = ""
+  property name : String
+  property email : String
   property age : Int32?
   property active : Bool = false
   property processed : Bool = false
