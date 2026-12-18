@@ -16,7 +16,7 @@ SQLite, PostgreSQL, MySQL and CockroachDB. See [Database Support](../reference/d
 
 ### Is CQL stable?
 
-Yes. CQL follows semantic versioning since 1.0.0: a `1.x` release keeps the public API, and a [deprecated name](../reference/deprecations.md) keeps working until the next major version. CI releases every push to `master` that changes code, so pin `~> 1.2` in your `shard.yml` and read `CHANGELOG.md` before you update.
+Yes. CQL follows semantic versioning since 1.0.0, and a [deprecated name](../reference/deprecations.md) keeps working until the next major version. Pin `~> 1.2` in your `shard.yml`.
 
 ## Models
 

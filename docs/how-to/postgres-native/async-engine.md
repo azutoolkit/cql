@@ -83,9 +83,9 @@ engine = CQL::Postgres::AsyncEngine.connect(
 )
 ```
 
-After the threshold of consecutive connection or setup failures, new attempts raise `CQL::Postgres::CircuitOpen` until the delay expires. Exactly one recovery probe may connect then; success closes the circuit and failure restarts the delay. Results from connections started before the circuit opened cannot close it. Existing healthy pooled connections remain available.
+After that many consecutive connection or setup failures, new attempts raise `CQL::Postgres::CircuitOpen` until the delay expires. One probe may then connect: success closes the circuit, failure restarts the delay. Pooled connections that still work stay available.
 
-The circuit does not retry SQL, cancel existing leases or bound the number of waiting fibers: limit incoming work in the application as well as setting `pool_size` and `checkout_timeout`. `DB.open` rejects the circuit options: use `AsyncEngine` or `EngineSource`. `close` rejects connections still being established; already borrowed connections finish their work and are discarded on return. Run `warm_up` once at startup before serving work.
+The circuit never retries SQL and does not limit waiting fibers, so bound incoming work in the application too. `DB.open` rejects these options: use `AsyncEngine` or `EngineSource`.
 
 ## Setup and Reset Hooks
 

@@ -26,7 +26,7 @@ A column chosen at run time cannot go in a typed block. Compare it on the SQL qu
 
 ## Cache Middleware
 
-`CQL::Cache::Middleware::HTTP` is the handler for Azu, as for any `HTTP::Server`: see [Use Per-Request Caching](../how-to/caching/per-request.md#hook-it-into-your-framework).
+Azu uses `CQL::Cache::Middleware::HTTP`: see [Use Per-Request Caching](../how-to/caching/per-request.md#hook-it-into-your-framework).
 
 | Deprecated | Use | Why |
 | :--- | :--- | :--- |

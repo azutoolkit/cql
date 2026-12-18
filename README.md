@@ -330,12 +330,9 @@ comments in `src/` for each release. There are also [installation notes](docs/in
 ## Project Status
 
 > [!IMPORTANT]
-> CQL is stable and follows semantic versioning: a `1.x` release keeps the public API, and a deprecated name keeps
-> working until the next major version ([deprecations](docs/reference/deprecations.md)). CI releases every merge to
-> `master` that changes code, so pin `~> 1.2` and read the [changelog](CHANGELOG.md) before you upgrade.
-
-The [v1 release review](V1_READINESS.md) records what was audited and tested before 1.0.0, and what your own
-deployment still has to validate.
+> CQL follows semantic versioning. Pin `~> 1.2` and read the [changelog](CHANGELOG.md) before you upgrade;
+> [deprecated names](docs/reference/deprecations.md) last until the next major version. What was tested before 1.0.0
+> is in the [v1 release review](V1_READINESS.md).
 
 ## Contributing
 

@@ -34,7 +34,7 @@ generated-SQL tests cover the broader dialect syntax. See [Tested versions](#tes
 
 ## Tested versions
 
-What CI runs against a live server. Anything else is covered by generated-SQL specs only.
+What CI runs against a live server; the rest is covered by generated-SQL specs.
 
 | Database | Versions | Where |
 | :--- | :--- | :--- |
@@ -44,8 +44,6 @@ What CI runs against a live server. Anything else is covered by generated-SQL sp
 | CockroachDB | 24.3 before a release | the dialect contract |
 | PgBouncer | four configurations before a release | [Poolers](../how-to/postgres-native/tls-and-poolers.md#poolers) |
 | crystal-db | 0.13.1, 0.14.0, 0.15.0 and the latest release | compiled against each on every push and nightly |
-
-PostgreSQL 11 to 18 and other poolers were run by hand with `script/pg-matrix`: see [TLS, poolers and timeouts](../how-to/postgres-native/tls-and-poolers.md).
 
 ## Dialect properties
 
