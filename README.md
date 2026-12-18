@@ -13,13 +13,13 @@ SQLite · PostgreSQL · MySQL · CockroachDB
 [![Crystal ≥ 1.19.1](https://img.shields.io/badge/crystal-%E2%89%A5%201.19.1-000000?logo=crystal)](https://crystal-lang.org/install/)
 [![License: MIT](https://img.shields.io/github/license/azutoolkit/cql)](LICENSE)
 [![Docs on GitBook](https://img.shields.io/badge/docs-GitBook-3884FF?logo=gitbook&logoColor=white)](https://azutopia.gitbook.io/cql)
-[![API reference](https://img.shields.io/badge/API-reference-2E1052)](https://azutoolkit.github.io/cql/)
+[![API reference](https://img.shields.io/badge/API-reference-2E1052)](https://azutoolkit.github.io/cql/api/)
 
 [Documentation](https://azutopia.gitbook.io/cql) ·
 [Tutorials](docs/tutorials/README.md) ·
 [How-to guides](docs/how-to/README.md) ·
 [Reference](docs/reference/README.md) ·
-[API](https://azutoolkit.github.io/cql/) ·
+[API](https://azutoolkit.github.io/cql/api/) ·
 [Examples](examples/README.md) ·
 [Changelog](CHANGELOG.md)
 
@@ -31,16 +31,6 @@ SQLite · PostgreSQL · MySQL · CockroachDB
 
 ## Why CQL
 
-The v1 release candidate continues [PR #65](https://github.com/azutoolkit/cql/pull/65).
-See [the release audit and validation record](V1_READINESS.md) for the tested configurations and remaining
-release gates. The automated release workflow owns the version bump; this branch is not a published v1.0.0.
-
-For the native engine, `connect_failure_threshold=3&connect_retry_delay=1` enables a connection circuit breaker:
-failed connects open it, one probe tests recovery after the delay, and healthy existing connections remain usable.
-It never retries statements. Use `sslmode=verify-full` to verify the PostgreSQL server, and size the pool and query
-timeouts for the application. [Pool configuration](docs/how-to/postgres-native/async-engine.md#pool-options) explains
-the defaults and failure behavior.
-
 - **Mistakes stop the build.** Schemas, models and queries are Crystal code, so a misspelled column or a value of
   the wrong type is a compiler error instead of a runtime one.
 - **Values are always bound.** Every value reaches the database as a parameter, and names that can't be bound, such
@@ -50,6 +40,7 @@ the defaults and failure behavior.
 
 Take a `users` table with a text `name` and an integer `age`. Neither of these lines compiles:
 
+<!-- docs-check: compile-fail -->
 ```crystal
 User.where { nmae == "Ada" }  # misspelled column
 User.where { age == "forty" } # a String compared with an Int32 column
@@ -83,7 +74,7 @@ Add CQL and your database's driver to `shard.yml`, then run `shards install`:
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 0.0.861
+    version: ~> 1.2
   sqlite3: # for SQLite
     github: crystal-lang/crystal-sqlite3
   mysql: # for MySQL; used by the optional cql/mysql integration
@@ -233,7 +224,7 @@ ShopDB = CQL::Schema.new(:shop, DATABASE_URL, CQL::Adapter::Postgres, source: CQ
 | Guide | Covers |
 | :--- | :--- |
 | [Native PostgreSQL Driver](docs/how-to/postgres-native/README.md) | entry points, switching from the `pg` shard |
-| [AsyncEngine and pool options](docs/how-to/postgres-native/async-engine.md) | `pool_size`, health checks, `setup:`/`reset:`, errors |
+| [AsyncEngine and pool options](docs/how-to/postgres-native/async-engine.md) | `pool_size`, health checks, the opt-in connection circuit breaker, `setup:`/`reset:`, errors |
 | [A Schema on the engine's pool](docs/how-to/postgres-native/schema-on-engine.md) | `EngineSource` |
 | [Streaming and pipelining](docs/how-to/postgres-native/streaming-and-pipelining.md) | `stream`, `pipeline`, timeouts |
 | [COPY and binary parameters](docs/how-to/postgres-native/copy-and-binary-params.md) | `copy_in`, `copy_out`, `binary_params=true` |
@@ -332,15 +323,19 @@ need:
 | Explanation | why CQL works the way it does: Active Record, guardrails, performance | [docs/explanation/](docs/explanation/README.md) |
 | Resources | FAQ and contributing | [docs/resources/](docs/resources/README.md) |
 
-Every public type and method is in the [API reference](https://azutoolkit.github.io/cql/), generated from the doc
+Every public type and method is in the [API reference](https://azutoolkit.github.io/cql/api/), generated from the doc
 comments in `src/` for each release. There are also [installation notes](docs/installation.md),
 [runnable examples](examples/README.md) and a [playground](playground/README.md).
 
 ## Project Status
 
 > [!IMPORTANT]
-> CQL is pre-1.0 (`0.0.x`). CI tags and releases every merge to `master`, and a release can change behavior. Read
-> the [changelog](CHANGELOG.md) before you upgrade.
+> CQL is stable and follows semantic versioning: a `1.x` release keeps the public API, and a deprecated name keeps
+> working until the next major version ([deprecations](docs/reference/deprecations.md)). CI releases every merge to
+> `master` that changes code, so pin `~> 1.2` and read the [changelog](CHANGELOG.md) before you upgrade.
+
+The [v1 release review](V1_READINESS.md) records what was audited and tested before 1.0.0, and what your own
+deployment still has to validate.
 
 ## Contributing
 

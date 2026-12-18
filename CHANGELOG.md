@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The API reference moves from <https://azutoolkit.github.io/cql/> to <https://azutoolkit.github.io/cql/api/>. The
+  root is now a start page that links to the guide and the reference, and an address from before the move
+  (`/cql/CQL/Schema.html`) is forwarded.
+- The install snippets in the README and the docs pin `cql` as `~> 1.2`; they still said `0.0.8xx`. CI now fails when
+  a page pins another version than `shard.yml`'s, and a release rewrites the pins when the minor version moves.
+- CI compiles the lines the docs say do not compile and requires the compiler message each one quotes.
 - SQLite: the schema dump and `schema.database` report a lone primary key declared exactly `INTEGER` as `Int64`, the
   width SQLite keeps it in; it was `Int32`. CQL creates every auto-increment key on SQLite as `INTEGER PRIMARY KEY`,
   so this covers keys declared `Int64`, `Int32` or left at the default, and a generated schema file no longer

@@ -53,6 +53,22 @@ class ReleaseContract(unittest.TestCase):
                 self.assertEqual(self.git("tag", "--list"), "v0.0.925")
                 self.assertEqual(self.git("rev-parse", "origin/master"), self.base)
 
+    def test_release_repins_the_docs_install_snippets(self):
+        (self.repo / "script" / "docs").mkdir()
+        shutil.copy2(ROOT / "script" / "docs" / "check_versions.py", self.repo / "script" / "docs" / "check_versions.py")
+        snippet = "```yaml\ndependencies:\n  cql:\n    github: azutoolkit/cql\n    version: {}\n```\n"
+        (self.repo / "shard.yml").write_text("name: cql\nversion: 0.0.925\ncrystal: '>= 1.19.1'\n")
+        (self.repo / "README.md").write_text(snippet.format("~> 0.0"))
+        (self.repo / "NOTES.md").write_text("untracked and not a docs page\n")
+        self.git("add", "shard.yml", "README.md", "script/docs")
+        self.git("commit", "-m", "Docs with an install snippet")
+        self.git("push", "origin", "master")
+        self.run_command("script/release", "1.0.0", "--dry-run")
+        self.assertEqual(self.git("show", "v1.0.0:README.md") + "\n", snippet.format("~> 1.0"))
+        self.assertEqual(self.git("show", "--name-only", "--format=", "v1.0.0").split(),
+                         ["CHANGELOG.md", "README.md", "shard.yml"])
+        self.assertEqual(self.git("status", "--porcelain"), "?? NOTES.md")
+
     def test_initial_v1_dry_run_tags_local_version_without_publishing(self):
         result = self.run_command("script/release", "1.0.0", "--dry-run")
         self.assertIn("dry run: would push", result.stdout)

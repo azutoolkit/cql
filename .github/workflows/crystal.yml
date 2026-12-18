@@ -45,6 +45,7 @@ jobs:
               case "$f" in
                 .github/workflows/*) code=true; docs=true ;;
                 docs/*|script/docs/*|parity/*|script/parity/*) docs=true ;;
+                shard.yml|script/api-docs) code=true; docs=true ;; # script/docs/check_versions.py compares the docs with them
                 spec/*|src/*) code=true; docs=true ;; # parity/features.yml names spec and source files
                 .claude/*|.github/ISSUE_TEMPLATE/*|.github/*.md|LICENSE) ;;
                 */*) code=true ;;
@@ -153,7 +154,8 @@ jobs:
         run: shards install --ignore-crystal-version
       - name: Run tests (SQLite; server dialects are pending without their servers)
         run: script/specs
-  # The checks in script/docs/: links and anchors, navigation and redirects, GitBook markup; and script/parity/.
+  # The checks in script/docs/: links and anchors, navigation and redirects, GitBook markup, the versions the pages
+  # name against shard.yml; and script/parity/.
   docs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
@@ -172,6 +174,10 @@ jobs:
         run: python script/docs/check_nav.py
       - name: Lint GitBook markup
         run: python script/docs/gitbook_lint.py
+      - name: Check the versions the docs name against shard.yml
+        run: python script/docs/check_versions.py
+      - name: Test the docs checks
+        run: python script/docs/test_check_versions.py && python script/docs/test_compile_snippets.py
       - name: Check the ActiveRecord parity tracker and its page
         run: python script/parity/report.py --check
   # Compiles the docs' programs and tutorials, so a page cannot drift from the API.
@@ -257,7 +263,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.semver.outputs.version }}
         run: script/release "$VERSION"
-  # Publishes the API reference (crystal docs) for the release to GitHub Pages: https://azutoolkit.github.io/cql/
+  # Publishes the API reference (crystal docs) for the release to GitHub Pages: https://azutoolkit.github.io/cql/api/
   # Needs Settings > Pages > Source set to "GitHub Actions" once; a workflow token cannot turn Pages on.
   # Both jobs need a status function in `if`: without one, a job is skipped when any job earlier in its chain was
   # skipped, and a release that changed only code skips `docs`, which `release` needs.

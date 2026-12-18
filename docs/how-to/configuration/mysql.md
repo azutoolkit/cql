@@ -6,8 +6,7 @@ description: "Connect to MySQL 8.4 with caching_sha2_password, verified TLS and 
 
 CQL's optional `require "cql/mysql"` entry point supports MySQL 8.4's default
 `caching_sha2_password` authentication. It adds TLS and authentication to the `mysql` shard's existing
-statements, row decoding and crystal-db pool. The integration was introduced in PR #65; use a CQL revision
-that includes it. Requiring only `"cql"` or `"mysql"` does not enable this integration.
+statements, row decoding and crystal-db pool. The integration is part of CQL since 1.0.0. Requiring only `"cql"` or `"mysql"` does not enable this integration.
 
 ## Install the driver
 
