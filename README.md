@@ -13,13 +13,13 @@ SQLite · PostgreSQL · MySQL · CockroachDB
 [![Crystal ≥ 1.19.1](https://img.shields.io/badge/crystal-%E2%89%A5%201.19.1-000000?logo=crystal)](https://crystal-lang.org/install/)
 [![License: MIT](https://img.shields.io/github/license/azutoolkit/cql)](LICENSE)
 [![Docs on GitBook](https://img.shields.io/badge/docs-GitBook-3884FF?logo=gitbook&logoColor=white)](https://azutopia.gitbook.io/cql)
-[![API reference](https://img.shields.io/badge/API-reference-2E1052)](https://azutoolkit.github.io/cql/)
+[![API reference](https://img.shields.io/badge/API-reference-2E1052)](https://azutoolkit.github.io/cql/api/)
 
 [Documentation](https://azutopia.gitbook.io/cql) ·
 [Tutorials](docs/tutorials/README.md) ·
 [How-to guides](docs/how-to/README.md) ·
 [Reference](docs/reference/README.md) ·
-[API](https://azutoolkit.github.io/cql/) ·
+[API](https://azutoolkit.github.io/cql/api/) ·
 [Examples](examples/README.md) ·
 [Changelog](CHANGELOG.md)
 
@@ -40,6 +40,7 @@ SQLite · PostgreSQL · MySQL · CockroachDB
 
 Take a `users` table with a text `name` and an integer `age`. Neither of these lines compiles:
 
+<!-- docs-check: compile-fail -->
 ```crystal
 User.where { nmae == "Ada" }  # misspelled column
 User.where { age == "forty" } # a String compared with an Int32 column
@@ -322,7 +323,7 @@ need:
 | Explanation | why CQL works the way it does: Active Record, guardrails, performance | [docs/explanation/](docs/explanation/README.md) |
 | Resources | FAQ and contributing | [docs/resources/](docs/resources/README.md) |
 
-Every public type and method is in the [API reference](https://azutoolkit.github.io/cql/), generated from the doc
+Every public type and method is in the [API reference](https://azutoolkit.github.io/cql/api/), generated from the doc
 comments in `src/` for each release. There are also [installation notes](docs/installation.md),
 [runnable examples](examples/README.md) and a [playground](playground/README.md).
 

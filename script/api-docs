@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-# Builds the API reference from the doc comments in src/ into DIR (default _site), as published to GitHub Pages.
+# Builds the GitHub Pages site into DIR (default _site): the API reference, from the doc comments in src/, under
+# DIR/api/ (https://azutoolkit.github.io/cql/api/), a root page that sends readers to the guide or the API reference,
+# and a 404 page that forwards addresses from when the reference was at the root (/cql/CQL/Schema.html).
 #
 #   script/api-docs 1.2.1            # CI: the api-docs job in .github/workflows/crystal.yml
-#   script/api-docs 1.2.1 /tmp/api  # preview locally, then open /tmp/api/index.html
+#   script/api-docs 1.2.1 /tmp/site  # preview locally, then open /tmp/site/index.html
 #
 # `crystal docs` renders README.md as the index page, but the README uses GitHub-only markup (alerts, Mermaid), so the
 # build swaps in a short landing page and restores README.md afterwards. Source links point at the vVERSION tag.
@@ -10,6 +12,9 @@ set -euo pipefail
 
 version="${1:?usage: script/api-docs VERSION [DIR]}"
 out="${2:-_site}"
+# Where the guide (docs/) is published. One place to change when it moves.
+guide_url="https://azutopia.gitbook.io/cql"
+site_url="https://azutoolkit.github.io/cql"
 
 landing_page() {
   cat <<EOF
@@ -18,7 +23,7 @@ landing_page() {
 Every public type and method in CQL, generated from the doc comments in \`src/\`.
 
 For tutorials, task guides and explanations, read the guide at
-**[azutopia.gitbook.io/cql](https://azutopia.gitbook.io/cql)**. The source is on
+**[${guide_url#https://}]($guide_url)**. The source is on
 [GitHub](https://github.com/azutoolkit/cql).
 
 ## Where to start
@@ -44,5 +49,62 @@ crystal docs src/cql.cr \
   --project-version="$version" \
   --source-refname="v$version" \
   --source-url-pattern="https://github.com/azutoolkit/cql/blob/%{refname}/%{path}#L%{line}" \
-  --canonical-base-url=https://azutoolkit.github.io/cql/ \
-  -o "$out"
+  --canonical-base-url="$site_url/api/" \
+  -o "$out/api"
+
+page_head() { # $1: title
+  cat <<HTML
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$1</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 1rem/1.6 system-ui, sans-serif; max-width: 38rem; margin: 4rem auto; padding: 0 1.25rem; }
+  a { color: #076f6a; }
+  @media (prefers-color-scheme: dark) { a { color: #3dd2cc; } }
+</style>
+HTML
+}
+
+{
+  page_head "CQL $version"
+  cat <<HTML
+<link rel="canonical" href="$site_url/">
+</head>
+<body>
+<main>
+<h1>CQL $version</h1>
+<p>A type-safe query builder and ORM for Crystal.</p>
+<ul>
+  <li><a href="$guide_url">Guide</a>: tutorials, task guides, reference and design notes</li>
+  <li><a href="api/">API reference</a>: every public type and method</li>
+  <li><a href="https://github.com/azutoolkit/cql">Source on GitHub</a></li>
+</ul>
+</main>
+</body>
+</html>
+HTML
+} >"$out/index.html"
+
+{
+  page_head "Page not found: CQL"
+  cat <<'HTML'
+<meta name="robots" content="noindex">
+<script>
+  // The API reference used to be at the root of this site: /cql/CQL/Schema.html is now /cql/api/CQL/Schema.html.
+  var moved = location.pathname.match(/^\/cql\/(?!api\/)(.+\.html)$/);
+  if (moved) location.replace("/cql/api/" + moved[1] + location.search + location.hash);
+</script>
+</head>
+<body>
+<main>
+<h1>Page not found</h1>
+<p>Try the <a href="/cql/api/">API reference</a> or the <a href="/cql/">start page</a>.</p>
+</main>
+</body>
+</html>
+HTML
+} >"$out/404.html"
