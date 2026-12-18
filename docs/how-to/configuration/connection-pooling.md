@@ -40,6 +40,7 @@ puts CQL.config.full_db_url
 
 ## Set the pool in a `Schema.define` URI
 
+<!-- docs-check: new-program -->
 ```crystal
 # Schema.define ignores CQL.config; the pool options are query parameters
 AppDB = CQL::Schema.define(

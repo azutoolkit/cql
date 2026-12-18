@@ -12,6 +12,7 @@ description: "Add validations, callbacks and transactions, seed sample data, pri
 
 Inside `class User`, below the associations:
 
+<!-- docs-check: in="class User" -->
 ```crystal
   # Predicates: presence, required, size, match, eq, gt, gte, lt, lte, in, exclude,
   # confirmation, accept, uniqueness; message: "..." replaces the default text
@@ -24,6 +25,7 @@ Inside `class User`, below the associations:
 
 Inside `class Post` in `src/models/post.cr`, below the associations:
 
+<!-- docs-check: in="class Post" -->
 ```crystal
   validate :title, presence: true, size: 1..200
   validate :content, presence: true
@@ -72,6 +74,7 @@ save! raised: username must have a size of 3..50,email must match the pattern /\
 
 Inside `class User`, below the validations:
 
+<!-- docs-check: in="class User" -->
 ```crystal
   # save runs: before_validation, the validate rules, after_validation, before_save,
   # before_create or before_update, after_create or after_update, after_save.
@@ -90,6 +93,7 @@ Inside `class User`, below the validations:
 
 Inside `class Post`, below the validations:
 
+<!-- docs-check: in="class Post" -->
 ```crystal
   before_save :clean_title
   after_save :notify_subscribers

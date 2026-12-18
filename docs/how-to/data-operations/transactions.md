@@ -95,6 +95,10 @@ returns gets `CQL::Postgres::TransactionAborted` from the native driver at COMMI
 
 ## Skip a Duplicate and Go On
 
+<!-- docs-check: setup
+emails = ["ada@example.com"]
+-->
+
 ```crystal
 AppDB.transaction do
   emails.each do |email|
@@ -117,8 +121,8 @@ The savepoint is what lets the transaction go on, on PostgreSQL in particular.
 {% tab title="SQLite and PostgreSQL" %}
 ```crystal
 AppDB.transaction do
-  AppDB.alter(:users) { add_column :bio, String } # a SAVEPOINT inside the transaction
-  AppDB.update.table(:users).set(bio: "").commit  # an exception here also undoes the column
+  AppDB.alter(:users) { add_column :bio, String, null: true } # a SAVEPOINT inside the transaction
+  AppDB.update.table(:users).set(bio: "").commit              # an exception here also undoes the column
 end
 ```
 
@@ -132,7 +136,7 @@ reply or a timeout on PostgreSQL, a disk error on SQLite: the column may exist) 
 {% tab title="MySQL and CockroachDB" %}
 ```crystal
 AppDB.transaction do
-  AppDB.alter(:users) { add_column :bio, String }
+  AppDB.alter(:users) { add_column :bio, String, null: true }
   # CQL::DialectError: MySQL does not support schema changes inside a transaction
 end
 ```
@@ -180,6 +184,25 @@ database role without write privileges, or to a read-only replica.
 {% endhint %}
 
 ## Retry Serialization Failures
+
+<!-- docs-check: setup
+AppDB.table :accounts do
+  primary :id, Int64, auto_increment: true
+  bigint :balance_cents
+end
+
+class Account
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :accounts
+  property balance_cents : Int64
+
+  def initialize(@balance_cents : Int64)
+  end
+end
+
+from_id = 1_i64
+cents = 500_i64
+-->
 
 ```crystal
 AppDB.retrying_transaction(isolation: :serializable) do

@@ -6,6 +6,10 @@ description: "Every error class CQL defines, what raises it, and its message."
 
 CQL's own classes inherit from `CQL::Error < Exception`.
 
+<!-- docs-check: setup
+user = User.new("", "")
+-->
+
 ```crystal
 begin
   user.save!

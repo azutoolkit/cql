@@ -141,9 +141,20 @@ documents_query.where { documents.location.within_distance(0.0, 0.0, Float64::IN
 
 In the typed model DSL, `JSON::Any` columns offer `json_eq` and `json_contains`. `within_distance` is not on the typed columns; reach the column expression with `table_column`:
 
+<!-- docs-check: setup
+class Document
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :documents
+  property data : JSON::Any
+
+  def initialize(@data : JSON::Any)
+  end
+end
+-->
+
 ```crystal
 # Document: a model over documents whose data getter is JSON::Any
-Document.query.where { data.json_eq(["profile", "country"], "US") }
+Document.where { data.json_eq(["profile", "country"], "US") }
 Document.where { Document.table_column(:location).within_distance(-122.4, 37.8, 500) }
 ```
 

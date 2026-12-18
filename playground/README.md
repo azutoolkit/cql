@@ -40,8 +40,8 @@ Section 9's output:
 To see the compile-time checks, uncomment the two lines under section 1 and run again. The build stops with:
 
 ```text
-Author.query.where { agee > 1 }     # Error: undefined local variable or method 'agee' for Author::Columns (with ... yield) and top-level (current scope)
-Author.query.where { age > "old" }  # Error: CQL: cannot compare a Int32 column with String using `>`; use a Int32 value or another Int32 column
+Author.where { agee > 1 }     # Error: undefined local variable or method 'agee' for Author::Columns (with ... yield) and top-level (current scope)
+Author.where { age > "old" }  # Error: CQL: cannot compare a Int32 column with String using `>`; use a Int32 value or another Int32 column
 ```
 
 ## `postgres_async_demo.cr`

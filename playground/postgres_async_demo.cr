@@ -80,7 +80,7 @@ puts "orders of at least 25.00: #{big.inspect}"
 
 # --- 4. Model hydration ---------------------------------------------------------
 section 4, "ActiveRecord models, no extra mapping code"
-orders = Order.query.where(status: "open").order_by(cents: :asc).using(engine).to_a
+orders = Order.where(status: "open").order_by(cents: :asc).using(engine).to_a
 puts orders.map { |order| "#{order.customer}: #{order.cents}" }.join(", ")
 
 # --- 5. Concurrency ---------------------------------------------------------------
@@ -127,7 +127,7 @@ begin
 rescue ex
   puts "rolled back: #{ex.message}"
 end
-puts "statuses: #{Order.query.order_by(id: :asc).using(engine).to_a.map { |order| "#{order.customer}=#{order.status}" }.join(", ")}"
+puts "statuses: #{Order.order_by(id: :asc).using(engine).to_a.map { |order| "#{order.customer}=#{order.status}" }.join(", ")}"
 
 # Per-transaction options and savepoints. `synchronous_commit: false` is a SET LOCAL: the commit returns before the
 # WAL reaches disk, so a server crash can lose it (never corrupt it). Fine for recomputable data, not for payments.
@@ -138,7 +138,7 @@ engine.transaction(isolation: :serializable, synchronous_commit: false) do |tx|
     raise DB::Rollback.new
   end
 end
-puts "after a rolled-back savepoint: #{Order.query.where(customer: "ada").using(engine).to_a.map(&.status).join}"
+puts "after a rolled-back savepoint: #{Order.where(customer: "ada").using(engine).to_a.map(&.status).join}"
 
 # --- 8. Typed errors ----------------------------------------------------------------
 section 8, "Server errors arrive typed, without the offending values"

@@ -21,16 +21,8 @@ On an existing table, add it in a migration; the default fills the existing rows
 {% code title="db/migrations/20260115_add_version_to_users.cr" %}
 ```crystal
 class AddVersionToUsers < CQL::Migration(20260115)
-  def up
-    schema.alter :users do
-      add_column :version, Int32, default: 1, null: false
-    end
-  end
-
-  def down
-    schema.alter :users do
-      remove_column :version
-    end
+  def change
+    add_column :users, :version, Int32, default: 1, null: false
   end
 end
 ```

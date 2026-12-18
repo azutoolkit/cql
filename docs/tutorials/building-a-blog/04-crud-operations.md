@@ -65,6 +65,14 @@ Created 3 users, 3 categories, 4 posts, 2 comments
 
 Add to `src/crud.cr`:
 
+<!-- docs-check: setup
+alice = User.find_by!(username: "alice")
+bob = User.find_by!(username: "bob")
+jane = User.find_by!(username: "jane")
+intro = Post.find_by!(title: "Getting Started with Crystal")
+tech = Category.find_by!(name: "Technology")
+-->
+
 ```crystal
 puts User.find(alice.id!).try(&.username) # find: nil when missing
 puts User.find_by(email: "jane@example.com").try(&.display_name)
@@ -109,7 +117,7 @@ puts "Published this week: #{recent}"
 # Through associations
 puts "Alice wrote #{alice.posts.count} posts; the intro has #{intro.comments.all.size} comments"
 puts "Tech posts: #{Post.where(category_id: tech.id!, published: true).count}"
-by_alice = Post.query.joins(:user) { user.username == "alice" }.to_a
+by_alice = Post.joins(:user) { user.username == "alice" }.to_a
 puts "Joined on author: #{by_alice.map(&.title)}"
 ```
 

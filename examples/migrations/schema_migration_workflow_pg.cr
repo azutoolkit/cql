@@ -30,53 +30,39 @@ config = CQL::MigratorConfig.new(
 migrator = AppDB.migrator(config)
 
 # Step 3: Define Migrations
+# Each migration describes itself once, in `change`; the rollback is derived from it. The messages differ by
+# direction, so they sit in `reversible`.
 # Migration 1: Create initial users table
 class CreateUsersTable < CQL::Migration(1)
-  def up
-    puts "📄 Migration 1: Creating users table..."
+  def change
+    reversible { |dir| dir.up { puts "📄 Migration 1: Creating users table..." } }
 
-    # Note: Since this is the first migration, we need to create the table
-    # In the base schema, then alter it
-    schema.table :users do
+    create_table :users do
       primary :id, Int32
       column :name, String
       column :email, String
       timestamps
     end
 
-    # Create the table in the database
-    schema.users.create!
-  end
-
-  def down
-    puts "📄 Migration 1 (rollback): Dropping users table..."
-    schema.users.drop!
+    reversible { |dir| dir.down { puts "📄 Migration 1 (rollback): Dropping users table..." } }
   end
 end
 
 # Migration 2: Add email index
 class AddEmailIndex < CQL::Migration(2)
-  def up
-    puts "📄 Migration 2: Adding email index..."
-    schema.alter :users do
-      add_index :email, unique: true, name: "email_idx"
-    end
-  end
-
-  def down
-    puts "📄 Migration 2 (rollback): Dropping email index..."
-    schema.alter :users do
-      remove_index name: "email_idx"
-    end
+  def change
+    reversible { |dir| dir.up { puts "📄 Migration 2: Adding email index..." } }
+    add_index :users, :email, unique: true, name: "email_idx"
+    reversible { |dir| dir.down { puts "📄 Migration 2 (rollback): Dropping email index..." } }
   end
 end
 
 # Migration 3: Create posts table with foreign key
 class CreatePostsTable < CQL::Migration(3)
-  def up
-    puts "📄 Migration 3: Creating posts table..."
+  def change
+    reversible { |dir| dir.up { puts "📄 Migration 3: Creating posts table..." } }
 
-    schema.table :posts do
+    create_table :posts do
       primary :id, Int32
       column :title, String
       column :content, String
@@ -84,32 +70,19 @@ class CreatePostsTable < CQL::Migration(3)
       timestamps
 
       # Include foreign key constraint during table creation (SQLite compatible)
-      foreign_key [:user_id], references: :users, references_columns: [:id]
+      foreign_key :user_id, references: :users
     end
 
-    schema.posts.create!
-  end
-
-  def down
-    puts "📄 Migration 3 (rollback): Dropping posts table..."
-    schema.posts.drop!
+    reversible { |dir| dir.down { puts "📄 Migration 3 (rollback): Dropping posts table..." } }
   end
 end
 
 # Migration 4: Add published column to posts
 class AddPublishedToPosts < CQL::Migration(4)
-  def up
-    puts "📄 Migration 4: Adding published column to posts..."
-    schema.alter :posts do
-      add_column :published, Bool, default: false
-    end
-  end
-
-  def down
-    puts "📄 Migration 4 (rollback): Removing published column from posts..."
-    schema.alter :posts do
-      remove_column :published
-    end
+  def change
+    reversible { |dir| dir.up { puts "📄 Migration 4: Adding published column to posts..." } }
+    add_column :posts, :published, Bool, null: true, default: false
+    reversible { |dir| dir.down { puts "📄 Migration 4 (rollback): Removing published column from posts..." } }
   end
 end
 
@@ -127,7 +100,7 @@ def demonstrate_workflow(migrator : CQL::Migrator)
   # Drop and recreate all tables for a clean start
   begin
     # Try to drop tables if they exist (ignore errors if they don't exist)
-    ["posts", "users", "schema_migrations"].each do |table|
+    ["posts", "users", "cql_schema_migrations"].each do |table|
       AppDB.exec("DROP TABLE IF EXISTS #{table} CASCADE") rescue nil
     end
   rescue ex
@@ -329,7 +302,7 @@ ensure
 
   # Clean up database tables
   begin
-    ["posts", "users", "schema_migrations"].each do |table|
+    ["posts", "users", "cql_schema_migrations"].each do |table|
       AppDB.exec("DROP TABLE IF EXISTS #{table} CASCADE") rescue nil
     end
     puts "Database tables cleaned up!"

@@ -215,13 +215,13 @@ puts "  • #{user3}"
 puts "\n📊 Testing Cached Find Operations"
 
 # Test cached find with performance measurement
-start_time = Time.monotonic
+start_time = Time.instant
 MockUser.cache_find(user1.id.not_nil!)
-first_find_time = Time.monotonic - start_time
+first_find_time = Time.instant - start_time
 
-start_time = Time.monotonic
+start_time = Time.instant
 MockUser.cache_find(user1.id.not_nil!)
-second_find_time = Time.monotonic - start_time
+second_find_time = Time.instant - start_time
 
 puts "🔍 First cache_find (#{user1.id}): #{first_find_time.total_milliseconds.round(2)}ms"
 puts "🔍 Second cache_find (#{user1.id}): #{second_find_time.total_milliseconds.round(2)}ms (cached)"
@@ -275,7 +275,7 @@ stats_result = fragment_cache.cache_fragment(
   ["user:#{user1.id}", "statistics"]
 ) do
   # Simulate expensive computation
-  sleep(0.05)
+  sleep(0.05.seconds)
   active_count = MockUser.where({"active" => true}).size
   total_count = MockUser.count
   {
@@ -290,7 +290,7 @@ puts "✓ First call completed (expensive computation)"
 puts "  Result: #{stats_result}"
 
 # Second call should be cached
-start_time = Time.monotonic
+start_time = Time.instant
 cached_stats = fragment_cache.cache_fragment(
   "user_statistics",
   {"user_id" => user1.id.not_nil!.as(DB::Any)},
@@ -298,7 +298,7 @@ cached_stats = fragment_cache.cache_fragment(
 ) do
   "This shouldn't execute!"
 end
-cache_time = Time.monotonic - start_time
+cache_time = Time.instant - start_time
 
 puts "✓ Second call from cache (#{cache_time.total_milliseconds.round(2)}ms)"
 puts "  Result: #{cached_stats == stats_result ? "✓ Same data" : "❌ Different data"}"

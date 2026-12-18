@@ -3,6 +3,10 @@
 `beautify.cr` defines `Beautify`, the console helpers that the blog app and several examples print with. It is not a
 program: require it and include the module.
 
+<!-- docs-check: setup
+require "cql/examples/utilities/beautify"
+-->
+
 ```crystal
 require "../utilities/beautify" # from a file in examples/<dir>/
 include Beautify

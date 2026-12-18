@@ -45,7 +45,7 @@ end
 # Picks the CockroachDB adapter from the cockroachdb:// scheme; no registration needed
 engine = CQL::Postgres::AsyncEngine.connect("cockroachdb://app:secret@crdb.internal:26257/app?pool_size=10")
 engine.adapter # => CQL::Adapter::CockroachDB
-User.query.where(active: true).using(engine).to_a
+User.where(active: true).using(engine).to_a
 ```
 
 See [AsyncEngine and pool options](../postgres-native/async-engine.md).

@@ -86,8 +86,8 @@ The reader keeps the record it read while both columns stay the same; `reload_co
 ## Preload and Join Them
 
 ```crystal
-Comment.query.preload(:commentable).to_a # comments, then one statement per model they name
-Post.query.preload(:comments).to_a
+Comment.preload(:commentable).to_a # comments, then one statement per model they name
+Post.preload(:comments).to_a
 Post.joins(:comments).where { comments.body == "Nice" }.to_a # joins on the id and the type
 ```
 

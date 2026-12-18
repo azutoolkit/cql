@@ -107,13 +107,13 @@ Run `CQL_VALIDATE_SCHEMA_MAPPINGS=1 crystal spec` to compare every model's prope
 Name the key column with `primary_key:` (default `:id`, always a Symbol literal); both `id` (`id!`, `id?`, `id=`) and the declared column name (`label_no`, `label_no!`, `label_no?`, `label_no=`) then read and write it:
 
 ```crystal
-table :labels do      # in AppDB
-  primary :label_no, Int32
+AppDB.table :labels do
+  primary :label_no, Int64
   text :name
 end
 
 class Label
-  include CQL::ActiveRecord::Model(Int32)
+  include CQL::ActiveRecord::Model(Int64)
   db_context AppDB, :labels, primary_key: :label_no
   # also: db_context table: :labels, primary_key: :label_no
   #       db_context schema: AppDB, primary_key: :label_no
@@ -128,16 +128,16 @@ end
 Label.primary_key_column                # => :label_no
 label = Label.create!(name: "Fragile")
 label.id                                # => 1
-label.label_no                          # => 1 (label.label_no! => 1 : Int32)
+label.label_no                          # => 1 (label.label_no! => 1 : Int64)
 Label.find!(99)                         # DB::NoResultsError: No records found with label_no=99
 
 # Hashes name real columns; where_primary_key names the key for you
 Label.where(label_no: 1).all            # where(id: 1) would look for a column called id
-Label.query.where_primary_key([1, 2]).all
+Label.where_primary_key([1, 2]).all
 # In the typed DSL and partial selects, both the declared column name and id map to the key:
-Label.query.where { label_no == 1 }.order_by(label_no: :desc).all
-Label.query.where { id == 1 }.order_by(id: :desc).all
-Label.query.select(:label_no, :name).first!.label_no  # => 1
+Label.where { label_no == 1 }.order_by(label_no: :desc).all
+Label.where { id == 1 }.order_by(id: :desc).all
+Label.select(:label_no, :name).first!.label_no  # => 1
 
 # A number of another width is converted (Int32 into an Int64 attribute, an integer into a Float64 one);
 # an integer that does not fit raises OverflowError, and UUID text fills a UUID attribute. Any other value of
@@ -167,7 +167,7 @@ changes when it is saved, so put a record in a `Set` or use it as a hash key aft
 copy = User.find!(user.id!)
 copy.name = "changed"
 copy == user               # => true
-User.new("a", "a@example.com") == User.new("a", "a@example.com") # => false for a class model
+User.new == User.new         # => false for a class model
 ```
 
 ## See Also

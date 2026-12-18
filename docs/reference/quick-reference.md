@@ -29,7 +29,7 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
     column :age, Int32, default: 0
     column :active, Bool, default: true
     timestamps
-    index [:email], unique: true
+    index :email, unique: true
   end
 
   table :posts do
@@ -112,7 +112,7 @@ class Post
   property title : String = ""
   property published : Bool = false
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User
   many_to_many :tags, Tag, join_through: PostTag
 
   def initialize(@title : String = "", @user_id : Int64? = nil) # used by user.posts.create(title:)
@@ -184,9 +184,9 @@ User.where(active: true).exists?           # Bool
 User.where(active: true).order(created_at: :desc).limit(10).offset(10).all
 User.where { age > 18 }.all                # typed columns, checked at compile time
 User.where { (age >= 18) & (active == true) }.all
-User.where { name.like("G%") }.all
+User.where { name.starts_with("G") }.all
 User.where("lower(email) = ?", "grace@example.com").all
-User.query.joins(:posts) { posts.published == true }.order_by(created_at: :desc).select(:id, :name).to_a
+User.joins(:posts) { posts.published == true }.order_by(created_at: :desc).select(:id, :name).to_a
 User.page(2, per_page: 20)                 # Array(User)
 User.preload(:posts).all                   # has_many, belongs_to, has_one
 User.where(active: true).pluck { email }    # Array(String), typed from the model
@@ -271,21 +271,16 @@ AppDB.query.from(:users).where(name: "Ada").to_sql(for: CQL::Adapter::Postgres) 
 
 ```crystal
 class CreateUsers < CQL::Migration(20250125001401)
-  def up
-    schema.table :users do
+  def change
+    create_table :users do
       primary :id, Int64, auto_increment: true
       column :name, String
       column :email, String
       column :age, Int32, default: 0
       column :active, Bool, default: true
       timestamps
-      index [:email], unique: true
+      index :email, unique: true
     end
-    schema.users.create!
-  end
-
-  def down
-    schema.users.drop!
   end
 end
 

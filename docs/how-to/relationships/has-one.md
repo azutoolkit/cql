@@ -15,10 +15,9 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
 
   table :profiles do
     primary :id, Int64, auto_increment: true
-    column :user_id, Int64, null: true
+    references :user, null: true, index: false
     column :bio, String, default: ""
-    foreign_key [:user_id], references: :users, references_columns: [:id]
-    index [:user_id], unique: true   # one profile per user
+    index :user_id, unique: true   # one profile per user
   end
 end
 
@@ -39,13 +38,14 @@ class Profile
   property user_id : Int64?          # nilable even when the column is NOT NULL
   property bio : String = ""
 
-  belongs_to :user, User, :user_id
+  belongs_to :user, User
 
   def initialize(@bio : String = "")
   end
 end
 ```
 
+<!-- docs-check: skip reason="three alternative declarations of the same association; a model takes one (each checked by hand)" -->
 ```crystal
 has_one :profile, Profile                  # foreign key user_id: owner name + _id (Blog::User -> user_id)
 has_one :profile, Profile, :owner_id       # or foreign_key: :owner_id
@@ -92,6 +92,33 @@ user.clear_profile                       # => Bool, sets user_id to nil and save
 `create_profile`, `build_profile` and the writer need a saved user. With `autosave: true` the writer and
 `build_profile` hold the profile instead (`create_profile`, which inserts at once, still raises `UnsavedRecord` on a
 new user), and `save` saves it after the user, in the same transaction, pointed at the user's new id:
+
+<!-- docs-check: setup
+require "cql"
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    column :name, String
+  end
+  table :profiles do
+    primary :id, Int64, auto_increment: true
+    column :user_id, Int64, null: true
+    column :bio, String, default: ""
+  end
+end
+class Profile
+  include CQL::ActiveRecord::Model(Int64)
+  property user_id : Int64?
+  property bio : String = ""
+  def initialize(@bio : String = "")
+  end
+end
+class User
+  property name : String = ""
+  def initialize(@name : String = "")
+  end
+end
+-->
 
 ```crystal
 class User

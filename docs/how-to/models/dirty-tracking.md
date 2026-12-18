@@ -87,6 +87,7 @@ The saved values are what this record last loaded or saved. After a rolled-back 
 
 ## Combine With Other Modules
 
+<!-- docs-check: new-program -->
 ```crystal
 class User
   include CQL::ActiveRecord::Model(Int64)

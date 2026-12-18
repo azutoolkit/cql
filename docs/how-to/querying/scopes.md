@@ -33,6 +33,11 @@ end
 
 ## Use Scopes
 
+<!-- docs-check: setup
+user = User.find!(1)
+params = {} of String => String
+-->
+
 ```crystal
 Post.published.count                      # SELECT COUNT(*) FROM posts WHERE posts.published = ?
 Post.popular(100).count                   # ... WHERE posts.views_count >= ?
@@ -70,6 +75,13 @@ A plain class method like this starts a chain but cannot follow other query meth
 `default_scope` adds its conditions, order or anything else to every query of the model, `find` included. The block
 runs on the relation each time a query starts, so it may read the current time; several apply in the order declared:
 
+<!-- docs-check: setup
+class Post
+  property user_id : Int64?
+end
+-->
+
+<!-- docs-check: new-program -->
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)

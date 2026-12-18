@@ -13,7 +13,7 @@ AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3
     column :name, String
     column :email, String
     column :deleted_at, Time, null: true
-    index [:deleted_at]               # every query filters on it
+    index :deleted_at                 # every query filters on it
   end
 end
 
@@ -88,6 +88,16 @@ User.only_deleted.where { deleted_at < 1.year.ago }.all.each(&.force_delete!)
 ## Cascade to Associations
 
 `delete!` and `force_delete!` apply each association's `dependent:` strategy, as a hard delete does (see [When the Parent Is Deleted](../relationships/has-many.md#when-the-parent-is-deleted)):
+
+<!-- docs-check: setup
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::SoftDeletable
+
+  property post_id : Int64 = 0
+end
+post = Post.find!(1)
+-->
 
 ```crystal
 class Post

@@ -46,14 +46,18 @@ session.id      # => UUID?
 session.id!     # => UUID, raises if the record has no id yet; id= takes a UUID
 
 Session.find!(session.id!)
-Session.query.where { id == session.id! }.all            # binds the UUID as text
-Session.query.where { id.in([session.id!, UUID.random]) }.all # each UUID bound as text
+Session.where { id == session.id! }.all            # binds the UUID as text
+Session.where { id.in([session.id!, UUID.random]) }.all # each UUID bound as text
 Session.find_or_create_by(token: "abc")
 ```
 
 `CQL_VALIDATE_SCHEMA_MAPPINGS=1` accepts a `UUID` getter against a `String` column (see [Dump and Validate Your Schema](../migrations/schema-dump-and-validation.md)).
 
 When a UUID primary key column is not named `id`, pass `primary_key:` to `db_context` — CQL generates both the model accessors (`organization_id`, `organization_id!`) and the typed query column (`where { organization_id == ... }`) automatically:
+
+<!-- docs-check: setup
+org_id = UUID.random
+-->
 
 ```crystal
 struct BillingAccount
@@ -64,7 +68,7 @@ struct BillingAccount
   getter state : String
 end
 
-account = BillingAccount.query.where { organization_id == org_id }.first!
+account = BillingAccount.where { organization_id == org_id }.first!
 account.organization_id! # => UUID
 ```
 {% endtab %}
@@ -73,7 +77,7 @@ account.organization_id! # => UUID
 A ULID sorts by creation time, so new rows sort after old ones. Use `Model(String)`:
 
 ```crystal
-table :events do      # in AppDB
+AppDB.table :events do
   primary :id, String, auto_increment: false # ULID stored as text
   text :event_type
   timestamps

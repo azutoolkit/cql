@@ -92,8 +92,8 @@ class Post
   property created_at : Time?
   property updated_at : Time?
 
-  belongs_to :user, User, :user_id
-  belongs_to :category, Category, :category_id
+  belongs_to :user, User
+  belongs_to :category, Category
   has_many :comments, Comment, :post_id
 
   def initialize(@title : String, @content : String, @user_id : Int64,
@@ -140,8 +140,8 @@ class Comment
   property created_at : Time?
   property updated_at : Time?
 
-  belongs_to :post, Post, :post_id
-  belongs_to :user, User, :user_id
+  belongs_to :post, Post
+  belongs_to :user, User
 
   def initialize(@content : String, @post_id : Int64, @user_id : Int64? = nil)
   end
@@ -190,7 +190,7 @@ end
 ```
 {% endcode %}
 
-The migrator now runs on `AppSchema` too, because it knows the existing tables. Later migrations that alter or drop a table need that: on the empty `AppDB`, `schema.alter :posts` and `schema.posts.drop!` raise `CQL::UnknownTableError` ("Schema ... declares no table :posts ...").
+The migrator now runs on `AppSchema` too, because it knows the existing tables. Later migrations that alter a table need that: on the empty `AppDB`, `change_table :posts` raises `CQL::UnknownTableError` ("Schema ... declares no table :posts ...").
 
 Associations may name a model that is required later, such as `User` naming `Post`. CQL checks every `belongs_to` and `has_many` once all files are loaded, and reports a missing target model, or a foreign key whose type does not match the target's primary key, as a compile-time error.
 {% endstep %}
@@ -263,7 +263,7 @@ The ID grows on each run.
 
 | Declaration | Adds | Use |
 | :--- | :--- | :--- |
-| `belongs_to :user, User, :user_id` | `post.user`, a `User?` | `post.user.try(&.full_name)` |
+| `belongs_to :user, User` | `post.user`, a `User?` | `post.user.try(&.full_name)` |
 | `has_many :posts, Post, :user_id` | `user.posts`, a collection scoped to the user | `user.posts.all` (an `Array(Post)`), `user.posts.count` (a `COUNT(*)` query) |
 
 To filter one user's posts in the database, query the model: `Post.where(user_id: user.id!, published: true).all`.

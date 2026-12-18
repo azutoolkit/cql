@@ -145,7 +145,8 @@ settings before relying on them.
 | Script | Does | Run by |
 | --- | --- | --- |
 | `docs/check_links.py`, `docs/check_nav.py`, `docs/gitbook_lint.py` | check links and anchors, the docs navigation and redirects, and GitBook markup | the `docs` CI job |
-| `docs/compile_snippets.py` | compiles the programs and tutorials in `README.md` and `docs/`, and requires each line of a `compile-fail` block to be refused with the quoted message | the `docs-snippets` CI job |
+| `docs/compile_snippets.py` | compiles every Crystal block and tutorial in `README.md`, `docs/`, `examples/` and `playground/` (a block is compiled, skipped with a reason, or `compile-fail`: each line refused with the quoted message); warnings fail | the `docs-snippets` CI job |
+| `examples-check` | compiles every program in `examples/` and `playground/`; warnings fail | the `docs-snippets` CI job |
 | `docs/check_versions.py` | fails when a page pins another `cql` version than `shard.yml`'s, names a `0.0.N` version or another Crystal floor; `--write` repins | the `docs` CI job; `script/release` |
 | `release VERSION [--dry-run]` | sets `shard.yml`, moves `[Unreleased]` under the version, commits, tags that commit, publishes the GitHub release | the `release` CI job on `master` |
 | `api-docs VERSION [DIR]` | builds the Pages site: the API reference from the doc comments in `src/` under `api/`, a start page and a 404 page that forwards the old addresses | the `api-docs` CI job, before the Pages deploy |

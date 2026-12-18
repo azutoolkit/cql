@@ -20,7 +20,7 @@ engine = CQL::Postgres::AsyncEngine.connect(
 ## Run Statements
 
 ```crystal
-User.query.where(active: true).using(engine).to_a
+User.where(active: true).using(engine).to_a
 AppDB.query.from(:users).select(:name).where("age > ?", 18).using(engine).all(as: String) # ... WHERE age > $1
 AppDB.insert.into(:users).values(name: "Ada", email: "ada@example.com").using(engine).commit
 
@@ -130,7 +130,7 @@ end
 ```crystal
 engine.transaction do |tx|
   AppDB.insert.into(:users).values(name: "Grace", email: "grace@example.com").using(tx).commit
-  User.query.where(name: "Grace").using(tx).to_a
+  User.where(name: "Grace").using(tx).to_a
 end
 # Commits when the block returns; rolls back and re-raises when it raises.
 # raise DB::Rollback.new rolls back quietly, and transaction returns nil.

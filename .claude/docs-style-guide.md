@@ -141,16 +141,27 @@ python3 script/docs/gitbook_lint.py     # frontmatter and GitBook blocks (this g
 python3 script/docs/compile_snippets.py docs/how-to/configuration/cockroachdb.md   # compiles the page's programs
 ```
 
-`compile_snippets.py` compiles every block that requires `cql`, with the untitled blocks after it, and replays each
-tutorial: titled files are written in order and each `crystal src/x.cr` the page shows is compiled. A program that
-uses `AppDB` or `User` without defining them gets a small prelude. An HTML comment on the line before a block steers
-it: `<!-- docs-check: skip -->` leaves out a fragment that cannot compile, `<!-- docs-check: new-program -->` starts an
-alternative as its own program, and `<!-- docs-check: run -->` runs a tutorial's shell block, for a step that generates
-a file a later step needs. Blocks marked `# ❌` or holding a bare `...` line are left out on their own.
+`compile_snippets.py` compiles **every** Crystal block; a compiler warning (a deprecated call) fails too. A page's
+blocks form one program in page order, and a block that requires `cql` starts a new one. A program that names `AppDB`,
+`User`, `Post`, `Comment` or `Profile` without defining `AppDB` gets a prelude with them. Tutorials are replayed: titled
+files are written in order, each `crystal src/x.cr` the page shows is compiled, and an untitled block is compiled after
+the project's entry file. An HTML comment on the line before a block steers it:
+
+| Marker | Use |
+| --- | --- |
+| `<!-- docs-check: setup` ... `-->` (several lines) | Hidden Crystal the examples assume: extra tables, models, variables. |
+| `<!-- docs-check: in="class User" -->` | The block shows only lines of a class body. |
+| `<!-- docs-check: new-program -->` | The block starts an alternative. |
+| `<!-- docs-check: skip reason="..." -->` | Cannot be compiled; the reason is required. |
+| `<!-- docs-check: run -->` | Run a tutorial's shell block (a step that generates a file a later step needs). |
+
+Add context with a hidden setup; do not rewrite a correct example to make it self-contained.
 
 `<!-- docs-check: compile-fail -->` above a block means no line of it compiles: each line must be refused with the
 message the page quotes, in its trailing comment or in the `Error: ` lines of a `text` block right after (`...` skips
 text). Keep lines that fail only at run time in another block.
+`<!-- docs-check: compile-fail-block -->` is for an error that takes the whole block to show: the block must be refused
+with the quoted message (the `text` block's `Error: ` lines, or the last trailing comment).
 
 Install snippets pin `cql` as `~> MAJOR.MINOR` of `shard.yml`; `script/docs/check_versions.py` checks it and the
 release rewrites the pins when the minor version moves, so never edit them by hand for a release.

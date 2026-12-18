@@ -6,6 +6,32 @@ description: "Combine conditions, subqueries, aggregates, grouping, joins and ra
 
 ## Chain Conditions
 
+<!-- docs-check: setup
+require "cql/decimal"
+
+class User
+  property role : String = "member"
+end
+
+class Post
+  property published : Bool = false
+  property views_count : Int64 = 0
+  property status : String = "draft"
+  property year : Int32 = 2026
+  property category_id : Int64?
+end
+
+class Product
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :products
+  property category : String
+  property price : BigDecimal
+
+  def initialize(@category : String, @price : BigDecimal)
+  end
+end
+-->
+
 ```crystal
 Post.where(published: true)
   .where { views_count > 100 }

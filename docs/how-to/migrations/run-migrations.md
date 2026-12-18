@@ -148,8 +148,7 @@ migrator.applied_migrations.max_of?(&.version) || 0 # current version
 migrator.last.try(&.name)                           # => "CreateComments", the last recorded one
 
 migrator.applied_migrations.each { |record| puts "#{record.version} #{record.name}" }
-migrator.print_pending_migrations                   # table of pending migrations
-migrator.print_applied_migrations
+migrator.print_status                               # one table: ✔ applied, ⏱ pending, ? applied with no class loaded
 ```
 
 ## Write a Migration Command
@@ -159,27 +158,23 @@ migrator.print_applied_migrations
 require "./database"
 require "../db/migrations/*"
 
-migrator = AppDB.migrator(CQL::MigratorConfig.new(
+config = CQL::MigratorConfig.new(
   schema_file_path: "src/schemas/app_schema.cr",
   schema_name: :AppSchema,
   auto_sync: ENV["APP_ENV"]? != "production"
-))
+)
 
-case ARGV[0]?
-when "up"      then migrator.up
-when "status"  then puts "Applied: #{migrator.applied_migrations.size}, pending: #{migrator.pending_migrations.size}"
-when "version" then puts migrator.applied_migrations.max_of?(&.version) || 0
-else                abort "Usage: crystal src/migrate.cr up|status|version"
-end
+# the URL and adapter AppDB is defined with
+exit CQL::Tasks.run(ARGV, ENV["DATABASE_URL"], CQL::Adapter::Postgres, config: config) { AppDB }
 ```
 {% endcode %}
 
 ```bash
-crystal src/migrate.cr up
-crystal src/migrate.cr status    # Applied: 5, pending: 0
+crystal src/migrate.cr migrate
+crystal src/migrate.cr status    # one row per migration: ✔ applied, ⏱ pending
 ```
 
-[Rollback Migrations](rollback.md) adds a `rollback` command.
+[Rollback Migrations](rollback.md) uses its `rollback` task; [Run Database Tasks](database-tasks.md#run-the-tasks-from-the-command-line) lists them all.
 
 ## Deploy One Migration at a Time
 

@@ -109,6 +109,26 @@ model's table, so the relation's conditions and order, including those added bef
 subquery's rows; the subquery must select the model's columns. `from` replaces the FROM clause and the select list:
 call it before `joins` and `select` (a relation that already joins raises `ArgumentError`). `with_recursive` stays on `CQL::Query`:
 
+<!-- docs-check: setup
+AppDB.table :orders do
+  primary :id, Int64, auto_increment: true
+  bigint :customer_id
+  float :total
+  boolean :paid, default: false
+end
+
+class Order
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :orders
+  property customer_id : Int64
+  property total : Float64
+  property paid : Bool = false
+
+  def initialize(@customer_id : Int64, @total : Float64)
+  end
+end
+-->
+
 ```crystal
 top = Order.order_by(total: :desc).limit(100)
 Order.from(top).where(paid: true).order_by(total: :asc).to_a
