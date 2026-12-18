@@ -50,6 +50,7 @@ CQL.configure { |config| config.ssl.mode = "verify-full"; config.ssl.ca_path = "
 
 `CQL::Schema.define` ignores `CQL.config`, so SSL is whatever the URI says:
 
+<!-- docs-check: new-program -->
 ```crystal
 AppDB = CQL::Schema.define(
   :app,

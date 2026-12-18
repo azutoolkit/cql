@@ -6,6 +6,10 @@ description: "Undo applied migrations: the newest one, several, or everything ne
 
 ## Roll Back the Newest Migrations
 
+<!-- docs-check: setup
+migrator = AppDB.migrator
+-->
+
 ```crystal
 migrator.applied_migrations.map(&.version).sort  # => [1, 2, 3, 4, 5]
 
@@ -64,6 +68,17 @@ The rollback of a `change` reads the schema the same way, as the migration left 
 
 Once a migration has run in production, take it back with a new migration, not by editing or deleting the old
 one. `revert` undoes a whole migration, or the changes written in its block:
+
+<!-- docs-check: setup
+class CreateTags < CQL::Migration(8)
+  def change
+    create_table :tags do
+      primary :id, Int64, auto_increment: true
+      text :name
+    end
+  end
+end
+-->
 
 {% code title="db/migrations/009_remove_tags.cr" %}
 ```crystal

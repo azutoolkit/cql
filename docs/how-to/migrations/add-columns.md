@@ -99,6 +99,10 @@ transaction. If `email` is unique, addresses that differ only in case collide; f
 
 ## Add a Column With a Collation, a Comment or a Timestamp Precision
 
+<!-- docs-check: setup
+schema = AppDB
+-->
+
 ```crystal
 schema.alter :users do
   add_column :nickname, String, collation: "C", comment: "shown in lists"

@@ -101,6 +101,43 @@ inside the example raises `CQL::DialectError`.
 
 ## Empty the Tables
 
+<!-- docs-check: setup
+AppDB.table :posts do
+  primary :id, Int64, auto_increment: true
+  bigint :user_id, null: true
+  text :title
+  text :body
+  text :slug, default: ""
+end
+AppDB.table :comments do
+  primary :id, Int64, auto_increment: true
+  bigint :post_id
+end
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :users
+  property name : String
+  property email : String
+  def initialize(@name : String, @email : String)
+  end
+end
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+  property user_id : Int64?
+  property title : String
+  property body : String
+  property slug : String = ""
+  def initialize(@title : String, @body : String)
+  end
+end
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :comments
+  property post_id : Int64
+end
+-->
+
 ```crystal
 Spec.before_each do
   AppDB.comments.truncate!   # SQLite: DELETE FROM comments; PostgreSQL and MySQL: TRUNCATE TABLE comments
@@ -120,6 +157,7 @@ User.delete_all
 
 ## Use SQLite Files, Not :memory:
 
+<!-- docs-check: skip reason="defines the constant TestDB twice, as a bad/good pair; each definition checked by hand" -->
 ```crystal
 # ❌ Every connection gets its own empty :memory: database
 TestDB = CQL::Schema.define(:test_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3::memory:") do

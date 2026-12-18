@@ -6,6 +6,12 @@ description: "Split results into numbered pages with limit and offset, or with t
 
 ## Page a Query
 
+<!-- docs-check: setup
+class Post
+  property published : Bool = false
+end
+-->
+
 ```crystal
 page, per_page = 2, 10
 

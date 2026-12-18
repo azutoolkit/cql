@@ -92,6 +92,32 @@ comment.clear_post                     # post_id = nil (InvalidAssociation with 
 `autosave: true` lets the writer take a post that is not saved yet; `save` then saves the post first, in the
 comment's transaction, and writes its new id as `post_id`:
 
+<!-- docs-check: setup
+require "cql"
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    column :title, String
+  end
+  table :comments do
+    primary :id, Int64, auto_increment: true
+    column :body, String
+    column :post_id, Int64, null: true
+  end
+end
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  property title : String = ""
+  def initialize(@title : String = "")
+  end
+end
+class Comment
+  property body : String = ""
+  def initialize(@body : String = "", @post_id : Int64? = nil)
+  end
+end
+-->
+
 ```crystal
 class Comment
   include CQL::ActiveRecord::Model(Int64)
@@ -125,6 +151,22 @@ it. A polymorphic `belongs_to` does not autosave.
 ## Keep a Count in the Parent
 
 `counter_cache:` keeps the number of comments in a column of the post, so showing it runs no `COUNT`:
+
+<!-- docs-check: setup
+require "cql"
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    column :title, String
+    integer :comments_count, default: 0
+  end
+  table :comments do
+    primary :id, Int64, auto_increment: true
+    column :post_id, Int64, null: true
+  end
+end
+post = Post.find!(1)
+-->
 
 ```crystal
 class Post
@@ -180,6 +222,7 @@ The post must declare the column as a non-nil `Int32` or `Int64`, or the program
 `touch:` sets a time column of the post whenever one of its comments is written, so the post's `updated_at` (a cache
 key, a "last activity" column) follows its comments:
 
+<!-- docs-check: new-program -->
 ```crystal
 class Comment
   include CQL::ActiveRecord::Model(Int64)
@@ -209,6 +252,7 @@ parent. `counter_cache:` and `touch:` can be used together.
 
 ## Rely on Compile-Time Checks
 
+<!-- docs-check: compile-fail-block -->
 ```crystal
 class Reply
   include CQL::ActiveRecord::Model(Int64)

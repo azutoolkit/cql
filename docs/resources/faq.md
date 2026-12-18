@@ -32,6 +32,7 @@ A new record has no id until it is saved. `CQL::ActiveRecord::Model(Int64)` prov
 
 Mark it with `DB::Field(ignore: true)`. CQL leaves it out of `INSERT` and `UPDATE`, and it is `nil` on records it reads:
 
+<!-- docs-check: in="class User" -->
 ```crystal
 @[DB::Field(ignore: true)]
 property remember_token : String?

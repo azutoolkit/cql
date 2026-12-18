@@ -12,6 +12,93 @@ the first captured stack. Stack capture is off by default and the detector retai
 mode the stack belongs to the monitoring worker, so use synchronous monitoring when investigating an application
 call site. This does not make full query building or row materialization allocation-free.
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+    boolean :active, default: false
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    integer :comments_total, default: 0
+    bigint :user_id
+  end
+  table :comments do
+    primary :id, Int64, auto_increment: true
+    text :body
+    bigint :post_id
+    bigint :author_id, null: true
+  end
+  table :profiles do
+    primary :id, Int64, auto_increment: true
+    text :bio, null: true
+    bigint :user_id
+  end
+end
+
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :users
+  property name : String
+  property active : Bool = false
+  has_many :posts, Post, foreign_key: :user_id
+  has_one :profile, Profile, foreign_key: :user_id
+
+  def initialize(@name : String)
+  end
+end
+
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+  property title : String
+  property comments_total : Int32 = 0
+  property user_id : Int64
+  belongs_to :user, User, foreign_key: :user_id
+  has_many :comments, Comment, foreign_key: :post_id
+
+  def initialize(@title : String, @user_id : Int64)
+  end
+end
+
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :comments
+  property body : String
+  property post_id : Int64
+  property author_id : Int64?
+  belongs_to :author, User, foreign_key: :author_id
+
+  def initialize(@body : String, @post_id : Int64, @author_id : Int64? = nil)
+  end
+end
+
+class Profile
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :profiles
+  property bio : String?
+  property user_id : Int64
+
+  def initialize(@user_id : Int64, @bio : String? = nil)
+  end
+end
+
+require "spec"
+
+module Factory
+  def self.post : Post
+    Post.create!(title: "Post", user_id: 1_i64)
+  end
+end
+
+schema = AppDB
+-->
+
 ```crystal
 # ❌ 1 query for the posts, then 1 query per post on first access to post.user
 posts = Post.all

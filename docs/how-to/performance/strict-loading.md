@@ -8,6 +8,65 @@ description: "Make records refuse to read an association that was not preloaded,
 
 Records read through a **`strict_loading`** relation raise `CQL::StrictLoadingViolationError` when code reads an association that was not preloaded:
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+    boolean :active, default: false
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    bigint :user_id
+  end
+  table :profiles do
+    primary :id, Int64, auto_increment: true
+    text :bio, null: true
+    bigint :user_id
+  end
+  table :audit_entries do
+    primary :id, Int64, auto_increment: true
+  end
+end
+
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :users
+  property name : String
+  property active : Bool = false
+  has_many :posts, Post, foreign_key: :user_id
+  has_one :profile, Profile, foreign_key: :user_id
+
+  def initialize(@name : String)
+  end
+end
+
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+  property title : String
+  property user_id : Int64
+  belongs_to :user, User, foreign_key: :user_id
+
+  def initialize(@title : String, @user_id : Int64)
+  end
+end
+
+class Profile
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :profiles
+  property bio : String?
+  property user_id : Int64
+
+  def initialize(@user_id : Int64, @bio : String? = nil)
+  end
+end
+-->
+
 ```crystal
 posts = Post.strict_loading.all
 posts.first.user

@@ -8,6 +8,157 @@ The examples use a `User` with `name`, `email`, `role`, `status : String`, `age 
 
 ## Filter with Bare Column Names
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+    text :email
+    text :role
+    text :status
+    integer :age
+    float :score, null: true
+    timestamps
+  end
+  table :profiles do
+    primary :id, Int64, auto_increment: true
+    text :country
+    bigint :user_id, null: true
+    bigint :author_id, null: true
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    bigint :views_count, default: 0
+    bigint :user_id, null: true
+    bigint :author_id, null: true
+  end
+  table :tasks do
+    primary :id, Int64, auto_increment: true
+    text :status
+    float :score, null: true
+  end
+  table :authors do
+    primary :id, Int64, auto_increment: true
+    text :name
+  end
+  table :tags do
+    primary :id, Int64, auto_increment: true
+    text :name
+    bigint :post_id
+  end
+  table :comments do
+    primary :id, Int64, auto_increment: true
+    text :body
+    bigint :post_id
+  end
+  table :votes do
+    primary :id, Int64, auto_increment: true
+    bigint :comment_id
+  end
+end
+
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :users
+  property name : String
+  property email : String
+  property role : String
+  property status : String
+  property age : Int32
+  property score : Float64?
+  property created_at : Time?
+  property updated_at : Time?
+  has_many :posts, Post, foreign_key: :user_id
+  has_one :profile, Profile, foreign_key: :user_id
+
+  def initialize(@name : String, @email : String, @role : String, @status : String, @age : Int32)
+  end
+end
+
+class Author
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :authors
+  property name : String
+  has_one :profile, Profile, foreign_key: :author_id
+  has_many :posts, Post, foreign_key: :author_id
+
+  def initialize(@name : String)
+  end
+end
+
+class Profile
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :profiles
+  property country : String
+  property user_id : Int64?
+  property author_id : Int64?
+
+  def initialize(@country : String)
+  end
+end
+
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+  property title : String
+  property views_count : Int64 = 0
+  property user_id : Int64?
+  property author_id : Int64?
+  belongs_to :user, User, foreign_key: :user_id
+  belongs_to :author, Author, foreign_key: :author_id
+  has_many :tags, Tag, foreign_key: :post_id
+  has_many :comments, Comment, foreign_key: :post_id
+
+  def initialize(@title : String)
+  end
+end
+
+class Tag
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :tags
+  property name : String
+  property post_id : Int64
+
+  def initialize(@name : String, @post_id : Int64)
+  end
+end
+
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :comments
+  property body : String
+  property post_id : Int64
+  belongs_to :post, Post, foreign_key: :post_id
+  has_many :votes, Vote, foreign_key: :comment_id
+
+  def initialize(@body : String, @post_id : Int64)
+  end
+end
+
+class Vote
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :votes
+  property comment_id : Int64
+
+  def initialize(@comment_id : Int64)
+  end
+end
+
+class Task
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :tasks
+  property status : String
+  property score : Float64?
+
+  def initialize(@status : String)
+  end
+end
+-->
+
 ```crystal
 User.query.where { (age >= 18) & (status == "active") }
 # ... WHERE (users.age >= ?) AND (users.status = ?)   params: [18, "active"]

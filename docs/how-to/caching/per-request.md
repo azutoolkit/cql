@@ -6,6 +6,67 @@ description: "Count the statements each HTTP request runs so that repeated queri
 
 ## See What It Tracks
 
+<!-- docs-check: setup
+session_user_id = 1_i64
+request = HTTP::Request.new("GET", "/")
+
+def handle(request)
+end
+
+def legacy_lookup
+end
+
+class MyApp
+  include HTTP::Handler
+
+  def call(context)
+  end
+end
+
+def before_all(&block : HTTP::Server::Context ->)
+end
+
+def after_all(&block : HTTP::Server::Context ->)
+end
+
+module Azu
+  class App
+    class_getter default = new
+    getter default_handlers = [] of HTTP::Handler
+
+    def start(handlers : Array(HTTP::Handler))
+    end
+  end
+end
+
+module Lucky
+  abstract class Action
+    macro before(method)
+    end
+
+    macro after(method)
+    end
+  end
+end
+
+module Amber::Pipe
+  class Base
+    include HTTP::Handler
+
+    def call(context : HTTP::Server::Context)
+    end
+  end
+end
+
+class ApplicationController
+  macro before_action(method)
+  end
+
+  macro after_action(method)
+  end
+end
+-->
+
 ```crystal
 CQL::Cache::RequestQueryCacheHelper.start_request("req-123")  # clears tracked statements and starts tracking
 
@@ -76,6 +137,7 @@ end
 {% endtab %}
 
 {% tab title="SpiderGazelle" %}
+<!-- docs-check: in="class ApplicationController" -->
 ```crystal
 # In a controller
 include CQL::Cache::Middleware::SpiderGazelle

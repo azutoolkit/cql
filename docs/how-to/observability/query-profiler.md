@@ -178,6 +178,10 @@ puts CQL::Performance.report("csv")
 
 ## Track Statements CQL Does Not Run
 
+<!-- docs-check: setup
+legacy_db = DB.open("sqlite3://./legacy.db")
+-->
+
 ```crystal
 name = CQL::Performance.track("SELECT name FROM users WHERE id = ?", [1_i64] of DB::Any) do
   legacy_db.query_one("SELECT name FROM users WHERE id = ?", 1, as: String)

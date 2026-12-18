@@ -27,14 +27,73 @@ Optimize CQL database operations by minimizing network round trips (**`preload`*
 
 Reading an association inside a loop sends one query per record. **`preload`** loads it for every record with one extra query.
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+    text :email
+    integer :age, null: true
+    boolean :active, default: false
+    boolean :processed, default: false
+    timestamps
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    boolean :published, default: false
+    bigint :user_id
+  end
+  table :comments do
+    primary :id, Int64, auto_increment: true
+    bigint :post_id
+  end
+  table :profiles do
+    primary :id, Int64, auto_increment: true
+    bigint :user_id
+  end
+  table :orders do
+    primary :id, Int64, auto_increment: true
+    bigint :customer_id
+    integer :total
+  end
+end
+
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+  property title : String
+  property published : Bool = false
+  property user_id : Int64
+  belongs_to :user, User, foreign_key: :user_id
+
+  def initialize(@title : String, @user_id : Int64)
+  end
+end
+
+class Profile
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :profiles
+  property user_id : Int64
+
+  def initialize(@user_id : Int64)
+  end
+end
+
+schema = AppDB
+user = User.find!(1)
+last_id = 20_i64
+-->
+
 ```crystal
 # ❌ N+1: 1 query for posts + 1 query per post
-posts = Post.all
-posts.each { |post| puts post.user.try(&.name) }
+Post.all.each { |post| puts post.user.try(&.name) }
 
 # ✅ 2 queries: posts, then SELECT ... FROM users WHERE users.id IN (?, ?, ...)
-posts = Post.preload(:user).all
-posts.each { |post| puts post.user.try(&.name) }
+Post.preload(:user).all.each { |post| puts post.user.try(&.name) }
 
 # ✅ One extra query per association (has_many, belongs_to, has_one)
 users = User.preload(:posts, :profile).all
@@ -124,6 +183,10 @@ counts = AppDB.query
 
 ## 5. Bulk Ingestion
 
+<!-- docs-check: setup
+rows = [{name: "Ada", email: "ada@example.com"}]
+-->
+
 ```crystal
 # ❌ One INSERT per row
 rows.each { |row| User.create!(**row) }
@@ -146,6 +209,24 @@ class User
   include CQL::ActiveRecord::DirtyTracking
 end
 ```
+
+<!-- docs-check: setup
+class User
+  db_context AppDB, :users
+  property name : String = ""
+  property email : String = ""
+  property age : Int32?
+  property active : Bool = false
+  property processed : Bool = false
+  property created_at : Time?
+  property updated_at : Time?
+  has_many :posts, Post, foreign_key: :user_id
+  has_one :profile, Profile, foreign_key: :user_id
+
+  def initialize(@name : String, @email : String)
+  end
+end
+-->
 
 {% hint style="info" %}
 Bulk writes skip validations and callbacks. Rows per statement default to `max_bind_params / columns`; pass `batch_size:` to change it. `delete_all` deletes record by record when the model has destroy callbacks, `dependent:` or `many_to_many`.

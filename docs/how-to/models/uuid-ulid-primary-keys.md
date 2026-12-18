@@ -55,6 +55,10 @@ Session.find_or_create_by(token: "abc")
 
 When a UUID primary key column is not named `id`, pass `primary_key:` to `db_context` — CQL generates both the model accessors (`organization_id`, `organization_id!`) and the typed query column (`where { organization_id == ... }`) automatically:
 
+<!-- docs-check: setup
+org_id = UUID.random
+-->
+
 ```crystal
 struct BillingAccount
   include CQL::ActiveRecord::Model(UUID)
@@ -73,7 +77,7 @@ account.organization_id! # => UUID
 A ULID sorts by creation time, so new rows sort after old ones. Use `Model(String)`:
 
 ```crystal
-table :events do      # in AppDB
+AppDB.table :events do
   primary :id, String, auto_increment: false # ULID stored as text
   text :event_type
   timestamps

@@ -50,6 +50,9 @@ class Post
   property title : String = ""
 
   many_to_many :tags, Tag, join_through: PostTag
+
+  def initialize(@title : String = "")
+  end
 end
 
 class Tag
@@ -64,6 +67,7 @@ class Tag
 end
 ```
 
+<!-- docs-check: skip reason="redeclares :tags of the block above with its options spelled out; a model takes one (checked by hand)" -->
 ```crystal
 many_to_many :tags, Tag, join_through: PostTag,   # or the snake_case symbol :post_tag
   foreign_key: :post_id,                          # default: owner name + _id, without namespace
@@ -94,6 +98,47 @@ Linking needs both records saved, or `UnsavedRecord` is raised (with `autosave: 
 With `autosave: true`, `build` and `<<` work on a new post, and `<<` takes a new tag; `save` saves the tags waiting
 in `post.tags.built` after the post, writes their join rows, and saves the loaded tags that changed, all in one
 transaction:
+
+<!-- docs-check: setup
+require "cql"
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    column :title, String
+  end
+  table :tags do
+    primary :id, Int64, auto_increment: true
+    column :name, String
+  end
+  table :post_tags do
+    primary :id, Int64, auto_increment: true
+    column :post_id, Int64
+    column :tag_id, Int64
+  end
+end
+class PostTag
+  include CQL::ActiveRecord::Model(Int64)
+  property post_id : Int64?
+  property tag_id : Int64?
+  belongs_to :post, Post, :post_id
+  belongs_to :tag, Tag, :tag_id
+end
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  property title : String = ""
+  def initialize(@title : String = "")
+  end
+end
+class Tag
+  include CQL::ActiveRecord::Model(Int64)
+  property name : String = ""
+  many_to_many :posts, Post, join_through: PostTag
+  def initialize(@name : String = "")
+  end
+end
+crystal = Tag.create!(name: "Crystal")
+orm = Tag.create!(name: "ORM")
+-->
 
 ```crystal
 class Post

@@ -6,6 +6,14 @@ description: "Find the error your migration raised, then apply its fix."
 
 Check which migrations have run first, as in [Check Status](../migrations/run-migrations.md#check-status). SQLite messages below come from SQLite. PostgreSQL errors go through CQL's native driver, which prints a fixed title for SQLSTATE classes whose server text can quote values; the server's own text is in `server_message`:
 
+<!-- docs-check: setup
+AppDB.table :partial_table do
+  primary :id, Int64, auto_increment: true
+end
+schema = AppDB
+migrator = AppDB.migrator
+-->
+
 ```crystal
 begin
   migrator.up

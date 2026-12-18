@@ -6,6 +6,84 @@ description: "Change one record with save, write columns directly with update!, 
 
 ## Change Attributes and Save
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+    text :email
+    integer :age, null: true
+    boolean :active, default: false
+    text :status, default: "pending"
+    text :role, default: "user"
+    boolean :retired, default: false
+    text :tier, null: true
+    timestamp :last_seen_at, null: true
+    timestamps
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    bigint :user_id
+    integer :views_count, default: 0
+    integer :views, default: 0
+    integer :stock, default: 0
+    integer :comments_count, default: 0
+    integer :flags, default: 0
+    boolean :published, default: false
+    boolean :flagged, default: false
+    timestamps
+  end
+end
+
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :users
+  property name : String
+  property email : String
+  property age : Int32?
+  property active : Bool = false
+  property status : String = "pending"
+  property role : String = "user"
+  property retired : Bool = false
+  property tier : String?
+  property last_seen_at : Time?
+  property created_at : Time?
+  property updated_at : Time?
+  has_many :posts, Post, foreign_key: :user_id
+
+  def initialize(@name : String, @email : String)
+  end
+end
+
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+  property title : String
+  property user_id : Int64
+  property views_count : Int32 = 0
+  property views : Int32 = 0
+  property stock : Int32 = 0
+  property comments_count : Int32 = 0
+  property flags : Int32 = 0
+  property published : Bool = false
+  property flagged : Bool = false
+  property created_at : Time?
+  property updated_at : Time?
+  belongs_to :user, User, foreign_key: :user_id
+
+  def initialize(@title : String, @user_id : Int64)
+  end
+end
+
+ids = [1_i64, 2_i64]
+a = Post.find!(1)
+b = Post.find!(2)
+-->
+
 ```crystal
 user = User.find!(1)
 user.name = "Ada Lovelace"
@@ -41,10 +119,14 @@ User.update!(1, name: "Direct Update")                     # => DB::ExecResult
 
 User.update!(1, age: "31")      # CQL::Error: Invalid type for column age: expected Int32, got String
 User.update!(1, age: 31_i64)    # CQL::Error: Invalid type ... expected Int32, got Int64
-User.update!(1, nickname: "x")  # CQL::UnknownColumnError: Table :users declares no column :nickname ...
 
 user.touch                      # => true; UPDATE users SET updated_at = ? WHERE users.id = ?
 User.touch_all([1_i64, 2_i64])  # => 2
+```
+
+<!-- docs-check: compile-fail -->
+```crystal
+User.update!(1, nickname: "x")  # CQL: User has no column `nickname`. ...
 ```
 
 {% hint style="warning" %}

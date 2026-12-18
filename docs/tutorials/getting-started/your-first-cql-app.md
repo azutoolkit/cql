@@ -270,6 +270,7 @@ end
 
 In `src/models/user.cr`, add below the properties:
 
+<!-- docs-check: in="class User" -->
 ```crystal
   has_many :posts, Post, :user_id
 ```
@@ -310,6 +311,7 @@ Carol has 2 posts: ["My First Post", "Another Post"]
 
 In `src/models/user.cr`, add below `has_many`:
 
+<!-- docs-check: in="class User" -->
 ```crystal
   validate :name, presence: true, size: 1..100
   validate :email, presence: true, match: /@/

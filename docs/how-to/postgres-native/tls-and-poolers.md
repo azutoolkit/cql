@@ -141,6 +141,11 @@ end
 | `deferrable:` | `true` / `false` | `DEFERRABLE`; `ArgumentError` on CockroachDB |
 | `synchronous_commit:` | `true` / `false` / `nil` | `SET LOCAL synchronous_commit` |
 
+<!-- docs-check: setup
+def transfer(tx)
+end
+-->
+
 ```crystal
 engine.transaction do |tx|
   AppDB.insert.into(:users).values(name: "Ada", email: "ada@example.com").using(tx).commit

@@ -8,6 +8,64 @@ description: "Read records and their associations in one joined query with eager
 
 **`eager_load`** reads the records and their associations in one query. Each association is joined with a `LEFT OUTER JOIN`, and CQL builds the owners and their associated records from the same rows:
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+    boolean :active, default: false
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    boolean :published, default: false
+    bigint :user_id
+  end
+  table :profiles do
+    primary :id, Int64, auto_increment: true
+    text :bio, null: true
+    bigint :user_id
+  end
+end
+
+class User
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :users
+  property name : String
+  property active : Bool = false
+  has_many :posts, Post, foreign_key: :user_id
+  has_one :profile, Profile, foreign_key: :user_id
+
+  def initialize(@name : String)
+  end
+end
+
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+  property title : String
+  property published : Bool = false
+  property user_id : Int64
+  belongs_to :user, User, foreign_key: :user_id
+
+  def initialize(@title : String, @user_id : Int64)
+  end
+end
+
+class Profile
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :profiles
+  property bio : String?
+  property user_id : Int64
+
+  def initialize(@user_id : Int64, @bio : String? = nil)
+  end
+end
+-->
+
 ```crystal
 users = User.eager_load(:posts, :profile).order_by(name: :asc).all
 # SELECT users.id, users.name, posts.user_id, posts.id, posts.title, ..., profiles.user_id, profiles.id, ...

@@ -8,6 +8,24 @@ description: "See the SQL and parameters a query will run, render it for another
 
 `to_sql` renders for the schema's dialect and executes nothing. Values are never in the SQL text, only in the parameters:
 
+<!-- docs-check: setup
+QuotedDB = CQL::Schema.define(:quoted_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./quoted.db", quote_identifiers: true) do
+  table :order do
+    primary :id, Int64, auto_increment: true
+  end
+end
+
+class Customer
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :customers
+  property name : String
+  property city : String
+
+  def initialize(@name : String, @city : String)
+  end
+end
+-->
+
 ```crystal
 query = AppDB.query.from(:customers).select(:name).where(city: "Tulum").limit(5)
 

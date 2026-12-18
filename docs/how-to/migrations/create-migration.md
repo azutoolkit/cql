@@ -188,6 +188,10 @@ The exception aborts the rollback; on SQLite and PostgreSQL nothing is reverted.
 
 ## Test a Migration
 
+<!-- docs-check: setup
+require "spec"
+-->
+
 ```crystal
 it "creates and drops users" do
   migrator = AppDB.migrator(CQL::MigratorConfig.new(auto_sync: false)) # leaves the schema file alone

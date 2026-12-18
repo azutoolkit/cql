@@ -95,6 +95,10 @@ returns gets `CQL::Postgres::TransactionAborted` from the native driver at COMMI
 
 ## Skip a Duplicate and Go On
 
+<!-- docs-check: setup
+emails = ["ada@example.com"]
+-->
+
 ```crystal
 AppDB.transaction do
   emails.each do |email|
@@ -180,6 +184,25 @@ database role without write privileges, or to a read-only replica.
 {% endhint %}
 
 ## Retry Serialization Failures
+
+<!-- docs-check: setup
+AppDB.table :accounts do
+  primary :id, Int64, auto_increment: true
+  bigint :balance_cents
+end
+
+class Account
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :accounts
+  property balance_cents : Int64
+
+  def initialize(@balance_cents : Int64)
+  end
+end
+
+from_id = 1_i64
+cents = 500_i64
+-->
 
 ```crystal
 AppDB.retrying_transaction(isolation: :serializable) do

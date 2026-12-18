@@ -107,7 +107,7 @@ Run `CQL_VALIDATE_SCHEMA_MAPPINGS=1 crystal spec` to compare every model's prope
 Name the key column with `primary_key:` (default `:id`, always a Symbol literal); both `id` (`id!`, `id?`, `id=`) and the declared column name (`label_no`, `label_no!`, `label_no?`, `label_no=`) then read and write it:
 
 ```crystal
-table :labels do      # in AppDB
+AppDB.table :labels do
   primary :label_no, Int32
   text :name
 end
@@ -167,7 +167,7 @@ changes when it is saved, so put a record in a `Set` or use it as a hash key aft
 copy = User.find!(user.id!)
 copy.name = "changed"
 copy == user               # => true
-User.new("a") == User.new("a") # => false for a class model
+User.new == User.new         # => false for a class model
 ```
 
 ## See Also

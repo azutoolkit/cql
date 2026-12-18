@@ -6,6 +6,19 @@ description: "Filter model queries with hash conditions, typed blocks and SQL fr
 
 ## Match Values
 
+<!-- docs-check: setup
+class User
+  property role : String?
+  property deleted_at : Time?
+end
+
+class Post
+  property published : Bool = false
+end
+
+user = User.find!(1)
+-->
+
 ```crystal
 User.where(active: true).all
 # SELECT users.id, ... FROM users WHERE users.active = ?

@@ -15,6 +15,45 @@ description: "Cache expensive results and rendered fragments in a memory or Redi
 
 CQL caches nothing on its own: wrap the call whose result you want to keep.
 
+<!-- docs-check: setup
+require "cql"
+require "sqlite3"
+
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    text :name
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    text :title
+    boolean :published, default: false
+    timestamps
+  end
+end
+
+class Post
+  property title : String
+  property published : Bool = false
+  property created_at : Time?
+  property updated_at : Time?
+
+  def initialize(@title : String, @published : Bool = false)
+  end
+end
+
+sql = "SELECT name FROM users WHERE id = ?"
+params = [1_i64] of DB::Any
+
+def render_sidebar(user_id) : String
+  ""
+end
+
+def render_nav : String
+  ""
+end
+-->
+
 ```crystal
 titles = CQL::Cache::Cache.with_cache("homepage_titles", 1.minute) do
   Post.where(published: true).all.map(&.title)  # runs only on a miss; the value is stored as JSON

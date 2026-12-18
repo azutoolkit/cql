@@ -61,6 +61,11 @@ cache = CQL::Cache::RedisCache.new(config)  # command_timeout (default 5 s) boun
 
 ## Read and Write
 
+<!-- docs-check: setup
+report_json = "{}"
+post_json = "{}"
+-->
+
 ```crystal
 cache = CQL::Cache::Cache.cache_store
 

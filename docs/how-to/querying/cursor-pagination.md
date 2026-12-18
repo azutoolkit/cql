@@ -6,6 +6,16 @@ description: "Page through large or changing result sets by filtering past the l
 
 ## Use the Built-in Helpers
 
+<!-- docs-check: setup
+class Post
+  property published : Bool = false
+  property views_count : Int64 = 0
+end
+
+last_seen_id = 20_i64
+first_seen_id = 1_i64
+-->
+
 ```crystal
 Post.after_cursor(last_seen_id, limit: 20)
 # ... WHERE posts.id > ? ORDER BY posts.id ASC LIMIT ?

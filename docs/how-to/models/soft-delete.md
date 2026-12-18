@@ -89,6 +89,16 @@ User.only_deleted.where { deleted_at < 1.year.ago }.all.each(&.force_delete!)
 
 `delete!` and `force_delete!` apply each association's `dependent:` strategy, as a hard delete does (see [When the Parent Is Deleted](../relationships/has-many.md#when-the-parent-is-deleted)):
 
+<!-- docs-check: setup
+class Comment
+  include CQL::ActiveRecord::Model(Int64)
+  include CQL::ActiveRecord::SoftDeletable
+
+  property post_id : Int64 = 0
+end
+post = Post.find!(1)
+-->
+
 ```crystal
 class Post
   include CQL::ActiveRecord::Model(Int64)

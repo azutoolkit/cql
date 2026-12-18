@@ -45,6 +45,7 @@ class Post
 end
 ```
 
+<!-- docs-check: skip reason="three alternative declarations of the same association; a model takes one (each checked by hand)" -->
 ```crystal
 has_many :posts, Post                     # foreign key user_id: owner name + _id (Blog::User -> user_id)
 has_many :posts, Post, :author_id         # or foreign_key: :author_id
@@ -89,6 +90,14 @@ CQL finds that `belongs_to` when the program compiles: the one on `Post` whose f
 and that leads back to `User`. When none or several fit (a post with both `author_id` and `editor_id` pointing at
 users), nothing is set; name it, or turn it off:
 
+<!-- docs-check: setup
+class Post
+  property editor_id : Int64?
+  belongs_to :editor, User, :editor_id
+end
+-->
+
+<!-- docs-check: in="class User" -->
 ```crystal
 has_many :reviewed, Post, foreign_key: :editor_id, inverse_of: :editor  # sets post.editor
 has_many :drafts, Post, foreign_key: :user_id, inverse_of: false        # sets nothing
@@ -100,6 +109,10 @@ with `cache: false` fails to compile. Posts read through a relation (`user.posts
 (naming `inverse_of:` on a struct fails to compile).
 
 ## Add Posts
+
+<!-- docs-check: setup
+post = Post.find!(1)
+-->
 
 ```crystal
 user = User.create!(name: "Ada")   # the parent must be saved, or UnsavedRecord is raised
@@ -120,6 +133,34 @@ user.insert_posts_all([{title: "Fourth"}, {title: "Fifth"}])  # => 2
 
 With `autosave: true`, `build` works on a new user, and `save` saves the posts built after the user, pointed at its
 new id, in the same transaction, with the loaded posts that changed:
+
+<!-- docs-check: setup
+require "cql"
+AppDB = CQL::Schema.define(:app_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3://./app.db") do
+  table :users do
+    primary :id, Int64, auto_increment: true
+    column :name, String
+  end
+  table :posts do
+    primary :id, Int64, auto_increment: true
+    column :user_id, Int64, null: true
+    column :title, String
+  end
+end
+class Post
+  include CQL::ActiveRecord::Model(Int64)
+  property user_id : Int64?
+  property title : String = ""
+  def initialize(@title : String = "")
+  end
+end
+class User
+  property name : String = ""
+  def initialize(@name : String = "")
+  end
+end
+post = Post.find!(1)
+-->
 
 ```crystal
 class User
@@ -181,6 +222,7 @@ With `dependent: :destroy`, `clear` calls each post's `delete!` in one transacti
 
 To cover the class-level deletes too, let the database cascade, and leave `dependent:` undeclared if it should do the work alone:
 
+<!-- docs-check: in="AppDB.table :posts do" -->
 ```crystal
 foreign_key [:user_id], references: :users, references_columns: [:id], on_delete: :cascade
 ```

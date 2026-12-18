@@ -6,6 +6,10 @@ description: "Stream big results a batch at a time instead of holding them in me
 
 ## Stream Rows
 
+<!-- docs-check: setup
+engine = CQL::Postgres::AsyncEngine.connect("postgres://app:secret@db.internal/app")
+-->
+
 ```crystal
 # A CQL::Query, read through a portal 500 rows per fetch; rows is a DB::ResultSet
 engine.stream(AppDB.query.from(:users).select(:id, :name).where(active: true), fetch_size: 500) do |rows|

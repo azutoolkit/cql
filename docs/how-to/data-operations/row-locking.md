@@ -56,6 +56,22 @@ end
 Relations and model classes take the same `lock` arguments; `lock(false)` drops a lock, for example one a
 `default_scope` adds:
 
+<!-- docs-check: setup
+AppDB.table :jobs do
+  primary :id, Int64, auto_increment: true
+  text :status
+end
+
+class Job
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :jobs
+  property status : String
+
+  def initialize(@status : String)
+  end
+end
+-->
+
 ```crystal
 AppDB.transaction do
   job = Job.where { status == "pending" }.order_by(id: :asc).lock(skip_locked: true).first

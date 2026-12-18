@@ -184,6 +184,10 @@ Methods available inside `schema.table :name do ... end` (and on a `CQL::Table`)
 | **`lock_version(name = :version, as: nil, null: false, default: 1, index: false)`** | `Int32` | Marked as a version column (`version_columns`) for optimistic locking. |
 | **`timestamps(precision: nil)`** | `Time` | `created_at` and `updated_at`, `NOT NULL`, defaulting to the database's current time. |
 
+<!-- docs-check: setup
+schema = AppDB
+-->
+
 ```crystal
 schema.table :posts do
   primary :id, Int64, auto_increment: true # id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY (PostgreSQL)

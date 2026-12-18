@@ -43,6 +43,11 @@ The driver speaks protocol 3.2 with fallback to 3.0, TLS, Unix sockets, SCRAM-SH
 
 ## Switch from the `pg` Shard
 
+<!-- docs-check: setup
+require "cql"
+DATABASE_URL = "postgres://app:secret@db.internal/app"
+-->
+
 ```crystal
 # ❌ the pg shard serves postgres:// URLs if it is required anywhere, before or after cql
 require "pg"

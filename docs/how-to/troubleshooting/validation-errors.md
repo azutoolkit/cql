@@ -44,6 +44,11 @@ CQL::ActiveRecord::Validations::ValidationError: name must be present,email must
 
 `save` returns `false` on an invalid record. `save!` and the instance `create!` raise this instead; it is a `CQL::RecordInvalid`, so `rescue CQL::RecordInvalid` catches it. The message joins the error messages with commas, and `error_fields` lists the failing attributes.
 
+<!-- docs-check: setup
+def redirect_to(record); end
+def render_errors(errors); end
+-->
+
 ```crystal
 if user.save
   redirect_to user

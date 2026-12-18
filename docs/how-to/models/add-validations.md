@@ -31,6 +31,15 @@ Every option (`presence`, `required`, `match`, `size`, `gt`, `in`, `confirmation
 
 Several `validate` calls on one property all apply. `on:` limits a call's rules to one kind of save:
 
+<!-- docs-check: setup
+class User
+  property username : String = ""
+  property slug : String = ""
+  property account_id : Int64 = 0
+end
+-->
+
+<!-- docs-check: in="class User" -->
 ```crystal
 validate :password, presence: true, on: :create # only when save inserts the record
 validate :name, size: 2..50, on: :update        # only when save updates it
@@ -40,6 +49,26 @@ validate :name, size: 2..50, on: :update        # only when save updates it
 
 ## Validate Only Sometimes
 
+<!-- docs-check: setup
+class Event
+  include CQL::ActiveRecord::Model(Int64)
+  db_context AppDB, :posts
+
+  property summary : String?
+  property seats : Int32 = 1
+  property slug : String?
+  property title : String?
+  property starts_at : Time = Time.utc
+  property ends_at : Time = Time.utc
+
+  def published?; true; end
+  def draft?; false; end
+  def priced?; true; end
+  private def within_budget; end
+end
+-->
+
+<!-- docs-check: in="class Event" -->
 ```crystal
 validate :summary, presence: true, if: :published?    # only while published? is true
 validate :seats, gt: 0, unless: :draft?               # not while draft? is true
@@ -52,6 +81,7 @@ validate :title, size: 3..40, allow_blank: true       # nil, "" and "  " pass
 
 ## Check With a Method
 
+<!-- docs-check: in="class Event" -->
 ```crystal
 validate_with :ends_after_start
 validate_with :within_budget, on: :create, if: :priced?
