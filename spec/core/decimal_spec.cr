@@ -454,7 +454,7 @@ describe "decimal columns" do
 
         read = schema.database.columns(:dec_dumped).map { |column| {column.name, column.type, column.precision, column.scale} }
         read.should eq([
-          {"id", "Int32", nil, nil}, {"price", "BigDecimal", 10, 2}, {"weight", "BigDecimal", 8, nil}, {"ratio", "BigDecimal", nil, nil},
+          {"id", "Int64", nil, nil}, {"price", "BigDecimal", 10, 2}, {"weight", "BigDecimal", 8, nil}, {"ratio", "BigDecimal", nil, nil},
         ])
 
         content = CQL::SchemaDump.new(schema).generate_schema_content(:DecDumped, :dec_dumped)

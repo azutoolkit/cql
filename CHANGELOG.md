@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- SQLite: the schema dump and `schema.database` report a lone primary key declared exactly `INTEGER` as `Int64`, the
+  width SQLite keeps it in; it was `Int32`. CQL creates every auto-increment key on SQLite as `INTEGER PRIMARY KEY`,
+  so this covers keys declared `Int64`, `Int32` or left at the default, and a generated schema file no longer
+  disagrees with `Model(Int64)` models. The table itself does not change. A schema file that says
+  `primary :id, Int32` for such a key is reported out of sync: it is rewritten where `auto_sync` is on, otherwise
+  regenerate it. With `CQL_VALIDATE_SCHEMA_MAPPINGS=1`, a `Model(Int32)` over such a key does not match the
+  regenerated file: declare the model `Model(Int64)`.
+
 ## [1.2.1] - 2026-12-18
 
 ### Added

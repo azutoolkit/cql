@@ -39,7 +39,7 @@ describe CQL::Database do
       columns = db.columns(:items)
 
       columns.map(&.name).should eq(["id", "owner_id", "slug", "note", "price", "a"])
-      columns.map(&.type).should eq(["Int32", "Int64", "String", "String", "Int32", "Int32"])
+      columns.map(&.type).should eq(["Int64", "Int64", "String", "String", "Int32", "Int32"])
       columns.select(&.null?).map(&.name).should eq(["note"])
       columns.select(&.primary?).map(&.name).should eq(["id"])
       db.table(:items).column(:note).try(&.default).should eq("'none'")
