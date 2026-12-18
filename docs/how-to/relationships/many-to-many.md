@@ -49,10 +49,10 @@ class Post
 
   property title : String = ""
 
-  many_to_many :tags, Tag, join_through: PostTag
-
   def initialize(@title : String = "")
   end
+
+  many_to_many :tags, Tag, join_through: PostTag
 end
 
 class Tag

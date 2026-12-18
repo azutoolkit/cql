@@ -69,7 +69,7 @@ end
 ```crystal
 users = User.eager_load(:posts, :profile).order_by(name: :asc).all
 # SELECT users.id, users.name, posts.user_id, posts.id, posts.title, ..., profiles.user_id, profiles.id, ...
-# FROM users LEFT JOIN posts ON (posts.user_id = users.id) LEFT JOIN profiles ON (profiles.user_id = users.id)
+# FROM users LEFT JOIN posts ON posts.user_id = users.id LEFT JOIN profiles ON profiles.user_id = users.id
 # ORDER BY users.name ASC
 
 users.each { |user| puts user.posts.size, user.profile.try(&.bio) }  # no query

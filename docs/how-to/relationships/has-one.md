@@ -26,6 +26,9 @@ class User
 
   property name : String = ""
 
+  def initialize(@name : String = "")
+  end
+
   has_one :profile, Profile, dependent: :destroy
 end
 

@@ -82,8 +82,8 @@ user = User.new("", "not-an-email")
 # save returns false for an invalid record and writes nothing
 unless user.save
   user.errors.each { |error| puts "#{error.field}: #{error.message}" }
-  # name: can't be blank
-  # email: is not an email
+  # name: name must be present
+  # email: email must match the pattern /@/
 end
 
 # save! raises instead
