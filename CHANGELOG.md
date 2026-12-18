@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.3] - 2026-12-18
+
 ### Changed
 
 - CI compiles every Crystal example in the README, the docs and the example READMEs, and every program in `examples/`
