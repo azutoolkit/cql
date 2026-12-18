@@ -120,13 +120,11 @@ Inside a request, the counts are that request's. Outside a request, `hits`, `mis
 ## Control Tracking
 
 ```crystal
-CQL::Cache::RequestQueryCacheHelper.enabled = true   # opt in: statements outside any request go to one shared tracker
+CQL::Cache::RequestQueryCacheHelper.enabled = true   # also count statements outside any request, in one shared tracker
 CQL::Cache::RequestQueryCacheHelper.enabled = false  # stop, even for requests still active
 CQL::Cache::RequestQueryCacheHelper.enabled?         # true on a fiber with an active request, or after enabled = true
 CQL::Cache::RequestQueryCacheHelper.clear            # drop the current request's tracked statements, keep its id
 ```
-
-Requests keep their own per-fiber trackers whatever this switch says; it only decides whether statements that belong to no request (a job, a script, a console) are counted, and those share one tracker for the process.
 
 {% hint style="warning" %}
 `end_request` must run on the fiber that called `start_request`. One skipped on an error path keeps tracking on for that fiber, which in `HTTP::Server` serves every request of a keep-alive connection, so end requests in an `ensure` (as `Manual.with_request`, `CQL.with_request_cache` and `Middleware::HTTP` do). The state of a fiber that has died is dropped by a later `start_request` once at least 64 request fibers (or twice as many as are left) have state.

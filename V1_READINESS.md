@@ -5,8 +5,7 @@
 
 ## Status today
 
-What the review established and the documentation still states. Each row links to the page that owns the claim;
-when the two disagree, the page is right and this row is a bug.
+Each row links to the page that owns the claim; when they disagree, the page is right.
 
 | Claim | Current statement |
 | --- | --- |

@@ -148,14 +148,12 @@ it: `<!-- docs-check: skip -->` leaves out a fragment that cannot compile, `<!--
 alternative as its own program, and `<!-- docs-check: run -->` runs a tutorial's shell block, for a step that generates
 a file a later step needs. Blocks marked `# ❌` or holding a bare `...` line are left out on their own.
 
-A block of lines the compiler refuses is checked too. Put `<!-- docs-check: compile-fail -->` above it: each line is
-compiled on its own after the page's program (or `AppDB`/`User`) and must fail with the message the page quotes, which
-is the line's trailing comment or, when a `text` block with one `Error: ` line per code line follows, that line. Write
-`...` for the parts of a message you leave out. Keep lines that compile and fail at run time in a separate block.
+`<!-- docs-check: compile-fail -->` above a block means no line of it compiles: each line must be refused with the
+message the page quotes, in its trailing comment or in the `Error: ` lines of a `text` block right after (`...` skips
+text). Keep lines that fail only at run time in another block.
 
-Install snippets pin `cql` as `~> MAJOR.MINOR` of the version in `shard.yml`; `python3 script/docs/check_versions.py`
-fails on any other pin, on a `0.0.N` version and on a Crystal floor that is not `shard.yml`'s. The release rewrites the
-pins when the minor version moves, so never edit them by hand for a release.
+Install snippets pin `cql` as `~> MAJOR.MINOR` of `shard.yml`; `script/docs/check_versions.py` checks it and the
+release rewrites the pins when the minor version moves, so never edit them by hand for a release.
 
 To check what a snippet prints:
 
