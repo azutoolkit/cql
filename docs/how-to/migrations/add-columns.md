@@ -1,5 +1,5 @@
 ---
-description: "Add columns to an existing table with schema.alter, with defaults, indexes and data backfills."
+description: "Add columns to an existing table with change_table, with defaults, indexes and data backfills."
 ---
 
 # Add Columns
@@ -19,7 +19,7 @@ end
 ```
 {% endcode %}
 
-`add_column` makes nullable columns (`null: true`) unless you pass `null: false`, unlike `column` in a `schema.table`
+`add_column` makes nullable columns (`null: true`) unless you pass `null: false`, unlike `column` in a `create_table`
 block.
 
 | Option | Effect on the `ADD COLUMN` statement |

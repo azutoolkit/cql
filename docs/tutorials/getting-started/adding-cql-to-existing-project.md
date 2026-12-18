@@ -281,7 +281,7 @@ require "./src/models/order"
 <!-- docs-check: in="class User" -->
 ```crystal
 # src/models/user.cr: add below the properties
-  has_many :orders, Order, :user_id
+  has_many :orders, Order
 ```
 
 ```crystal

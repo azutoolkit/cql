@@ -136,11 +136,11 @@ reads columns from that declaration:
 | `rename_column` | yes | raises `CQL::Error` |
 | `remove_column` | yes (SQLite 3.35+) | emits `DROP COLUMN`; the database raises if the column is missing |
 | `change_column :views, Int64` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
-| `foreign_key [...], references: ...` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
+| `add_foreign_key :user_id, references: :users` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
 | `remove_foreign_key :fk_posts_user_id` | `CQL::SQLiteUnsupportedFeatureError` | n/a |
 
 ```sql
--- PostgreSQL, from foreign_key, remove_foreign_key and change_column in schema.alter :posts
+-- PostgreSQL, from add_foreign_key, remove_foreign_key and change_column in schema.alter :posts
 ALTER TABLE posts ADD CONSTRAINT fk_posts_user_id FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE ON UPDATE NO ACTION
 ALTER TABLE posts DROP CONSTRAINT fk_posts_user_id
 ALTER TABLE posts ALTER COLUMN title TYPE BIGINT

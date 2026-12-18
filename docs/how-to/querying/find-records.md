@@ -76,8 +76,8 @@ User.where(email: "ada@example.com").sole   # the one row; DB::NoResultsError fo
 User.find_sole_by(email: "ada@example.com") # where(...).sole
 # take, take! and sole query the database even when the relation is loaded
 
-User.order(created_at: :desc).first   # newest
-User.order(created_at: :asc).last     # newest too: the order reversed, ties to the higher id
+User.order_by(created_at: :desc).first   # newest
+User.order_by(created_at: :asc).last     # newest too: the order reversed, ties to the higher id
 # ... ORDER BY users.created_at DESC, users.id DESC LIMIT ?
 
 User.all                              # => Array(User), a query each time
@@ -182,7 +182,7 @@ The `Symbol` forms name the result type with `as:`:
 ```crystal
 User.where(active: true).pluck(:email, as: String)  # => ["ada@example.com", ...]
 # SELECT users.email FROM users WHERE users.active = ?
-User.order(id: :desc).pick(:id, as: Int64)          # => Int64? (the newest id)
+User.order_by(id: :desc).pick(:id, as: Int64)          # => Int64? (the newest id)
 User.where(active: true).ids                        # => Array(Int64)
 ```
 

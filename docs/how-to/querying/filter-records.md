@@ -161,7 +161,7 @@ The fragment itself must be a literal you wrote; see [Use Raw SQL Fragments Safe
 ## Order, Limit and Count
 
 ```crystal
-User.where(active: true).order(created_at: :desc).limit(10).all
+User.where(active: true).order_by(created_at: :desc).limit(10).all
 # ... WHERE users.active = ? ORDER BY users.created_at DESC LIMIT ?
 
 User.where(active: true).count # SELECT COUNT(*) FROM users WHERE users.active = ?

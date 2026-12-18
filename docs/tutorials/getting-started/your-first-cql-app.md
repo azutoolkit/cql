@@ -222,7 +222,7 @@ class CreatePosts < CQL::Migration(2)
       primary :id, Int64, auto_increment: true
       column :title, String
       column :body, String
-      column :user_id, Int64
+      references :user, on_delete: :cascade # user_id, its index and a foreign key to users
       timestamps
 
       foreign_key :user_id, references: :users, references_columns: :id, on_delete: :cascade
@@ -257,7 +257,7 @@ In `src/models/user.cr`, add below the properties:
 
 <!-- docs-check: in="class User" -->
 ```crystal
-  has_many :posts, Post, :user_id
+  has_many :posts, Post # posts.user_id
 ```
 
 Add to the end of `src/myapp.cr`:

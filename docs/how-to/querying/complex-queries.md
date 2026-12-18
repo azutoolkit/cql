@@ -35,7 +35,7 @@ end
 ```crystal
 Post.where(published: true)
   .where { views_count > 100 }
-  .order(created_at: :desc)
+  .order_by(created_at: :desc)
   .limit(10)
   .all
 # ... WHERE (posts.published = ?) AND (posts.views_count > ?) ORDER BY posts.created_at DESC LIMIT ?
@@ -53,7 +53,7 @@ User.where { User.table_column(:id).in(published_authors) }.all
 # ... WHERE users.id IN (SELECT posts.user_id FROM posts WHERE posts.published = ?)
 
 # Two statements: collect the ids, then bind them (typed columns take an Array)
-author_ids = Post.where(published: true).pluck(:user_id, as: Int64)
+author_ids = Post.where(published: true).pluck { user_id }.compact # user_id : Int64? reads Array(Int64?)
 User.where { id.in(author_ids) }.all  # ... WHERE users.id IN (?, ?, ...)
 ```
 
@@ -66,7 +66,7 @@ Post.where(published: true).sum(:views_count) # SELECT SUM(posts.views_count) FR
 User.where(active: true).avg(:age)          # SELECT AVG(users.age) ...; average is the same
 Post.min(:views_count)                      # min / max read numeric columns
 Post.max(:views_count)
-Post.order(created_at: :asc).first          # the oldest row: order instead of min on a Time column
+Post.order_by(created_at: :asc).first          # the oldest row: order instead of min on a Time column
 Post.calculate(:sum, :views_count)          # the aggregate by name: count, sum, average, minimum, maximum
 ```
 
@@ -114,7 +114,7 @@ top_authors = counts.to_a.sort_by { |(_, posts)| -posts }.first(10)
 ## Order and Deduplicate
 
 ```crystal
-Post.order(published: :desc, created_at: :desc).all
+Post.order_by(published: :desc, created_at: :desc).all
 # ... ORDER BY posts.published DESC, posts.created_at DESC
 
 Post.distinct_values(:category_id, as: Int64)                  # => [1, 2, 3]

@@ -47,7 +47,7 @@ Product.find!(product.id.not_nil!).price # => 0.3, exactly
 ```crystal
 Product.where { price > BigDecimal.new("9.5") }.all # typed block: a BigDecimal
 Product.where(price: "19.99").all                   # keyword and hash forms: decimal text
-Product.order(:price).all                           # ordered as numbers on every database
+Product.order_by(price: :asc).all                           # ordered as numbers on every database
 Product.sum(:price, as: BigDecimal)                 # also avg, min, max; nil over no rows
 Product.update!(product.id.not_nil!, price: "24.50")
 Product.create!(name: "Mug", price: "7.25")

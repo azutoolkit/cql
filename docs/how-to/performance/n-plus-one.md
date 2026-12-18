@@ -189,7 +189,7 @@ def add_comment(post : Post, body : String)
   post.save!
 end
 
-Post.order(comments_total: :desc).limit(10).all  # no COUNT queries
+Post.order_by(comments_total: :desc).limit(10).all  # no COUNT queries
 ```
 
 {% hint style="warning" %}
