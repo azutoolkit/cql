@@ -121,6 +121,18 @@ migrator.up                        # writes the file after every up and down; a 
 migrator.update_schema_file        # on demand, raises CQL::Migrator::Error; bootstrap_schema does the same
 ```
 
+A schema declared some other way than `CQL::Schema.define` (a framework's own helper) can still be the generated
+file: `schema_header:` replaces the opening lines, and the dumped tables and the closing `end` follow it. The header is
+the whole declaration, so `schema_name`, `schema_symbol` and `schema_url_env` no longer shape the file. Set it on
+`CQL.configure` (`c.schema_header = ...`) as well when `CQL.build_migrator` or `CQL.verify_schema` writes or checks the file.
+
+```crystal
+config = CQL::MigratorConfig.new(
+  schema_file_path: "src/db/schema.cr",
+  schema_header: "# Generated from the database by the migrator. Do not edit.\nAppDB = Azu::CQL.schema :app_db do",
+)
+```
+
 ## Check the File for Drift
 
 ```crystal

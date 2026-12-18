@@ -58,6 +58,18 @@ describe CQL::SchemaDump do
       dumper.close
     end
 
+    it "opens the content with a given header and keeps the dumped tables" do
+      with_sqlite_dump("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)") do |dumper|
+        content = dumper.generate_schema_content(:NotesDB, :notes_db, header: "NotesDB = Azu::CQL.schema :notes_db do\n")
+        default = dumper.generate_schema_content(:NotesDB, :notes_db)
+
+        content.should start_with("NotesDB = Azu::CQL.schema :notes_db do\n  table :notes do")
+        content.should_not contain("CQL::Schema.define")
+        content.should end_with(default[default.index!("  table :notes do")..])
+        expect_raises(ArgumentError, "header is empty") { dumper.generate_schema_content(:NotesDB, :notes_db, header: " \n") }
+      end
+    end
+
     it "can dump schema to file" do
       UserDB.build # Make sure the database exists
 

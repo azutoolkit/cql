@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `MigratorConfig#schema_header` (and `schema_header` in `CQL.configure`), `SchemaDump#generate_schema_content(..., header:)` and `#dump_to_file(..., header:)`:
+  the text that opens the schema file in place of `X = CQL::Schema.define(...) do`, so the migrator can keep a schema
+  declared another way (`AppDB = Azu::CQL.schema :app_db do`) generated from the database. The header is written as given; a blank one raises `ArgumentError` where it is set.
+
 ## [1.2.0] - 2026-12-18
 
 ### Added

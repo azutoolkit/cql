@@ -656,6 +656,7 @@ migrator.up_to(20250125001401_i64)  # apply the pending ones up to and including
 | `output` | `IO` | `STDOUT`: where the migrator prints its tables and a migration's `say` lines. A migration built by hand (`MyMigration.new(schema)`) says to `STDOUT` unless its `output` is set |
 | `verbose?` | `Bool` | `true`: `false` silences `say`, `announce` and `say_with_time` (the block still runs); the tables are still printed. `CQL.build_migrator` sets neither this nor `output`: build the config yourself to change them |
 | `schema_url_env` | `String` | `"DATABASE_URL"`: the environment variable the schema file's `uri:` line reads, for the file written and for `verify_schema_consistency` |
+| `schema_header` | `String?` | `nil`: text that opens the schema file in place of the `CQL::Schema.define(...) do` lines. It is written as given, not checked, so it must open the block the dumped tables close (a blank one raises `ArgumentError`); then `schema_name`, `schema_symbol` and `schema_url_env` do not shape the file. Used for the file written and by `verify_schema_consistency`; `CQL.configure` sets it as `schema_header` |
 
 `CQL.build_migrator(schema)` builds the config from `CQL.configure` instead (the same table unless `migrations_table` is set); see the [Configuration Reference](../configuration.md#helpers).
 

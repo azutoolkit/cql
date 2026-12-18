@@ -65,6 +65,52 @@ describe "CQL::Migrator schema file" do
     end
   end
 
+  it "opens the file with the configured header instead of CQL::Schema.define" do
+    schema_file = temp_schema_file
+    header = "# Generated from the database; do not edit.\nAppDB = Azu::CQL.schema :app_db do"
+
+    with_schema_file_migrator(schema_file, schema_header: header) do |migrator|
+      migrator.up
+
+      content = File.read(schema_file)
+      content.should start_with("#{header}\n  table :")
+      content.should_not contain("CQL::Schema.define")
+      content.should contain("table :schema_file_widgets do")
+      content.should end_with("end\n")
+      migrator.verify_schema_consistency.should be_true
+
+      migrator.down
+      File.read(schema_file).should start_with("#{header}\n")
+      File.read(schema_file).should_not contain("schema_file_widgets")
+    end
+  end
+
+  it "reports drift between the default header and a configured one" do
+    schema_file = temp_schema_file
+
+    with_schema_file_migrator(schema_file) do |migrator|
+      migrator.up
+      headed = CQL::MigratorConfig.new(schema_file_path: schema_file, schema_header: "AppDB = Azu::CQL.schema :app_db do")
+      CQL::Migrator.new(migrator.schema, headed).verify_schema_consistency.should be_false
+    end
+  end
+
+  it "takes the header from CQL.configure's migrator config, in every environment" do
+    config = CQL::Configure::Config.new
+    config.schema_header = "AppDB = Azu::CQL.schema :app_db do"
+
+    config.migrator_config.schema_header.should eq("AppDB = Azu::CQL.schema :app_db do")
+    %w[production test development staging].map { |env| config.migrator_config_for(env).schema_header }.uniq!
+      .should eq(["AppDB = Azu::CQL.schema :app_db do"])
+    CQL::Configure::Config.new.migrator_config.schema_header.should be_nil
+  end
+
+  it "refuses a blank header where it is set, before anything migrates" do
+    expect_raises(ArgumentError, "header is empty") { CQL::MigratorConfig.new(schema_header: "  ") }
+    expect_raises(ArgumentError, "header is empty") { CQL::MigratorConfig.new.schema_header = "\n" }
+    expect_raises(ArgumentError, "header is empty") { CQL::Configure::Config.new.schema_header = "" }
+  end
+
   it "keeps the file and logs a warning when the dump fails after up applied the migrations" do
     schema_file = temp_schema_file
     File.write(schema_file, "# kept\n")
