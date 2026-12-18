@@ -99,22 +99,23 @@ describe "secure attributes" do
       SaAccount.find!(saved.id!).authenticate("correct horse").should_not be_nil
     end
 
-    it "refuses a password over 72 bytes and keeps the old digest" do
+    it "refuses a password over the bcrypt limit and keeps the old digest" do
+      max = CQL::ActiveRecord::SecurePassword::MAX_BYTES
       record = account
       digest = record.password_digest
-      record.password = "x" * 73
+      record.password = "x" * (max + 1)
       record.save.should be_false
-      record.errors[:password].should eq(["password is too long (maximum is 72 bytes)"])
+      record.errors[:password].should eq(["password is too long (maximum is #{max} bytes)"])
       record.password_digest.should eq(digest)
 
       fresh = SaAccount.new("b@example.com")
-      fresh.password = "é" * 37
+      fresh.password = "é" * (max // 2 + 1)
       fresh.save.should be_false
-      fresh.errors[:password].should eq(["password is too long (maximum is 72 bytes)"])
+      fresh.errors[:password].should eq(["password is too long (maximum is #{max} bytes)"])
 
-      fresh.password = "x" * 72
+      fresh.password = "x" * max
       fresh.save.should be_true
-      SaAccount.find!(fresh.id!).authenticate("x" * 72).should_not be_nil
+      SaAccount.find!(fresh.id!).authenticate("x" * max).should_not be_nil
     end
 
     it "checks the confirmation only when one is given" do
@@ -147,7 +148,7 @@ describe "secure attributes" do
       loaded.authenticate_recovery_password("correct horse").should be_nil
       loaded.authenticate("spare key").should be_nil
 
-      expect_raises(ArgumentError, "recovery_password is longer than 72 bytes") do
+      expect_raises(ArgumentError, "recovery_password is longer than #{CQL::ActiveRecord::SecurePassword::MAX_BYTES} bytes") do
         loaded.recovery_password = "x" * 73
       end
     end

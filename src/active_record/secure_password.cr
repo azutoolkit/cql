@@ -18,8 +18,13 @@ module CQL
         @@cost = value
       end
 
-      # The longest password bcrypt reads: 72 bytes.
-      MAX_BYTES = Crypto::Bcrypt::PASSWORD_RANGE.end
+      # The longest password bcrypt reads: 72 bytes. Before Crystal 1.22.1 the standard library counted the string's
+      # trailing NUL against that limit, so it raised `Crypto::Bcrypt::Error` for a 72-byte password: 71 there.
+      {% if compare_versions(Crystal::VERSION, "1.22.1") >= 0 %}
+        MAX_BYTES = Crypto::Bcrypt::PASSWORD_RANGE.end
+      {% else %}
+        MAX_BYTES = Crypto::Bcrypt::PASSWORD_RANGE.end - 1
+      {% end %}
 
       # A password in memory. It shows as `[FILTERED]` when printed or inspected, so a logged record does not leak it.
       struct Plaintext
@@ -62,8 +67,8 @@ module CQL
       # - `authenticate_<name>(password)` (and `authenticate` for the default name) returns the record when *password*
       #   matches the digest, else nil.
       # - Unless `validations: false`, three rules run: a password is required when the record is created or after
-      #   it was set to nil, it is at most 72 bytes, and the confirmation, when given, matches. With
-      #   `validations: false`, a password over 72 bytes raises `ArgumentError` when it is set.
+      #   it was set to nil, it is at most `MAX_BYTES` (72, or 71 before Crystal 1.22.1), and the confirmation, when
+      #   given, matches. With `validations: false`, a longer password raises `ArgumentError` when it is set.
       #
       # ```
       # class User
