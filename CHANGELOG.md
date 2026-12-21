@@ -1191,7 +1191,7 @@ Behaviour changes an upgrading application may need to act on (details under Cha
 
 ### Summary
 
-Last release with its own heading in this file. Entries for later versions (up to 0.0.589) are listed under `[Unreleased]` above.
+The last release with its own heading before `[0.0.907]`. The versions in between have no heading in this file: their entries were collected under `[Unreleased]` and are now in the `[0.0.907]` section above.
 
 ## Migration Guide
 
