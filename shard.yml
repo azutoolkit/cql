@@ -16,7 +16,7 @@ dependencies:
 development_dependencies:
   ameba:
     github: crystal-ameba/ameba
-    version: ~> 1.7.0
+    version: 1.7.0 # exact: 1.7.1 adds rules this code does not follow yet
   sqlite3:
     github: crystal-lang/crystal-sqlite3
   mysql:
