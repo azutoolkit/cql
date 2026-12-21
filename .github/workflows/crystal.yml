@@ -74,7 +74,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
-      image: crystallang/crystal:1.22.1
+      image: crystallang/crystal:1.22.3
 
     services:
       postgres:
@@ -188,7 +188,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container:
-      image: crystallang/crystal:1.22.1
+      image: crystallang/crystal:1.22.3
     steps:
       - uses: actions/checkout@v4
       - name: Install Python and SQLite (tutorial steps marked run are executed)
@@ -276,7 +276,7 @@ jobs:
     needs: release
     if: ${{ !cancelled() && needs.release.outputs.released == 'true' }}
     container:
-      image: crystallang/crystal:1.22.1
+      image: crystallang/crystal:1.22.3
     steps:
       - uses: actions/checkout@v4
         with:

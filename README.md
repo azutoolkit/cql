@@ -84,7 +84,7 @@ dependencies:
 
 > [!NOTE]
 > PostgreSQL and CockroachDB need nothing more, because CQL ships the driver. CQL needs Crystal 1.19.1 or later; CI
-> tests Crystal 1.19.1 and 1.22.1.
+> tests Crystal 1.19.1 and 1.22.3.
 
 For MySQL 8.4, use `require "cql/mysql"` to enable `caching_sha2_password` and verified TLS.
 Set `ssl-ca=/path/to/ca.pem` in the database URL for a private CA; see
