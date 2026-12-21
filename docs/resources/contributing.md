@@ -30,7 +30,7 @@ The `structure_dump` specs put a fake `pg_dump` / `mysqldump` on `PATH`, so the 
 
 ## What CI Runs
 
-`.github/workflows/crystal.yml` runs on every push to `master` and on manual runs, not on pull requests, in the `crystallang/crystal:1.22.1` image. A push that only touches documentation runs only the docs checks:
+`.github/workflows/crystal.yml` runs on every push to `master` and on manual runs, not on pull requests, in the `crystallang/crystal:1.22.3` image. A push that only touches documentation runs only the docs checks:
 
 - installs SQLite, the PostgreSQL client and the MySQL client;
 - `shards install --ignore-crystal-version`;

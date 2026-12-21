@@ -10,7 +10,7 @@ Each row links to the page that owns the claim; when they disagree, the page is 
 | Claim | Current statement |
 | --- | --- |
 | Versioning | Stable since 1.0.0, semantic versions; a deprecated name lasts until the next major: [Deprecations](docs/reference/deprecations.md) |
-| Compiler | Crystal 1.19.1 or later; CI builds with 1.22.1 and the floor: [Installation](docs/installation.md) |
+| Compiler | Crystal 1.19.1 or later; CI builds with 1.22.3 and the floor: [Installation](docs/installation.md) |
 | Databases tested live | SQLite, PostgreSQL 14/17/18, MySQL 8.0 and 8.4, CockroachDB 24.3: [Tested versions](docs/reference/database-support.md#tested-versions) |
 | Connection circuit breaker | Opt-in, off by default, never replays SQL: [Circuit Breaking](docs/how-to/postgres-native/async-engine.md#circuit-breaking) |
 | MySQL 8.4 | `require "cql/mysql"` for `caching_sha2_password` and verified TLS: [Use MySQL 8.4 with Verified TLS](docs/how-to/configuration/mysql.md) |
@@ -44,7 +44,7 @@ fiber cache isolation used by Azu; the source manifest now matches master at 0.0
 
 ## Reproduce validation
 
-Use Crystal 1.22.1 and install the declared shards. CI also checks the supported floor, Crystal 1.19.1.
+Use Crystal 1.22.3 and install the declared shards. CI also checks the supported floor, Crystal 1.19.1.
 Start disposable databases only; the dialect contract creates and removes `cql_v1_records` in the supplied database.
 
 ```sh

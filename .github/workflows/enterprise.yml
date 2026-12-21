@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 75
     container:
-      image: crystallang/crystal:1.22.1
+      image: crystallang/crystal:1.22.3
     services:
       postgres14:
         image: postgres:14
@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: crystal-lang/install-crystal@v1
         with:
-          crystal: 1.22.1
+          crystal: 1.22.3
       - run: sudo apt-get update && sudo apt-get install -y libsqlite3-dev
       - run: shards install
       - name: Start the disposable databases
@@ -162,7 +162,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: crystal-lang/install-crystal@v1
         with:
-          crystal: 1.22.1
+          crystal: 1.22.3
       - run: sudo apt-get update && sudo apt-get install -y postgresql-16 pgbouncer libsqlite3-dev
       - run: shards install
       - run: script/pg-matrix start
