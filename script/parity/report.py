@@ -1,7 +1,7 @@
 """Render docs/reference/parity.md from parity/features.yml, and check that the tracker is honest."""
 # parity/features.yml lists the ActiveRecord features CQL is measured against. Each entry has an id, an area, the
 # feature, a status (done, partial, missing, na), the specs that prove it (evidence), the files that implement it
-# (source), what is missing (gap) and the roadmap phase that closes the gap.
+# (source), what is missing (gap) and a phase, a label that groups related gaps.
 #
 # The check fails when: an id repeats; a status is unknown; a done entry names no spec; a partial entry names neither
 # a spec nor a source file; a partial, missing or na entry has no gap; evidence is not under spec/; a path does not
@@ -81,7 +81,7 @@ def render(entries):
         f"features, {len(entries)} tracked.",
         "",
         "Done means implemented and covered by the spec listed. Partial names what is missing. "
-        "The phase is the roadmap step that closes the gap.",
+        "The phase is a label that groups related gaps; the phases have no published definition or schedule.",
         "",
         "## By area",
         "",
