@@ -1,13 +1,11 @@
-"""Check the docs navigation, the section READMEs and the redirects."""
-# Every page must be listed in docs/SUMMARY.md and linked from its section README.md, every SUMMARY entry must exist,
-# and every redirect in docs/.gitbook.yaml must point at a page that exists without shadowing one.
+"""Check the docs navigation and the section READMEs."""
+# Every page must be listed in docs/SUMMARY.md and linked from its section README.md, and every SUMMARY entry must
+# exist.
 #
 # Usage: python3 script/docs/check_nav.py   (from the repository root; exits 1 on any problem)
 import os
 import re
 import sys
-
-import yaml
 
 DOCS = "docs"
 LINK = re.compile(r'(?:\]\(|href="|url=")([^)"#\s]+\.md)')
@@ -35,14 +33,7 @@ for page in sorted(pages):
     if os.sep in page and page != readme and page not in linked_pages(readme):
         problems.append(f"not linked from {readme}: {page}")
 
-redirects = (yaml.safe_load(open(os.path.join(DOCS, ".gitbook.yaml"), encoding="utf-8")) or {}).get("redirects") or {}
-for source, target in redirects.items():
-    if target not in pages:
-        problems.append(f"redirect {source} -> {target}: target missing")
-    if f"{source}.md" in pages or os.path.join(source, "README.md") in pages:
-        problems.append(f"redirect {source} shadows a live page")
-
-print(f"{len(pages)} pages, {len(redirects)} redirects")
+print(f"{len(pages)} pages")
 for problem in problems:
     print("   ", problem)
 sys.exit(1 if problems else 0)

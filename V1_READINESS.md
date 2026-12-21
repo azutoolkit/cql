@@ -82,7 +82,7 @@ The main release job requires it and the crystal-db compatibility workflow.
   in 2 minutes 41 seconds. The pending cases require optional PgBouncer (10), version-matrix (1) or CockroachDB
   binary-parameter (1) fixtures; the separate live dialect and PostgreSQL matrix selections above passed.
 - Ameba: **389 files, zero failures**; Crystal formatting and diff checks passed. Documentation checks covered
-  **107 Markdown files** and **90 GitBook pages** without errors; both changed executable documentation programs compiled.
+  **107 Markdown files** and **90 docs pages** without errors; both changed executable documentation programs compiled.
 
 Logs are retained in the prepared environment under `/workspace/setup/logs/cql-*`. The hosted compiler and release
 matrix still need to pass on the reviewed commit.
@@ -150,7 +150,7 @@ Follow-up evidence (Crystal 1.22.1 unless stated otherwise):
   nine MySQL unit cases; the final ten-case authentication suite above also covers stalled TLS handshakes.
 - PostgreSQL 17 version-matrix contract: **7 passed**, no pending, before restarting the four poolers.
 - PostgreSQL direct-driver TLS probes passed. CI lint: **398 files, zero failures**; formatting passed.
-  Documentation checks passed for **107 Markdown files**, **90 GitBook pages**, and **4 compiled programs**.
+  Documentation checks passed for **107 Markdown files**, **90 docs pages**, and **4 compiled programs**.
 
 The PgBouncer results do not extend to untested RDS Proxy, Supavisor or other pgpool-II configurations. Existing
 pgcat and pgpool-II streaming limitations remain documented. Hosted CI still must pass on this follow-up commit.

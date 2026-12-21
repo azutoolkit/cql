@@ -144,7 +144,7 @@ settings before relying on them.
 
 | Script | Does | Run by |
 | --- | --- | --- |
-| `docs/check_links.py`, `docs/check_nav.py`, `docs/gitbook_lint.py` | check links and anchors, the docs navigation and redirects, and GitBook markup | the `docs` CI job |
+| `docs/check_links.py`, `docs/check_nav.py`, `docs/markup_lint.py` | check links and anchors, the docs navigation, and the block markup | the `docs` CI job |
 | `docs/compile_snippets.py` | compiles every Crystal block and tutorial in `README.md`, `docs/`, `examples/` and `playground/` (a block is compiled, skipped with a reason, or `compile-fail`: each line refused with the quoted message); warnings fail | the `docs-snippets` CI job |
 | `examples-check` | compiles every program in `examples/` and `playground/`; warnings fail | the `docs-snippets` CI job |
 | `docs/check_versions.py` | fails when a page pins another `cql` version than `shard.yml`'s, names a `0.0.N` version or another Crystal floor; `--write` repins | the `docs` CI job; `script/release` |

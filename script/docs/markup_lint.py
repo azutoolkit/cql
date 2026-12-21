@@ -1,5 +1,5 @@
-"""Lint GitBook markup in docs pages: frontmatter, block tags, nesting, targets."""
-# Usage: python3 script/docs/gitbook_lint.py [FILE.md ...]   (default: every page under docs/; run from the repository
+"""Lint the block markup in docs pages: frontmatter, block tags, nesting, targets."""
+# Usage: python3 script/docs/markup_lint.py [FILE.md ...]   (default: every page under docs/; run from the repository
 # root; exits 1 on any problem). The rules are in .claude/docs-style-guide.md.
 import os
 import re
@@ -90,7 +90,7 @@ def opening_tag_errors(name, attrs, stack, page):
 
 class BlockChecker:
 
-    """Walks a page body line by line, tracking open GitBook blocks, fenced code and <details>."""
+    """Walks a page body line by line, tracking open blocks, fenced code and <details>."""
 
     def __init__(self, page):
         """Start with no open blocks, fences or <details> on *page*."""
@@ -124,7 +124,7 @@ class BlockChecker:
         self.in_fence = not self.in_fence
 
     def details(self, lineno, line):
-        """Track <details> nesting; GitBook cannot render one inside tabs or a stepper."""
+        """Track <details> nesting; the docs portal cannot render one inside tabs or a stepper."""
         if re.match(r"^\s*<details", line):
             if any(name in ("tabs", "stepper") for name, _ in self.stack):
                 self.errors.append(f"{lineno}: <details> inside tabs or stepper")
