@@ -4,7 +4,8 @@ name: Crystal CI
 # that only touches documentation runs the documentation checks and nothing else, and releases nothing.
 on:
   push:
-    branches: [master]
+    # vintage/landing/**: the commit Vintage would land, pushed there to be tested first. Nothing is released from it.
+    branches: [master, "vintage/landing/**"]
   workflow_dispatch:
 
 permissions:
@@ -33,11 +34,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
         run: |
           code=false; docs=false; files=""
+          # A landing branch is new, so it has no `before`: what it changes is its difference from master.
+          case "$REF" in refs/heads/vintage/landing/*) BEFORE=master ;; esac
           if [ "$EVENT" = push ] && [ -n "${BEFORE//0/}" ]; then
             files=$(gh api --paginate "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename') || files=""
           fi
+          # GitHub lists at most 300 files of a comparison: a longer list is incomplete, so everything runs.
+          [ "$(grep -c . <<< "$files")" -ge 300 ] && files=""
           if [ -z "$files" ]; then
             code=true; docs=true
           else
@@ -203,6 +209,22 @@ jobs:
         run: python3 script/docs/compile_snippets.py
       - name: Compile the programs in examples/ and playground/
         run: script/examples-check
+
+  # The one check Vintage waits for before it lands a change ("Checks that must pass" in the repository's settings).
+  # It ends last, so a change cannot land after the quick jobs have passed and before the slow ones have reported.
+  # A job the diff skipped does not hold it back.
+  ci-passed:
+    name: ci-passed
+    needs: [changes, enterprise, db-compat, build, build-crystal-1-19, docs, docs-snippets]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed or was skipped
+        env:
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        run: test "$FAILED" = false
+
   # Every push that changed code and passed is released: shard.yml and the changelog are bumped in one commit, and that
   # commit is tagged. Jobs the diff skipped (the documentation checks on a code-only push) do not block it.
   release:
@@ -219,6 +241,7 @@ jobs:
     if: >-
       always() &&
       github.event_name == 'push' &&
+      github.ref == 'refs/heads/master' &&
       needs.changes.outputs.code == 'true' &&
       !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled')
