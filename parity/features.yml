@@ -454,18 +454,6 @@
   - spec/core/routed_source_spec.cr
   - spec/core/sharding_spec.cr
   phase: Phase 9 (sharding)
-- id: adapters.connected-to-many-connecting-to
-  area: Adapters & connections
-  feature: connected_to_many / connecting_to
-  status: missing
-  gap: No roles, replicas or shards exist in CQL; no connected_to_many/connecting_to.
-  phase: Phase 7 (roles and replicas)
-- id: adapters.prohibit-shard-swapping
-  area: Adapters & connections
-  feature: prohibit_shard_swapping
-  status: missing
-  gap: No roles, replicas or shards exist in CQL; no prohibit_shard_swapping.
-  phase: Phase 7 (roles and replicas)
 - id: adapters.connected-to-role-reading-implies-prevent-writes
   area: Adapters & connections
   feature: 'connected_to(role: :reading) implies prevent_writes'
@@ -965,8 +953,13 @@
 - id: associations.mark-for-destruction-marked-for-destruction
   area: Associations
   feature: mark_for_destruction / marked_for_destruction?
-  status: missing
-  gap: No mark_for_destruction / marked_for_destruction?.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/relations/nested_attributes_spec.cr
+  source:
+  - src/active_record/relations/collection.cr
+  gap: A collection's marked_for_destruction lists the loaded records that nested attributes marked with _destroy, deleted by the owner's next save; no mark_for_destruction
+    or marked_for_destruction? on a record.
   phase: Phase 6 (persistence and associations)
 - id: associations.destroyed-by-association
   area: Associations
@@ -978,7 +971,10 @@
   area: Associations
   feature: index_errors option for association errors
   status: missing
-  gap: No index_errors (no association errors on the owner).
+  source:
+  - src/active_record/relations/autosave.cr
+  gap: 'An autosaved record that does not save adds one error on the owner under the association name ("<name> is invalid: ..."); no index_errors option to key
+    each error by the record''s position.'
   phase: Phase 6 (persistence and associations)
 - id: associations.belongs-to-dependent-destroy-delete-destroy-async
   area: Associations
@@ -1324,8 +1320,13 @@
 - id: core.readonly-attributes-readonly-records-attr-readonly-readonly
   area: Core persistence & attributes
   feature: Readonly attributes / readonly records (attr_readonly, readonly?)
-  status: missing
-  gap: No attr_readonly, readonly!/readonly? or relation readonly.
+  status: partial
+  evidence:
+  - spec/patterns/active_record/readonly_relation_spec.cr
+  source:
+  - src/active_record/bound_model.cr
+  - src/active_record/query_builder.cr
+  gap: Records have readonly! and readonly?, and a readonly relation marks the records it reads; no attr_readonly for single attributes.
   phase: Phase 6 (persistence and associations)
 - id: core.counter-caches-counter-cache-on-belongs-to
   area: Core persistence & attributes
@@ -2276,12 +2277,14 @@
 - id: migrations.migration-class-up-down-change-with-versioned-class-8-0-comp
   area: Migrations & schema
   feature: 'Migration class: up/down/change with versioned class ([8.0] compat)'
-  status: partial
+  status: done
   evidence:
   - spec/core/migration_spec.cr
+  - spec/core/migration_change_spec.cr
   source:
   - src/migrations.cr
-  gap: CQL::Migration(version) with up/down; no change method (Rails-version compat shim not applicable)
+  - src/migration/change.cr
+  gap: CQL::Migration(version) with up/down or a reversible change; the Rails-version compat shim is not applicable
   phase: Schema S1-S13
 - id: migrations.migrationcontext-operations-migrate-to-version-rollback-step
   area: Migrations & schema
@@ -2335,8 +2338,15 @@
 - id: migrations.ar-internal-metadata-environment-protection
   area: Migrations & schema
   feature: ar_internal_metadata environment protection
-  status: missing
-  gap: no stored environment and no protected-environment check before destructive operations
+  status: partial
+  evidence:
+  - spec/core/database_tasks_spec.cr
+  - spec/core/database_setup_spec.cr
+  source:
+  - src/database_admin.cr
+  - src/configure.cr
+  gap: destructive database tasks raise ProtectedEnvironmentError when CQL.config.env is in protected_environments (CQL_ALLOW_DESTRUCTIVE=1 lifts it); the environment
+    is not stored in the database, so a database created in another environment is not recognized
   phase: Schema S1-S13
 - id: migrations.unique-constraints-and-exclusion-constraints
   area: Migrations & schema
@@ -2357,11 +2367,12 @@
   status: partial
   evidence:
   - spec/core/table_spec.cr
+  - spec/core/composite_primary_key_spec.cr
   - spec/patterns/active_record/custom_primary_key_spec.cr
   source:
   - src/primary_key.cr
   - src/table.cr
-  gap: 'primary takes name, type, auto_increment, sql_type; no composite primary key, no id: false'
+  gap: 'primary takes name, type, auto_increment, sql_type, and primary_key [...] declares a composite key; no id: false'
   phase: Schema S1-S13
 - id: migrations.views-create-view-drop-view-and-materialized-views
   area: Migrations & schema
@@ -2562,7 +2573,7 @@
   area: Multiple databases & sharding
   feature: Read replica load balancing (multiple replicas, strategies)
   status: missing
-  gap: No replicas or balancing strategies.
+  gap: A RoutedSource holds one source per role (a primary and one :reading replica); no balancing across several replicas and no strategies.
   phase: Phase 7 (roles and replicas)
 - id: multiple.replica-lag-tracking-stick-to-primary-wait-period
   area: Multiple databases & sharding
@@ -2668,7 +2679,8 @@
   area: Multiple databases & sharding
   feature: Automatic role-switching middleware (DatabaseSelector equivalent)
   status: missing
-  gap: No roles and no DatabaseSelector middleware.
+  gap: 'A RoutedSource with automatic: true sends reads to the reading role and keeps a fiber that wrote on the primary for sticky_for; no DatabaseSelector
+    middleware that switches roles per web request.'
   phase: Phase 7 (roles and replicas)
 - id: multiple.lookupresolver-for-custom-shard-mappings
   area: Multiple databases & sharding
@@ -2695,7 +2707,7 @@
   area: Multiple databases & sharding
   feature: Elastic sharding / resharding / consistent hashing
   status: missing
-  gap: No sharding.
+  gap: A ShardedSource has a fixed list of shards and CQL::Sharding::Hash maps a key by digest modulo the shard count; no consistent hashing and no resharding.
   phase: Phase 9 (sharding)
 - id: multiple.shard-aware-migrations
   area: Multiple databases & sharding
@@ -2759,7 +2771,7 @@
   area: Multiple databases & sharding
   feature: prohibit_shard_swapping
   status: missing
-  gap: No roles, replicas or shards exist in CQL; no prohibit_shard_swapping.
+  gap: 'CQL.connected_to(shard:) switches the shard per fiber over a ShardedSource; no prohibit_shard_swapping.'
   phase: Phase 9 (sharding)
 - id: multiple.shardselector-middleware-shard-resolver-lock
   area: Multiple databases & sharding
@@ -4028,7 +4040,8 @@
   - spec/patterns/active_record/validations_spec.cr
   source:
   - src/active_record/validations.cr
-  gap: 'Default message per predicate and message: String; no Symbol/Proc messages, no error types, no errors.add.'
+  gap: 'Default message per predicate, message: String, and errors.add(field, message, type) with the rule''s type on each error; no Symbol/Proc messages and no
+    message generated from a type with options.'
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.errors-extras-delete-added-of-type-by-type-messages-for-full
   area: Validations & callbacks
@@ -4048,7 +4061,7 @@
   - spec/patterns/active_record/validations_spec.cr
   source:
   - src/active_record/validations.cr
-  gap: Error struct has only field and message; no type, options, detail, full_message, strict_match?.
+  gap: Error struct has field, message and type; no options, raw_type, detail, full_message, strict_match?.
   phase: Phase 1 (callbacks, validations, errors)
 - id: validations.localized-error-messages-and-human-attribute-name-i18n
   area: Validations & callbacks
