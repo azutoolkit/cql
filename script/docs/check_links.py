@@ -1,5 +1,5 @@
 """Check every Markdown file in the repository for broken links and anchors."""
-# Also reports docs/ links that leave docs/ (GitBook cannot follow them) and GitHub alerts in docs/ (GitBook shows them
+# Also reports docs/ links that leave docs/ (the docs portal cannot follow them) and GitHub alerts in docs/ (the docs portal shows them
 # raw; use {% hint %}).
 #
 # Usage: python3 script/docs/check_links.py   (from the repository root; exits 1 on any problem)
@@ -14,7 +14,7 @@ SKIP = {".git", ".claude", "lib", "node_modules", "bin", "_site"}
 
 
 def slug(heading):
-    """Return GitHub's and GitBook's anchor for a heading."""
+    """Return GitHub's and the docs portal's anchor for a heading."""
     text = re.sub(r"`", "", heading.strip().lower())
     text = re.sub(r"[^\w\- ]", "", text)
     return text.replace(" ", "-")

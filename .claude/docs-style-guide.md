@@ -10,10 +10,10 @@ how-to page.
   current code. SQL quoted in comments is the SQL CQL emits. Fix wrong docs; never document an API
   that does not exist.
 - **No fluff.** No "In this guide we will...", no marketing, no unsourced performance claims. The page's
-  one-sentence purpose is its frontmatter `description` (see GitBook features); the body goes straight to
+  one-sentence purpose is its frontmatter `description` (see Portal blocks); the body goes straight to
   the task.
-- **Stable URLs.** Move or delete a page only with a redirect from its old path in `docs/.gitbook.yaml`
-  and updates to `docs/SUMMARY.md` and the section `README.md`. Keep the H1 unless it is wrong; a
+- **Stable URLs.** A page's address on the docs portal is its path under `docs/`: move or delete a page only
+  when it is wrong where it is, with updates to `docs/SUMMARY.md` and the section `README.md`. Keep the H1 unless it is wrong; a
   changed H1 also changes those labels.
 - **No duplicates.** Each topic has one owning page; other pages link to it instead of repeating it. A
   how-to keeps the steps of its own task even when another page covers them in depth.
@@ -25,7 +25,7 @@ how-to page.
   `query-cache#fragment-cache-and-tag-invalidation`; `async-engine#pool-options`;
   `schema-mapping-errors#fix-primary-key-mismatches`;
   `configure-cql#build_migrator-versus-schemamigrator`; `performance-design#what-is-off-by-default`.
-- **Callouts** are GitBook hints. Use at most four per page and keep each one to one or two sentences:
+- **Callouts** are hint blocks. Use at most four per page and keep each one to one or two sentences:
 
   ```
   {% hint style="info" %}
@@ -43,18 +43,16 @@ how-to page.
 - **Names:** CQL, PostgreSQL, SQLite, MySQL, CockroachDB, `QueryBuilder` (what `Model.query` and
   `Model.where` return), `CQL::Query` (what `AppDB.query` returns).
 - **Links** are relative and must resolve. End how-to and reference pages with `## See Also` (6 links
-  at most). GitBook publishes only `docs/`, so a link to anything outside it (the repo `README.md`,
+  at most). The docs portal publishes only `docs/`, so a link to anything outside it (the repo `README.md`,
   `examples/`, `benchmarks/`, `CHANGELOG.md`, `src/`) is an absolute `https://github.com/azutoolkit/cql/...`
   URL. Files outside `docs/` render on GitHub, so they use GitHub alerts (`> [!NOTE]`), not hints.
-- **Redirects** in `docs/.gitbook.yaml` are `old/path: new/path.md`, relative to `docs/`, with no
-  leading slash and no `.md` on the key.
 
-## GitBook features
+## Portal blocks
 
-GitBook publishes `docs/`, so pages use its blocks. They show as raw tags on GitHub; that is accepted.
+The docs portal (<https://azutoolkit.org/docs/cql/>) publishes `docs/` and converts these blocks. They show as raw tags on GitHub; that is accepted.
 Never nest a block inside one of the same kind, and never put `<details>` inside tabs or a stepper.
 
-- **Frontmatter on every page.** `description` is the one-sentence purpose GitBook shows under the title;
+- **Frontmatter on every page.** `description` is the one-sentence purpose the portal gives search engines and `llms.txt`;
   always quote it. `icon` (a Font Awesome name) goes only on landing pages: `docs/README.md`,
   `installation.md`, section `README.md` files.
 
@@ -131,13 +129,12 @@ Never nest a block inside one of the same kind, and never put `<details>` inside
 
 ## Verifying examples
 
-CI runs these on every push to `master`, not on pull requests; run them from the repo root before you push (`check_nav.py` and
-`gitbook_lint.py` need PyYAML):
+CI runs these on every push to `master`, not on pull requests; run them from the repo root before you push (`markup_lint.py` needs PyYAML):
 
 ```bash
 python3 script/docs/check_links.py      # links, anchors, docs/ links leaving docs/, GitHub alerts in docs/
-python3 script/docs/check_nav.py        # SUMMARY.md, section READMEs, .gitbook.yaml redirects
-python3 script/docs/gitbook_lint.py     # frontmatter and GitBook blocks (this guide's rules)
+python3 script/docs/check_nav.py        # SUMMARY.md and section READMEs
+python3 script/docs/markup_lint.py      # frontmatter and blocks (this guide's rules)
 python3 script/docs/compile_snippets.py docs/how-to/configuration/cockroachdb.md   # compiles the page's programs
 ```
 

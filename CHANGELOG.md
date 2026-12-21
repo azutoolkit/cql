@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The guide and the API reference are read at <https://azutoolkit.org/docs/cql/> (the API reference under `crystal-docs/`): the README, the docs pages and the API site's landing page link there. The configuration of the earlier hosted book and its redirects are removed from `docs/`, and the markup linter is now `script/docs/markup_lint.py`.
+
 ## [1.2.5] - 2026-12-18
 
 ### Fixed
@@ -1179,12 +1183,12 @@ Behaviour changes an upgrading application may need to act on (details under Cha
 - Added how-to pages for the native PostgreSQL driver, CockroachDB, CTEs, window functions, set operations, upsert, row locking, raw fragments, `explain`, JSON/geo predicates and the typed `where` DSL; plus schema dump/validation, UUID/ULID keys, safety guardrails and the query profiler.
 - Added `benchmarks/README.md` and `script/README.md`.
 - Rewrote the Optimize Queries how-to as a code-first reference (preload vs. joins, projections, batching, aggregates, bulk writes, indexes, CTEs, `to_sql`/`explain`), and fixed the joins example in Avoid N+1 Queries to call `Post.query.joins`.
-- Rewrote every page under `docs/`, the repo `README.md` and the `examples/`, `benchmarks/`, `script/` and `playground/` READMEs against the current code, following `.claude/docs-style-guide.md`: code-first how-to pages, complete reference tables, runnable tutorials and GitBook `{% hint %}` callouts. Every example was compiled and run (SQLite, plus PostgreSQL 16 and Redis locally where available) and dozens of wrong claims were corrected, for example `validate ... on:` does not compile and the schema-mapping check runs after top-level code.
-- Regrouped the how-to guides: CTEs, window functions, set operations, FULL/CROSS joins, raw fragments and JSON/geo predicates moved to `how-to/advanced-sql/`; upsert and row locking to `how-to/data-operations/`; telemetry, the query profiler and monitoring to `how-to/observability/`; the explanation pages out of single-page folders. `docs/.gitbook.yaml` redirects every moved page and the pages of the layout before the Diátaxis reorganization.
+- Rewrote every page under `docs/`, the repo `README.md` and the `examples/`, `benchmarks/`, `script/` and `playground/` READMEs against the current code, following `.claude/docs-style-guide.md`: code-first how-to pages, complete reference tables, runnable tutorials and `{% hint %}` callouts. Every example was compiled and run (SQLite, plus PostgreSQL 16 and Redis locally where available) and dozens of wrong claims were corrected, for example `validate ... on:` does not compile and the schema-mapping check runs after top-level code.
+- Regrouped the how-to guides: CTEs, window functions, set operations, FULL/CROSS joins, raw fragments and JSON/geo predicates moved to `how-to/advanced-sql/`; upsert and row locking to `how-to/data-operations/`; telemetry, the query profiler and monitoring to `how-to/observability/`; the explanation pages out of single-page folders.
 - Removed duplicate and generic pages (the two real-world tutorials, What is an ORM, Typed Query DSL: Before and After, Community, Glossary, Benchmark CQL, Test Models), moving their CQL-specific content into the page that owns each topic, and redirecting their URLs; trimmed repeated blocks across about 25 pages to links. Removed the stale `SECURITY_AUDIT.md`, `src/performance/OPTIMIZATION_SUMMARY.md` and `.cursor/rules`, 11 unreferenced images, and the example programs that no longer compiled or ran (`examples/blog`, `examples/performance`, `with_cache_demo.cr`, the SQLite `schema_migration_workflow.cr`, `run_examples.cr`).
-- The docs use GitBook blocks: page descriptions in frontmatter, card grids on the landing pages, steppers in the tutorials, tabs for per-database and per-framework variants, file-name code titles and expandable sections.
+- The docs use block tags: page descriptions in frontmatter, card grids on the landing pages, steppers in the tutorials, tabs for per-database and per-framework variants, file-name code titles and expandable sections.
 - Rebuilt the README as a landing page: badges, the compiler errors a misspelled column or a wrongly typed value produces, a features table, a diagram of how a query runs, and the PostgreSQL compatibility details and benchmarks in expandable sections.
-- CI checks the docs on every pull request with the scripts in `script/docs/`: links and anchors, the navigation and redirects, GitBook markup, and a compile of the programs and tutorials in `README.md` and `docs/` (tutorial steps marked to run are run). The first run fixed two examples whose constants read top-level local variables and so did not compile: the CockroachDB page and the blog tutorial's production `src/database.cr`.
+- CI checks the docs on every pull request with the scripts in `script/docs/`: links and anchors, the navigation, the block markup, and a compile of the programs and tutorials in `README.md` and `docs/` (tutorial steps marked to run are run). The first run fixed two examples whose constants read top-level local variables and so did not compile: the CockroachDB page and the blog tutorial's production `src/database.cr`.
 - The API reference is generated from the doc comments for each release and published at <https://azutoolkit.github.io/cql/>.
 
 ## [0.0.435]

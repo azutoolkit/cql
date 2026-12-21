@@ -249,7 +249,7 @@ puts ""
 
 puts "For more information about the Azu framework, visit:"
 puts "https://github.com/azutoolkit/azu"
-puts "https://azutopia.gitbook.io/azu/"
+puts "https://azutoolkit.org/docs/azu/"
 
 # Cleanup
 File.delete("azu_demo.db") if File.exists?("azu_demo.db")
