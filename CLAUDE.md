@@ -10,7 +10,7 @@ crystal spec                              # full suite (Postgres/Redis specs go 
 crystal spec spec/core/query_spec.cr      # one file
 crystal tool format --check src spec validation   # CI format check
 crystal run lib/ameba/bin/ameba.cr -- -f progress ./src ./spec ./validation   # CI lint, as CI runs it
-python3 script/docs/check_links.py && python3 script/docs/check_nav.py && python3 script/docs/gitbook_lint.py  # CI docs
+python3 script/docs/check_links.py && python3 script/docs/check_nav.py && python3 script/docs/markup_lint.py  # CI docs
 python3 script/docs/check_versions.py     # CI docs: pins and Crystal floor in README/docs match shard.yml
 python3 script/docs/compile_snippets.py docs/how-to/models/timestamps.md   # compile every example of a page (CI: all pages)
 script/examples-check                     # CI: compile every program in examples/ and playground/
@@ -53,5 +53,5 @@ it is created:
   `docs/SUMMARY.md` and linked from its section `README.md`.
 - A behavior change updates the matching docs page in the same change. Every class, method and option
   a page cites must exist in `src/`; prefer call shapes copied from `spec/`.
-- Page shape, length limits per Diátaxis type, callout syntax (GitBook `{% hint %}`) and how to verify
+- Page shape, length limits per Diátaxis type, callout syntax (`{% hint %}`) and how to verify
   examples: `.claude/docs-style-guide.md`.

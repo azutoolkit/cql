@@ -1,6 +1,6 @@
 <div align="center">
 
-<img width="1990" height="480" alt="cql-gitbook-cover" src="https://github.com/user-attachments/assets/1302281a-1ba9-453a-9328-a40fa4b3b4e7" />
+<img width="1990" height="480" alt="CQL cover" src="https://github.com/user-attachments/assets/1302281a-1ba9-453a-9328-a40fa4b3b4e7" />
 
 **A type-safe query builder and Active Record ORM for Crystal**<br>
 SQLite · PostgreSQL · MySQL · CockroachDB
@@ -12,21 +12,21 @@ SQLite · PostgreSQL · MySQL · CockroachDB
 [![Latest release](https://img.shields.io/github/v/release/azutoolkit/cql?sort=semver)](https://github.com/azutoolkit/cql/releases)
 [![Crystal ≥ 1.19.1](https://img.shields.io/badge/crystal-%E2%89%A5%201.19.1-000000?logo=crystal)](https://crystal-lang.org/install/)
 [![License: MIT](https://img.shields.io/github/license/azutoolkit/cql)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-azutoolkit-3dd2cc)](https://azutoolkit.github.io/azu/docs/cql/)
-[![API reference](https://img.shields.io/badge/API-reference-2E1052)](https://azutoolkit.github.io/cql/)
+[![Docs](https://img.shields.io/badge/docs-azutoolkit-3dd2cc)](https://azutoolkit.org/docs/cql/)
+[![API reference](https://img.shields.io/badge/API-reference-2E1052)](https://azutoolkit.org/docs/cql/crystal-docs/)
 
-[Documentation](https://azutoolkit.github.io/azu/docs/cql/) ·
+[Documentation](https://azutoolkit.org/docs/cql/) ·
 [Tutorials](docs/tutorials/README.md) ·
 [How-to guides](docs/how-to/README.md) ·
 [Reference](docs/reference/README.md) ·
-[API](https://azutoolkit.github.io/cql/api/) ·
+[API](https://azutoolkit.org/docs/cql/crystal-docs/) ·
 [Examples](examples/README.md) ·
 [Changelog](CHANGELOG.md)
 
 </div>
 
 > [!TIP]
-> The full guide is at **[azutoolkit.github.io/azu/docs/cql](https://azutoolkit.github.io/azu/docs/cql/)**: tutorials, task guides, the
+> The full guide is at **[azutoolkit.org/docs/cql](https://azutoolkit.org/docs/cql/)**: tutorials, task guides, the
 > reference and the design notes. Its source is in [`docs/`](docs/README.md), but it reads best on the site.
 
 ## Why CQL
@@ -310,7 +310,7 @@ by default.
 
 ## Documentation
 
-The guide is published at **[azutoolkit.github.io/azu/docs/cql](https://azutoolkit.github.io/azu/docs/cql/)** and organized by what you
+The guide is published at **[azutoolkit.org/docs/cql](https://azutoolkit.org/docs/cql/)** and organized by what you
 need:
 
 | Section | For | Start here |
@@ -321,7 +321,7 @@ need:
 | Explanation | why CQL works the way it does: Active Record, guardrails, performance | [docs/explanation/](docs/explanation/README.md) |
 | Resources | FAQ and contributing | [docs/resources/](docs/resources/README.md) |
 
-Every public type and method is in the [API reference](https://azutoolkit.github.io/cql/api/), generated from the doc
+Every public type and method is in the [API reference](https://azutoolkit.org/docs/cql/crystal-docs/), generated from the doc
 comments in `src/` for each release. There are also [installation notes](docs/installation.md),
 [runnable examples](examples/README.md) and a [playground](playground/README.md).
 

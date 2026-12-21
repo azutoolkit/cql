@@ -13,7 +13,7 @@ set -euo pipefail
 version="${1:?usage: script/api-docs VERSION [DIR]}"
 out="${2:-_site}"
 # Where the guide (docs/) is published. One place to change when it moves.
-guide_url="https://azutopia.gitbook.io/cql"
+guide_url="https://azutoolkit.org/docs/cql"
 site_url="https://azutoolkit.github.io/cql"
 
 landing_page() {

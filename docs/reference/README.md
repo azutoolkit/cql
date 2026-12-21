@@ -18,5 +18,5 @@ For step-by-step tasks see the [How-to Guides](../how-to/README.md); for the rea
 <tr><td><strong>Error Codes</strong></td><td>Every error class CQL raises, and when.</td><td><a href="error-codes.md">error-codes.md</a></td></tr>
 <tr><td><strong>Deprecations</strong></td><td>Every deprecated name, its replacement, and how to find the calls.</td><td><a href="deprecations.md">deprecations.md</a></td></tr>
 <tr><td><strong>ActiveRecord Parity</strong></td><td>Which ActiveRecord features CQL has, feature by feature, with the specs that prove each one.</td><td><a href="parity.md">parity.md</a></td></tr>
-<tr><td><strong>API Reference</strong></td><td>Every public type and method, generated from the doc comments in the source for each release.</td><td><a href="https://azutoolkit.github.io/cql/api/">https://azutoolkit.github.io/cql/api/</a></td></tr>
+<tr><td><strong>API Reference</strong></td><td>Every public type and method, generated from the doc comments in the source for each release.</td><td><a href="https://azutoolkit.org/docs/cql/crystal-docs/">https://azutoolkit.org/docs/cql/crystal-docs/</a></td></tr>
 </tbody></table>
