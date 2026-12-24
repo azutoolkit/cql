@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- MySQL: a database with an applied migration can be migrated further and rolled back. Building a migrator checked
+  whether the migrations table holds rows with a query whose answer is 64-bit on MySQL and was read as `Int32`, so
+  every `CQL::Migrator.new` after the first applied migration raised `DB::ColumnTypeMismatchError`.
+- MySQL: the schema dump keeps a `TEXT` column (`sql_type: :text`) and a string's declared length (`size: 1000`). Both
+  were written as a plain `text`, which is `VARCHAR(255)` on MySQL, so a database built from the file got 255-character
+  columns. `TINYTEXT`, `MEDIUMTEXT` and `LONGTEXT` are written as `TEXT`, with a comment naming the type; the
+  length of a string primary key and the default of a `TEXT` column, which CQL's DDL cannot write, leave a comment too.
+  `schema.database` reports the same in `Column#sql_type` and the new `Column#size`. Files written by an earlier
+  version are out of date for such columns: run `update_schema_file`.
+
 ## [1.2.7] - 2026-12-24
 
 ### Changed

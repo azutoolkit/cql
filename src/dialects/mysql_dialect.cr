@@ -268,6 +268,11 @@ module Expression
       end
     end
 
+    # MySQL refuses one: "BLOB, TEXT, GEOMETRY or JSON column can't have a default value".
+    def text_default? : Bool
+      false
+    end
+
     def drop_column(column_name : String) : String
       "DROP COLUMN #{column_name}"
     end

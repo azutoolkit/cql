@@ -715,6 +715,11 @@ module Expression
       type
     end
 
+    # Whether a `TEXT` column takes a literal default.
+    def text_default? : Bool
+      true
+    end
+
     # The SQL type of a column declared with *size*: VARCHAR takes it as its length, other types ignore it.
     def sized_type(column_type : String, size : Int32?) : String
       return column_type unless size && column_type.starts_with?("VARCHAR")
