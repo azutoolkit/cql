@@ -1,35 +1,38 @@
-# ULID-compatible ID generator using Time.utc
-# This provides a simple ULID-like implementation that works with modern Crystal
 module CQL
+  # Makes the ids of models with a `String` key: 26 characters of Crockford's Base32, 48 bits of the time in
+  # milliseconds and 80 random bits (https://github.com/ulid/spec).
+  #
+  # The ids of one process sort in the order they were made, also within a millisecond and when the clock goes back.
+  # Those of several processes sort by the millisecond.
   module ULIDCompat
-    ENCODING   = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-    TIME_LEN   = 10
-    RANDOM_LEN = 16
+    ENCODING    = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+    LENGTH      = 26
+    RANDOM_BITS = 80
 
-    # Generate a ULID-compatible string (26 characters)
-    def self.generate : String
-      encode_time(Time.utc, TIME_LEN) + encode_random(RANDOM_LEN)
+    @@lock = CQL::Compat::Mutex.new
+    @@latest = 0_u128
+
+    # A new id, for a record made at *time*. In the millisecond of the id before, or an earlier one, it is that id plus one.
+    def self.generate(time : Time = Time.utc) : String
+      encode(following(at(time)))
     end
 
-    private def self.encode_time(time : Time, len : Int32) : String
-      # Convert to milliseconds since epoch
-      ms = (time - Time::UNIX_EPOCH).total_milliseconds.to_i64
-
-      result = String::Builder.new(len)
-      len.times do
-        result << ENCODING[(ms % 32).to_i]
-        ms //= 32
-      end
-
-      result.to_s.reverse
+    private def self.at(time : Time) : UInt128
+      random = Random::Secure.rand(UInt128) >> (128 - RANDOM_BITS)
+      (time.to_unix_ms.to_u128 << RANDOM_BITS) | random
     end
 
-    private def self.encode_random(len : Int32) : String
-      result = String::Builder.new(len)
-      len.times do
-        result << ENCODING[Random.rand(32)]
+    private def self.following(id : UInt128) : UInt128
+      @@lock.synchronize do
+        id = @@latest + 1 if id >> RANDOM_BITS <= @@latest >> RANDOM_BITS
+        @@latest = id
       end
-      result.to_s
+    end
+
+    private def self.encode(id : UInt128) : String
+      String.build(LENGTH) do |text|
+        (LENGTH - 1).downto(0) { |place| text << ENCODING[(id >> (5 * place)) & 31] }
+      end
     end
   end
 end
