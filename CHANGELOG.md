@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.7] - 2026-12-24
+
 ### Changed
 
 - The guide and the API reference are read at <https://azutoolkit.org/docs/cql/> (the API reference under `crystal-docs/`): the README, the docs pages and the API site's landing page link there. The configuration of the earlier hosted book and its redirects are removed from `docs/`, and the markup linter is now `script/docs/markup_lint.py`.
