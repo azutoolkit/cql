@@ -243,9 +243,10 @@ module CQL
       end
     end
 
-    # The options a column carries beyond its type: a collation on text, a precision on a timestamp, a comment.
+    # The options a column carries beyond its type: a length and a collation on text, a precision on a timestamp, a comment.
     private def column_options(table : TableInfo, column : ColumnInfo) : String
       String.build do |str|
+        column.size.try { |length| str << ", size: " << length }
         column.precision.try { |digits| str << ", precision: " << digits } if column.type.in?("Time", "BigDecimal") || column.time_of_day?
         column.scale.try { |digits| str << ", scale: " << digits } if column.type == "BigDecimal"
         str << ", array: true" if column.array?
@@ -268,8 +269,17 @@ module CQL
       false
     end
 
-    # `primary` takes neither a comment nor a collation: a key that has one says so in a note.
+    # A default CQL's DDL could not build the column with is left out, with a note.
+    private def writable_default(table : TableInfo, column : ColumnInfo) : String?
+      default = column.default
+      return default if default.nil? || !column.sql_type.try(&.text?) || @adapter.dialect.text_default?
+      table.notes << "the default of the text column #{column.name.dump} is not kept (#{default.dump})"
+      nil
+    end
+
+    # `primary` takes neither a length, a comment nor a collation: a key that has one says so in a note.
     private def note_key_options(table : TableInfo, key : ColumnInfo) : Nil
+      key.size.try { |length| table.notes << "the length of the primary key #{key.name.dump} is not kept (#{length})" }
       key.comment.try { |text| table.notes << "the comment of the primary key #{key.name.dump} is not kept (#{text.dump})" }
       key.collation.try { |name| table.notes << "the collation of the primary key #{key.name.dump} is not kept (#{name.dump})" }
     end
@@ -315,7 +325,7 @@ module CQL
           str << ", sql_type: :#{column.sql_type.to_s.downcase}" if column.sql_type
           # SQLite lets the columns of a primary key be null; the table DSL declares them required.
           str << ", null: true" if column.nullable? && !(table.primary_key.size > 1 && column.primary_key?)
-          str << ", default: #{column.default.inspect}" if column.default
+          writable_default(table, column).try { |default| str << ", default: " << default.inspect }
           str << ", unique: true" if column.unique?
           str << column_options(table, column)
           str << "\n"
@@ -565,6 +575,9 @@ module CQL
       # The digits a decimal column (`type` is `"BigDecimal"`) keeps after the point; its `precision` is
       # the digits it keeps in all. Both are nil for a decimal declared without them.
       property scale : Int32?
+      # The declared length of a MySQL `VARCHAR` when it is not the 255 CQL declares by default, nil for any
+      # other column.
+      property size : Int32?
       # An array of `type` (PostgreSQL and CockroachDB).
       property? array : Bool
       # A time of day without a date (`TIME`). Its `type` is `"Time::Span"` on PostgreSQL and CockroachDB (the
@@ -587,7 +600,8 @@ module CQL
                      @primary_key : Bool = false, @unique : Bool = false, @sql_type : SQLType? = nil, @auto_increment : Bool = true,
                      @collation : String? = nil, @comment : String? = nil, @precision : Int32? = nil, @scale : Int32? = nil,
                      @array : Bool = false, @time_of_day : Bool = false, @values : Array(String)? = nil,
-                     @enum_type : String? = nil, @generated : String? = nil, @stored : Bool = true)
+                     @enum_type : String? = nil, @generated : String? = nil, @stored : Bool = true,
+                     @size : Int32? = nil)
       end
 
       def null? : Bool

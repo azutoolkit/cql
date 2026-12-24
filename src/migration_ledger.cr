@@ -48,8 +48,9 @@ module CQL
       end
     end
 
+    # Every server counts in 64 bits. A literal `SELECT 1` is 64-bit on MySQL and 32-bit on PostgreSQL.
     private def self.rows?(connection, dialect, table : Symbol) : Bool
-      !connection.query_all("SELECT 1 FROM #{dialect.quote_identifier(table.to_s)} LIMIT 1", as: Int32).empty?
+      connection.query_one("SELECT COUNT(*) FROM #{dialect.quote_identifier(table.to_s)}", as: Int64) > 0
     end
   end
 end

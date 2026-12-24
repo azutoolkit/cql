@@ -314,4 +314,47 @@ describe "a change migration, live on #{MigrationDslLive::ADAPTER}" do
       LIVE_DB.exec("DROP TABLE IF EXISTS live_orders") rescue nil
     end
   end
+
+  it "goes on from a recorded migration with another migrator, which reads the ledger the first one wrote" do
+    MigrationDslLive.reset
+    LIVE_DB.exec("DROP TABLE IF EXISTS live_orders") rescue nil
+    LIVE_DB.exec("DROP TABLE IF EXISTS cql_schema_migrations") rescue nil
+    original = CQL::Migrator.migrations
+    migrator = -> { CQL::Migrator.new(LIVE_DB, CQL::MigratorConfig.new(auto_sync: false, verbose: false, output: IO::Memory.new)) }
+    begin
+      CQL::Migrator.migrations = [LiveCreateOrders, LiveChangeOrders].map(&.as(CQL::BaseMigration.class))
+      migrator.call.up(1)
+      migrator.call.up
+      migrator.call.applied_migrations.size.should eq(2)
+      migrator.call.rollback(1)
+      migrator.call.applied_migrations.map(&.version).should eq([LiveCreateOrders.version])
+      migrator.call.down
+      migrator.call.applied_migrations.should be_empty
+    ensure
+      CQL::Migrator.migrations = original
+      LIVE_DB.exec("DROP TABLE IF EXISTS live_orders") rescue nil
+    end
+  end
+
+  it "dumps a long text and a sized string with their types (MySQL, where a String is VARCHAR(255))" do
+    pending!("MySQL only") unless MigrationDslLive::ADAPTER.my_sql?
+    LIVE_DB.exec("DROP TABLE IF EXISTS live_texts, live_codes")
+    begin
+      LIVE_DB.exec("CREATE TABLE live_texts (id BIGINT PRIMARY KEY AUTO_INCREMENT, title VARCHAR(255) NOT NULL, " \
+                   "body TEXT NOT NULL, summary VARCHAR(1000), page LONGTEXT, motto TEXT DEFAULT ('hi'))")
+      LIVE_DB.exec("CREATE TABLE live_codes (code VARCHAR(500) PRIMARY KEY)")
+      content = CQL::SchemaDump.open(LIVE_DB, &.generate_schema_content(:Texts, :texts))
+      content.should contain("    text :title\n")
+      content.should contain("    text :body, sql_type: :text\n")
+      content.should contain("    text :summary, null: true, size: 1000\n")
+      content.should contain("    text :page, sql_type: :text, null: true\n")
+      content.should contain(%(    # column "page" is LONGTEXT in the database and is written as TEXT))
+      content.should contain("    text :motto, sql_type: :text, null: true\n")
+      content.should contain(%(    # the default of the text column "motto" is not kept))
+      content.should contain(%(    # the length of the primary key "code" is not kept (500)))
+      LIVE_DB.database.columns(:live_texts).map(&.size).should eq([nil, nil, nil, 1000, nil, nil])
+    ensure
+      LIVE_DB.exec("DROP TABLE IF EXISTS live_texts, live_codes")
+    end
+  end
 end

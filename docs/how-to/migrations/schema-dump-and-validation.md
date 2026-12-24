@@ -65,6 +65,10 @@ end
 - A text column's `collation:`, a timestamp's `precision:` (when it is not the default CQL declares) and a column's
   `comment:` are written, and a table's comment as `table_comment "..."` at the top of its block. SQLite keeps no
   comment and no precision, and a collation on a SQLite column that is not text leaves a `#` comment instead.
+- On MySQL, where a plain `text` is `VARCHAR(255)`, a `TEXT` column is written with `sql_type: :text` and a `VARCHAR` of
+  another length with its `size:`. `TINYTEXT`, `MEDIUMTEXT` and `LONGTEXT` are written as `TEXT`, with a `#` comment
+  naming the type. The length of a string primary key and the default of a `TEXT` column are not kept, and leave a
+  `#` comment.
 - A PostgreSQL foreign key that is deferrable is written with `deferrable: :deferred` or `:immediate` (SQLite's is not
   read). A foreign key or check added with `validate: false` and not validated since is written like any other and
   leaves a `#` comment saying so.

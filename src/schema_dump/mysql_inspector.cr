@@ -115,6 +115,28 @@ module CQL
         end
       end
 
+      TEXT_TYPES = {"text", "tinytext", "mediumtext", "longtext"}
+      # The length of the `VARCHAR` CQL declares for a String.
+      DEFAULT_VARCHAR_SIZE = 255
+
+      # Whether *declared* is a type of the TEXT family, as `DESCRIBE` writes it. CQL's String is `VARCHAR(255)` on
+      # MySQL, so such a column has to be declared with `sql_type: :text`.
+      def self.text_type?(declared : String) : Bool
+        declared.downcase.in?(TEXT_TYPES)
+      end
+
+      # The length of a `varchar(n)`, nil for the one CQL declares by default and for any other type.
+      def self.varchar_size(declared : String) : Int32?
+        size = declared.match(/\Avarchar\((\d+)\)\z/i).try(&.[1].to_i)
+        size unless size == DEFAULT_VARCHAR_SIZE
+      end
+
+      # What the dump says of a TEXT type of another capacity, which the table DSL has no word for.
+      def self.text_capacity_note(name : String, declared : String) : String?
+        return if !text_type?(declared) || declared.downcase == "text"
+        "column #{name.dump} is #{declared.upcase} in the database and is written as TEXT: the table DSL has no word for it"
+      end
+
       def read_table(table_name : String) : TableInfo
         table_info = TableInfo.new(table_name)
         foreign_key_rows = mysql_foreign_key_rows(table_name)
@@ -139,6 +161,8 @@ module CQL
           column_info = ColumnInfo.new(
             name: column_name,
             type: crystal_type(column_type),
+            sql_type: self.class.text_type?(column_type) ? SQLType::Text : nil,
+            size: self.class.varchar_size(column_type),
             nullable: nullable,
             default: default_value,
             primary_key: is_primary,
@@ -152,6 +176,7 @@ module CQL
             stored: generated[column_name]?.try(&.last) != false
           )
           table_info.columns << column_info
+          self.class.text_capacity_note(column_name, column_type).try { |note| table_info.notes << note }
         end
 
         table_info.foreign_keys.concat(mysql_foreign_keys(foreign_key_rows))

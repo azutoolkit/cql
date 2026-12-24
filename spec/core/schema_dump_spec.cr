@@ -558,6 +558,18 @@ describe CQL::SchemaDump do
       end
     end
 
+    it "tells MySQL's TEXT types and declared lengths from the VARCHAR(255) of a String" do
+      inspector = CQL::SchemaDump::MysqlInspector
+      %w[text TEXT tinytext mediumtext longtext].all? { |type| inspector.text_type?(type) }.should be_true
+      ["varchar(255)", "char(36)", "json", "enum('text')"].any? { |type| inspector.text_type?(type) }.should be_false
+      ["varchar(1000)", "VARCHAR(40)", "varchar(255)", "char(36)", "text"].map { |type| inspector.varchar_size(type) }
+        .should eq([1000, 40, nil, nil, nil])
+      inspector.text_capacity_note("page", "longtext").should eq(
+        %(column "page" is LONGTEXT in the database and is written as TEXT: the table DSL has no word for it))
+      inspector.text_capacity_note("body", "text").should be_nil
+      inspector.text_capacity_note("title", "varchar(255)").should be_nil
+    end
+
     it "sorts MySQL's index rows: unique on one column, unique on several, plain, and the ones it leaves out" do
       rows = [
         {"PRIMARY", 0_i64, "id", 0_i64, "A", "BTREE"},
