@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.9] - 2026-12-25
+
 ### Fixed
 
 - MySQL: the schema dump writes `auto_increment: false` for a primary key the database does not number. A string key
