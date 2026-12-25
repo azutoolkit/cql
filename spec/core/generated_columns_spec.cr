@@ -457,10 +457,15 @@ describe "generated columns" do
       table.generated("missing").should be_nil
     end
 
-    it "maps MySQL's rows to each column's expression and kind" do
-      rows = [{"total", "(`price` * `quantity`)", "STORED GENERATED"}, {"label", "concat('#',`id`)", "VIRTUAL GENERATED"},
-              {"plain", "", ""}, {"none", nil, nil}] of {String, String?, String?}
-      CQL::SchemaDump::MysqlInspector.generated_columns(rows)
+    it "reads each column's expression and kind from MySQL's SHOW CREATE TABLE" do
+      statement = <<-SQL
+        CREATE TABLE `t` (
+          `id` bigint NOT NULL,
+          `total` int GENERATED ALWAYS AS ((`price` * `quantity`)) STORED,
+          `label` varchar(255) GENERATED ALWAYS AS (concat('#',`id`)) VIRTUAL
+        ) ENGINE=InnoDB
+        SQL
+      CQL::SchemaDump::MysqlInspector.generated_columns(statement)
         .should eq({"total" => {"(`price` * `quantity`)", true}, "label" => {"concat('#',`id`)", false}})
     end
 

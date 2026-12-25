@@ -97,22 +97,44 @@ module CQL
         rows.map { |(name, definition)| ViewInfo.new(name, definition || "") }
       end
 
-      GENERATED_COLUMNS_SQL = <<-SQL
-        SELECT COLUMN_NAME, GENERATION_EXPRESSION, EXTRA FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND GENERATION_EXPRESSION <> ''
-        SQL
+      # Text MySQL quotes: a string or a name, with whatever stands in it.
+      QUOTED = /'(?:[^'\\]|\\.|'')*+'|"(?:[^"\\]|\\.|"")*+"|`(?:[^`]|``)*+`/
 
-      private def mysql_generated_rows(table_name : String) : Array({String, String?, String?})
-        @db.query_all(GENERATED_COLUMNS_SQL, table_name, as: {String, String?, String?})
+      # A generated column's line in `SHOW CREATE TABLE`. The expression ends at the parenthesis that closes it: one
+      # in a string or a name does not count, nor do these words in an enum's values or a comment.
+      GENERATED_COLUMN = /
+        ^[ ]{2}(?<name>`(?:[^`]|``)++`|"(?:[^"]|"")++")[ ]
+        (?:(?!GENERATED[ ]ALWAYS[ ]AS[ ]\()[^'"`\n]|#{QUOTED})*+
+        GENERATED[ ]ALWAYS[ ]AS[ ](?<expression>\((?:[^()'"`]|#{QUOTED}|(?&expression))*+\))[ ](?<kept>VIRTUAL|STORED)
+      /mx
+
+      # Each generated column's expression and whether it is stored, from the table's `SHOW CREATE TABLE`.
+      # `INFORMATION_SCHEMA.COLUMNS` has them too, but MySQL 8 escapes the quotes there and garbles any letter
+      # outside ASCII.
+      def self.generated_columns(create_table : String) : Hash(String, {String, Bool})
+        create_table.scan(GENERATED_COLUMN).to_h do |match|
+          quote = match["name"][0]
+          name = match["name"][1...-1].gsub("#{quote}#{quote}", quote)
+          {name, {match["expression"][1...-1], match["kept"] == "STORED"}}
+        end
       end
 
-      # Each generated column's expression and whether it is stored, from the rows of `GENERATED_COLUMNS_SQL`:
-      # `EXTRA` reads `STORED GENERATED` or `VIRTUAL GENERATED`.
-      def self.generated_columns(rows : Array({String, String?, String?})) : Hash(String, {String, Bool})
-        rows.each_with_object({} of String => {String, Bool}) do |(name, expression, extra), found|
-          next if expression.nil? || expression.empty?
-          found[name] = {expression, !extra.to_s.upcase.includes?("VIRTUAL")}
-        end
+      # The expression and kind of *table*'s column *name* in *found*, nil for one that is written. *extra* (`STORED
+      # GENERATED`, `VIRTUAL GENERATED`) tells a generated column too: one missing from *found* is refused, not taken
+      # for a plain one.
+      def self.generated_column(found : Hash(String, {String, Bool}), table : String, name : String, extra : String?) : {String, Bool}?
+        return found[name] if found.has_key?(name)
+        return unless extra.to_s.upcase.includes?(" GENERATED")
+        raise Error.new("Cannot dump table #{table.dump}: could not read the expression of the generated column #{name.dump} from SHOW CREATE TABLE")
+      end
+
+      private def create_table_statement(table_name : String) : String
+        @db.query_all("SHOW CREATE TABLE #{@dialect.quote_identifier(table_name)}", as: {String, String}).first.last
+      end
+
+      # Whether *extra*, the last column of `DESCRIBE`, says the column counts itself.
+      def self.auto_increment?(extra : String?) : Bool
+        extra.to_s.downcase.includes?("auto_increment")
       end
 
       TEXT_TYPES = {"text", "tinytext", "mediumtext", "longtext"}
@@ -144,7 +166,7 @@ module CQL
         indexes = self.class.classify(mysql_index_rows(table_name), key_columns)
 
         options = mysql_column_options(table_name)
-        generated = self.class.generated_columns(mysql_generated_rows(table_name))
+        generated = self.class.generated_columns(create_table_statement(table_name))
 
         # Get columns
         @db.query_each("DESCRIBE #{@dialect.quote_identifier(table_name)}") do |col_rs|
@@ -153,9 +175,10 @@ module CQL
           nullable = col_rs.read(String) == "YES"
           key = col_rs.read(String?)
           default_value = col_rs.read(String?)
-          col_rs.read(String?)
+          extra = col_rs.read(String?)
 
           is_primary = key == "PRI"
+          expression = self.class.generated_column(generated, table_name, column_name, extra)
           decimal = Inspector.decimal_size(column_type)
 
           column_info = ColumnInfo.new(
@@ -166,14 +189,15 @@ module CQL
             nullable: nullable,
             default: default_value,
             primary_key: is_primary,
+            auto_increment: self.class.auto_increment?(extra),
             unique: indexes.unique_columns.includes?(column_name),
             collation: options[column_name]?.try(&.collation),
             comment: options[column_name]?.try(&.comment),
             precision: decimal.try(&.first) || options[column_name]?.try(&.precision),
             scale: decimal.try(&.last),
             values: Inspector.enum_values(column_type),
-            generated: generated[column_name]?.try(&.first),
-            stored: generated[column_name]?.try(&.last) != false
+            generated: expression.try(&.first),
+            stored: expression.try(&.last) != false
           )
           table_info.columns << column_info
           self.class.text_capacity_note(column_name, column_type).try { |note| table_info.notes << note }

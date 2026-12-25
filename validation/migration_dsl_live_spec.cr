@@ -357,4 +357,45 @@ describe "a change migration, live on #{MigrationDslLive::ADAPTER}" do
       LIVE_DB.exec("DROP TABLE IF EXISTS live_texts, live_codes")
     end
   end
+
+  it "dumps a key as auto-incremented only when it is (MySQL)" do
+    pending!("MySQL only") unless MigrationDslLive::ADAPTER.my_sql?
+    tables = %w[live_named_keys live_plain_keys live_counted_keys]
+    LIVE_DB.exec("DROP TABLE IF EXISTS #{tables.join(", ")}")
+    begin
+      LIVE_DB.exec("CREATE TABLE live_named_keys (code VARCHAR(255) PRIMARY KEY)")
+      LIVE_DB.exec("CREATE TABLE live_plain_keys (id BIGINT PRIMARY KEY)")
+      LIVE_DB.exec("CREATE TABLE live_counted_keys (id BIGINT PRIMARY KEY AUTO_INCREMENT)")
+      content = CQL::SchemaDump.open(LIVE_DB, &.generate_schema_content(:Keys, :keys))
+      content.should contain("    primary :code, String, auto_increment: false\n")
+      content.should contain("    primary :id, Int64, auto_increment: false\n")
+      content.should contain("    primary :id, Int64\n")
+      tables.map { |name| LIVE_DB.database.columns(name).first.auto_increment? }.should eq([false, false, true])
+    ensure
+      LIVE_DB.exec("DROP TABLE IF EXISTS #{tables.join(", ")}")
+    end
+  end
+
+  it "reads a generated column's expression as SQL that builds the column again (MySQL)" do
+    pending!("MySQL only") unless MigrationDslLive::ADAPTER.my_sql?
+    LIVE_DB.exec("DROP TABLE IF EXISTS live_names, live_names_again")
+    begin
+      LIVE_DB.exec(<<-'SQL')
+        CREATE TABLE live_names (id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(50),
+          spaced VARCHAR(255) GENERATED ALWAYS AS (concat(name, ' ', name)) STORED,
+          quoted VARCHAR(255) GENERATED ALWAYS AS (concat(name, 'it''s c:\\new\n"é" #{x}')) VIRTUAL)
+        SQL
+      read = LIVE_DB.database.columns(:live_names).compact_map(&.generated)
+      read.size.should eq(2)
+      LIVE_DB.exec("CREATE TABLE live_names_again (id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(50), " \
+                   "spaced VARCHAR(255) GENERATED ALWAYS AS (#{read[0]}) STORED, " \
+                   "quoted VARCHAR(255) GENERATED ALWAYS AS (#{read[1]}) VIRTUAL)")
+      LIVE_DB.exec("INSERT INTO live_names_again (name) VALUES ('a')")
+      LIVE_DB.exec_query(&.query_one("SELECT spaced, quoted FROM live_names_again", as: {String, String}))
+        .should eq({"a a", %q(ait's c:\new) + "\n" + %q("é" #{x})})
+      LIVE_DB.database.columns(:live_names_again).compact_map(&.generated).should eq(read)
+    ensure
+      LIVE_DB.exec("DROP TABLE IF EXISTS live_names, live_names_again")
+    end
+  end
 end
