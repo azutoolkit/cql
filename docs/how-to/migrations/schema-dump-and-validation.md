@@ -95,6 +95,8 @@ end
   that is the name the DSL gives it. PostgreSQL reports a check as it stores it (`(price > 0)`). MySQL has one
   object for a unique index and a `UNIQUE` constraint: on one column it is written `unique: true`, on several
   `unique`. The migrations table is dumped like any other.
+- A primary key the database does not number (a string key, an integer key without `AUTO_INCREMENT`) is written with
+  `auto_increment: false` on PostgreSQL and MySQL.
 - What the table DSL cannot write is not dropped in silence; each leaves a `#` comment in the table's block and a
   warning in the log: a descending, NULLS FIRST, prefix, `INCLUDE` or non-B-tree index
   (and any PostgreSQL exclusion constraint), one with an operator class or collation of its own, an index on a SQLite

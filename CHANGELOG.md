@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- MySQL: the schema dump writes `auto_increment: false` for a primary key the database does not number. A string key
+  was written as an auto-increment one, which MySQL refuses to build, and an integer key without `AUTO_INCREMENT` got
+  it in a database built from the file. `schema.database` reports the same in `Column#auto_increment?`. Files written
+  by an earlier version are out of date for such keys: run `update_schema_file`.
+- MySQL 8: the schema dump and `Column#generated` give a generated column's expression as SQL. It was read from
+  `INFORMATION_SCHEMA`, where MySQL escapes its quotes and backslashes and garbles letters outside ASCII, so a file with
+  a string in such an expression (`concat(first_name, ' ', last_name)`) could not be built. It is now read from
+  `SHOW CREATE TABLE`.
+
 ## [1.2.8] - 2026-12-24
 
 ### Fixed

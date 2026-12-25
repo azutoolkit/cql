@@ -570,6 +570,44 @@ describe CQL::SchemaDump do
       inspector.text_capacity_note("title", "varchar(255)").should be_nil
     end
 
+    it "tells a MySQL key that counts itself from one that does not" do
+      inspector = CQL::SchemaDump::MysqlInspector
+      ["auto_increment", "AUTO_INCREMENT"].all? { |extra| inspector.auto_increment?(extra) }.should be_true
+      [nil, "", "DEFAULT_GENERATED", "STORED GENERATED"].any? { |extra| inspector.auto_increment?(extra) }.should be_false
+    end
+
+    it "reads the expressions of MySQL's generated columns from SHOW CREATE TABLE" do
+      statement = <<-'SQL'
+        CREATE TABLE `names` (
+          `id` bigint NOT NULL AUTO_INCREMENT,
+          `a` varchar(50) DEFAULT NULL COMMENT 'it''s GENERATED ALWAYS AS (no) STORED',
+          `kind` enum('x','GENERATED ALWAYS AS (no) STORED') DEFAULT NULL,
+          `spaced` varchar(255) GENERATED ALWAYS AS (concat(`a`,_utf8mb4' ',`a`)) STORED NOT NULL,
+          `quoted` varchar(255) CHARACTER SET latin1 COLLATE latin1_bin GENERATED ALWAYS AS (concat(`a`,_utf8mb4'it\'s :) c:\\new\né "(" ')) VIRTUAL COMMENT ') STORED',
+          `twice` int GENERATED ALWAYS AS ((`od``d)` * 2)) VIRTUAL,
+          `od``d)` int DEFAULT NULL,
+          PRIMARY KEY (`id`)
+        ) ENGINE=InnoDB
+        SQL
+      found = CQL::SchemaDump::MysqlInspector.generated_columns(statement)
+      found.transform_values(&.last).should eq({"spaced" => true, "quoted" => false, "twice" => false})
+      found["spaced"].first.should eq("concat(`a`,_utf8mb4' ',`a`)")
+      found["quoted"].first.should eq(<<-'SQL')
+        concat(`a`,_utf8mb4'it\'s :) c:\\new\né "(" ')
+        SQL
+      found["twice"].first.should eq("(`od``d)` * 2)")
+    end
+
+    it "refuses a generated MySQL column whose expression it could not read" do
+      inspector = CQL::SchemaDump::MysqlInspector
+      found = {"total" => {"(`n` * 2)", true}}
+      inspector.generated_column(found, "t", "total", "STORED GENERATED").should eq({"(`n` * 2)", true})
+      [nil, "", "auto_increment", "DEFAULT_GENERATED"].each { |extra| inspector.generated_column(found, "t", "n", extra).should be_nil }
+      expect_raises(CQL::SchemaDump::Error, %(Cannot dump table "t": could not read the expression of the generated column "lost")) do
+        inspector.generated_column(found, "t", "lost", "VIRTUAL GENERATED")
+      end
+    end
+
     it "sorts MySQL's index rows: unique on one column, unique on several, plain, and the ones it leaves out" do
       rows = [
         {"PRIMARY", 0_i64, "id", 0_i64, "A", "BTREE"},
