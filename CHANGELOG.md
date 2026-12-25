@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.10] - 2026-12-25
+
 ### Fixed
 
 - SQLite: the schema dump writes `auto_increment: false` for a primary key SQLite does not number, which is any key not
