@@ -420,12 +420,58 @@ describe CQL::SchemaDump do
         "CREATE TABLE pairs (a INTEGER NOT NULL, b INTEGER NOT NULL, PRIMARY KEY (a, b))") do |dumper|
         other = dumper.generate_schema_content(:KeysDB, :keys_db)
         other.should_not contain("Int64")
-        dumped_table(other, "sized").should contain("    primary :id, String\n")
+        dumped_table(other, "sized").should contain("    primary :id, Int32, auto_increment: false\n")
         dumped_table(other, "sized").should contain("    integer :n\n")
         dumped_table(other, "pairs").should contain("    integer :a\n")
       end
     ensure
       schema.try { |opened| opened.close; File.delete?(opened.uri.lchop("sqlite3://")) }
+    end
+
+    it "builds a SQLite key the database does not number with its own type again" do
+      content = with_sqlite_dump("CREATE TABLE codes (code TEXT PRIMARY KEY)", "CREATE TABLE wide (id BIGINT PRIMARY KEY)",
+        "CREATE TABLE counted (id INTEGER PRIMARY KEY AUTOINCREMENT)", &.generate_schema_content(:KeyDB, :key_db))
+      dumped_table(content, "codes").should contain("    primary :code, String, auto_increment: false\n")
+      dumped_table(content, "wide").should contain("    primary :id, Int64, auto_increment: false\n")
+      dumped_table(content, "counted").should contain("    primary :id, Int64\n")
+
+      schema = spec_sqlite_schema("schema_dump_keys_#{Random::Secure.hex(4)}.db")
+      schema.table(:codes) { primary :code, String, auto_increment: false }
+      schema.table(:wide) { primary :id, Int64, auto_increment: false }
+      schema.table(:counted) { primary :id, Int64 }
+      schema.build
+      schema.exec("INSERT INTO codes (code) VALUES ('abc')")
+      again = CQL::SchemaDump.open(schema, &.generate_schema_content(:KeyDB, :key_db))
+      %w[codes wide counted].each { |table| dumped_table(again, table).should eq(dumped_table(content, table)) }
+      %w[codes wide counted].map { |table| schema.database.columns(table).first.auto_increment? }.should eq([false, false, true])
+    ensure
+      schema.try { |opened| opened.close; File.delete?(opened.uri.lchop("sqlite3://")) }
+    end
+
+    it "reads SQLite's other integer types as integers, and builds such a key as the INTEGER the DSL has for it" do
+      content = with_sqlite_dump("CREATE TABLE small (id INT PRIMARY KEY, a TINYINT NOT NULL, b SMALLINT NOT NULL, " \
+                                 "c MEDIUMINT NOT NULL, d INT NOT NULL, e INT UNSIGNED NOT NULL)", &.generate_schema_content(:SmallDB, :small_db))
+      dumped_table(content, "small").should eq(
+        "  table :small do\n    primary :id, Int32, auto_increment: false\n" \
+        "    integer :a\n    integer :b\n    integer :c\n    integer :d\n    integer :e\n  end\n")
+
+      schema = spec_sqlite_schema("schema_dump_small_#{Random::Secure.hex(4)}.db")
+      schema.table(:small) { primary :id, Int32, auto_increment: false }
+      schema.build
+      # An INTEGER key is the rowid: a second dump reads it as one.
+      dumped_table(CQL::SchemaDump.open(schema, &.generate_schema_content(:SmallDB, :small_db)), "small")
+        .should contain("    primary :id, Int64\n")
+    ensure
+      schema.try { |opened| opened.close; File.delete?(opened.uri.lchop("sqlite3://")) }
+    end
+
+    it "reads an INT UNSIGNED column of SQLite as UInt32" do
+      with_sqlite_dump("CREATE TABLE sizes (id INTEGER PRIMARY KEY, n INT UNSIGNED)") do |_, uri|
+        schema = CQL::Schema.define(:sizes_db, adapter: CQL::Adapter::SQLite, uri: uri) { }
+        schema.database.columns(:sizes).map(&.type).should eq(["Int64", "UInt32"])
+      ensure
+        schema.try(&.close)
+      end
     end
 
     it "dumps a schema to the same text again once that text has built a database" do

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- SQLite: the schema dump writes `auto_increment: false` for a primary key SQLite does not number, which is any key not
+  declared exactly `INTEGER`. A text key was written as `primary :code, String`, which CQL builds as `INTEGER PRIMARY
+  KEY AUTOINCREMENT`, so a database built from the file refused its values. `schema.database` reports the same in
+  `Column#auto_increment?`. Files written by an earlier version are out of date for such keys: run `update_schema_file`.
+- SQLite: a column declared `INT`, `TINYINT`, `SMALLINT` or `MEDIUMINT` is read as `Int32`, like `INTEGER`, and an `INT
+  UNSIGNED` one as `UInt32`. They were read as `String` and written as `text`. A key of one of the first four is built
+  from the file as `INTEGER`, the table DSL's own integer type, which SQLite numbers.
+
 ## [1.2.9] - 2026-12-25
 
 ### Fixed

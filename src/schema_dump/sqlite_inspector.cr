@@ -51,6 +51,7 @@ module CQL
             nullable: !not_null,
             default: default_value,
             primary_key: is_primary,
+            auto_increment: false,
             unique: unique_columns.includes?(column_name),
             collation: table_sql.collation(column_name),
             precision: decimal.try(&.first),
@@ -93,13 +94,15 @@ module CQL
 
       # A lone primary key declared exactly `INTEGER` is the rowid (or stands for it): never NULL, though the pragma
       # reports it as nullable, and 64 bits wide, though any other `INTEGER` column is read as `Int32`. Any other
-      # primary key (`INT`, `INTEGER(11)`, a composite one) takes NULL unless it says NOT NULL and keeps its type.
+      # primary key (`INT`, `INTEGER(11)`, a composite one) takes NULL unless it says NOT NULL and keeps its type, and
+      # only the rowid is numbered by SQLite.
       private def mark_rowid_key(table : TableInfo, integer_columns : Array(String)) : Nil
         return unless table.primary_key.size == 1 && integer_columns.includes?(table.primary_key.first)
         table.columns.map! do |column|
           if column.primary_key?
             column.nullable = false
             column.type = ROWID_TYPE
+            column.auto_increment = true
           end
           column
         end
@@ -202,20 +205,20 @@ module CQL
         return "BigDecimal" if Inspector.decimal_size(sql_type)
         normalized_type = sql_type.upcase.gsub(/\(\d+\)/, "").strip # without a size such as (255)
         case normalized_type
-        when "INTEGER"          then "Int32"
-        when "BIGINT"           then "Int64"
-        when "INTEGER UNSIGNED" then "UInt32"
-        when "BIGINT UNSIGNED"  then "UInt64"
-        when "FLOAT"            then "Float32"
-        when "DOUBLE"           then "Float64"
-        when "TEXT", "VARCHAR"  then "String"
-        when "BOOLEAN"          then "Bool"
-        when "TIMESTAMP"        then "Time"
-        when "DATE"             then "Date"
-        when "INTERVAL"         then "Time::Span"
-        when "BLOB"             then "Slice(UInt8)"
-        when "JSON"             then "JSON::Any"
-        else                         "String"
+        when "INTEGER", "INT", "TINYINT", "SMALLINT", "MEDIUMINT" then "Int32"
+        when "BIGINT"                                             then "Int64"
+        when "INTEGER UNSIGNED", "INT UNSIGNED"                   then "UInt32"
+        when "BIGINT UNSIGNED"                                    then "UInt64"
+        when "FLOAT"                                              then "Float32"
+        when "DOUBLE"                                             then "Float64"
+        when "TEXT", "VARCHAR"                                    then "String"
+        when "BOOLEAN"                                            then "Bool"
+        when "TIMESTAMP"                                          then "Time"
+        when "DATE"                                               then "Date"
+        when "INTERVAL"                                           then "Time::Span"
+        when "BLOB"                                               then "Slice(UInt8)"
+        when "JSON"                                               then "JSON::Any"
+        else                                                           "String"
         end
       end
     end
