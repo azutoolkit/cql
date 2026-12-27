@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PostgreSQL and CockroachDB: `sum` of a `bigint` column and `avg` of any integer column raised
   `DB::ColumnTypeMismatchError` on a relation, as did `calculate` and `grouped_sum` / `grouped_average` read as
   `Int64` or `Float64`.
+- `validate :name, uniqueness: true` works on a model with a composite primary key. It raised `ArgumentError: ... has a
+  composite primary key: use primary_key_columns` whenever the attribute was set. The rule compares the key tuples of
+  the rows that have the value with the key of the record's own row, so a saved record does not conflict with itself,
+  also while its key's values are being changed. The statement for a one-column key is as it was.
 
 ## [1.2.10] - 2026-12-25
 

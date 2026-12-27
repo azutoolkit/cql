@@ -1309,6 +1309,21 @@ module CQL
           query.all(as: as_kind)
         end
 
+        # :nodoc:
+        # `ids` for a composite key: the key of every row as the tuple *kind*, reading the key's columns only.
+        def _key_tuples(as kind : K.class) : Array(K) forall K
+          table = @query.schema.fetch_table(T.table, model: T.name)
+          query = @query.clone
+          query.columns.clear
+          query.select_expressions.clear if query.select_expressions?
+          query.columns.concat(T.primary_key_columns.map { |name| table.fetch_column(name) })
+          keys = [] of K
+          {% begin %}
+            query.each_row { |rs| keys << { {% for type in K.type_vars %} CQL::DSL.read(rs, {{ type }}), {% end %} } }
+          {% end %}
+          keys
+        end
+
         # The ids `delete_all` and `update_all` act on, once each, in the query's order when *ordered*. The order decides
         # the rows only under a limit or offset. There, a DISTINCT query's ids are read from the rows it
         # selects: PostgreSQL refuses DISTINCT beside an ORDER BY column an id-only select list lacks.

@@ -104,6 +104,24 @@ module CQL
           def _cql_loaded! : Nil
             @_cql_key = primary_key_value
           end
+
+          # :nodoc:
+          # Whether *rows* selects a row other than this record's; two rows tell, as one at most is its own. The
+          # database may store a key less precisely than the record holds it (a time's fraction), so a key that differs
+          # is compared again with the record's own as stored.
+          protected def _cql_other_row?(rows) : Bool
+            others = rows.limit(2)._key_tuples(as: Pk).reject { |key| key == _cql_key }
+            return false if others.empty?
+            stored = _cql_stored_key
+            others.any? { |key| key != stored }
+          end
+
+          # The key of the record's row as the database gives it, nil while it has none.
+          private def _cql_stored_key : Pk?
+            return unless key = _cql_key
+            row = CQL::ActiveRecord::DefaultScope.skip { persistence_model.query }.where_primary_key(key)
+            cql_on_record_shard { row._key_tuples(as: Pk) }.first?
+          end
         {% elsif Pk == UUID %}
           # For UUID primary keys, store as String internally for DB compatibility
           # but expose as UUID for type safety
@@ -193,6 +211,12 @@ module CQL
           # The key of the record's row, nil while it has none.
           def _cql_key : Pk?
             id
+          end
+
+          # :nodoc:
+          # Whether *rows* selects a row other than this record's; two rows tell, as one at most is its own.
+          protected def _cql_other_row?(rows) : Bool
+            rows.limit(2).ids(as: typeof(_cql_key!)).any? { |other| other != _cql_key }
           end
         {% end %}
 
