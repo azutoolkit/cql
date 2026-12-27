@@ -491,7 +491,7 @@ module CQL
         # - **@param** column [Symbol] The column to average
         # - **@return** [Float64] The average result
         def avg(column : Symbol)
-          result = aggregate_query.avg(column)
+          result = aggregate_query.avg(column).plain_aggregates
           result = result.get(Float64 | Int64 | Int32 | Nil) if result.responds_to?(:get)
           result || 0.0
         end
@@ -500,9 +500,16 @@ module CQL
           # The {{aggregate.id}} read as *kind*, nil when it is NULL (no rows): `{{aggregate.id}}(:price, as: BigDecimal)`
           # for a decimal column, whose aggregate does not fit the numbers the plain form reads.
           def {{aggregate.id}}(column : Symbol, as kind : U.class) : U? forall U
-            aggregate_query.{{aggregate.id}}(column).get(as: Union(U, Nil))
+            query = aggregate_query.{{aggregate.id}}(column)
+            query.plain_aggregates if plain_number?(kind)
+            query.get(as: Union(U, Nil))
           end
         {% end %}
+
+        # Whether *kind* holds nothing but integers and floats, so an aggregate read as it must not be a decimal.
+        private def plain_number?(kind : U.class) : Bool forall U
+          {{ U.union_types.all? { |type| type == Nil || type < Int || type < Float } }}
+        end
 
         # Merge with another QueryBuilder
         # - **@param** other [QueryBuilder(T)] The other query builder to merge
@@ -622,7 +629,7 @@ module CQL
           unlimited = unscope(:limit).unscope(:offset)
           found = {} of String => T
           CQL::ActiveRecord::IdChunks.each(keys, Math.max(1, @query.schema.adapter.dialect.max_bind_params - @query.to_sql[1].size - 1)) do |chunk|
-            unlimited.where_primary_key(chunk).read_records.each { |record| found[record.id.to_s] = record }
+            unlimited.where_primary_key(chunk).read_records.each { |record| found[record._cql_key.to_s] = record }
           end
           keys.compact_map { |key| found[key.to_s]? }
         end
@@ -715,7 +722,7 @@ module CQL
           owners = {} of String => T
           query.each_row do |rows|
             owner = T.new(EagerLoading::SlicedResultSet.new(rows, 0, owner_names))
-            key = owner.id.try(&.to_s) || "row:#{owners.size}"
+            key = owner._cql_key.try(&.to_s) || "row:#{owners.size}"
             owners[key] ||= bind_record(owner)
             offset = owner_names.size
             steps.each_with_index do |step, index|
@@ -901,10 +908,10 @@ module CQL
         # Whether a record with *record*'s primary key is among the selected rows: an `EXISTS` on that key,
         # unless the records are loaded or a limit, offset or grouping decides which rows there are.
         def includes?(record : T) : Bool
-          key = record.id
+          key = record._cql_key
           return false if key.nil?
           return where_primary_key(key).exists? unless memo || windowed?
-          loaded_records.any? { |loaded| loaded.id == key }
+          loaded_records.any? { |loaded| loaded._cql_key == key }
         end
 
         # A limit, offset or row-shaping clause: adding a condition would change which rows it keeps.
@@ -1185,10 +1192,10 @@ module CQL
           page = ordered
           loop do
             rows = page.all
-            batch = rows.uniq(&.id)
+            batch = rows.uniq(&._cql_key)
             yield batch unless batch.empty?
             break if rows.size < batch_size
-            page = ordered.clone_builder.tap(&.query.where_gt(primary_key, keyset_value(rows.last.id!)))
+            page = ordered.clone_builder.tap(&.query.where_gt(primary_key, keyset_value(rows.last._cql_key!)))
           end
         end
 
@@ -1309,7 +1316,7 @@ module CQL
           {% if T.has_method?(:_cql_composite_key) %}
             # A composite key cannot be plucked as one column: its tuples are read from the selected rows
             rows = (ordered || @query.limit || @query.offset) ? self : unscope(:order)
-            rows.selected_rows.compact_map(&.id).uniq!
+            rows.selected_rows.compact_map(&._cql_key).uniq!
           {% else %}
             if @query.limit || @query.offset
               return ids_of_selected_rows if @query.distinct? || @query.distinct_on?
@@ -1324,7 +1331,7 @@ module CQL
 
         # Reads the model's own columns whatever the query selected, without preloads.
         private def ids_of_selected_rows : Array
-          selected_rows.map { |record| CQL::ActiveRecord::IdChunks.bound(record.id) }.uniq!
+          selected_rows.map { |record| CQL::ActiveRecord::IdChunks.bound(record._cql_key) }.uniq!
         end
 
         # The rows the query selects, read as records of the model's own columns, without preloads.
@@ -1511,7 +1518,7 @@ module CQL
         private def records_with_keys(keys : Array) : Array(T)
           by_key = QueryBuilder(T).new(@query.clone, @model_class, @preload_specs.dup)
             .tap(&.query.unscope(:select, :where, :joins, :order, :limit, :offset, :group, :having, :distinct, :lock))
-            .where_primary_key(keys).all.index_by(&.id)
+            .where_primary_key(keys).all.index_by(&._cql_key)
           keys.compact_map { |key| by_key[T.id_from(key)]? }
         end
 

@@ -585,12 +585,14 @@ module Expression
 
     def visit(node : Avg) : String
       # Column node handles alias
-      @dialect.format_avg(node.column.accept(self))
+      average = @dialect.format_avg(node.column.accept(self))
+      node.plain? ? @dialect.float_average(average) : average
     end
 
     def visit(node : Sum) : String
       # Column node handles alias
-      @dialect.format_sum(node.column.accept(self))
+      sum = @dialect.format_sum(node.column.accept(self))
+      node.plain? ? @dialect.integer_sum(sum) : sum
     end
 
     private def write(node : Setter, io : IO) : Nil
@@ -742,9 +744,9 @@ module Expression
       time_column?(column) && value.is_a?(String) && value.compare("CURRENT_TIMESTAMP", case_insensitive: true).zero?
     end
 
-    # `CQL::Date` is `Time`, so a date column is told apart by its class; it keeps its defaults quoted.
+    # `CQL::Date` is `Time`, so a date column is asked; it keeps its defaults quoted.
     private def time_column?(column : CQL::BaseColumn) : Bool
-      column.is_a?(CQL::Column(Time)) && !column.is_a?(CQL::DateColumn)
+      column.is_a?(CQL::Column(Time)) && !column.date?
     end
 
     def visit(node : DropColumn) : String

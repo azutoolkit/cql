@@ -80,11 +80,11 @@ module CQL
           attrs.delete(lock_version_col)
 
           begin
-            cql_update_writing_parents(record.persistence_model.binding, record.id!, attrs) do
-              record.persistence_model.update_of(record.id!).set(attrs).with_optimistic_lock(current_version, lock_version_col).commit
+            cql_update_writing_parents(record.persistence_model.binding, record._cql_key!, attrs) do
+              record.persistence_model.update_of(record._cql_key!).set(attrs).with_optimistic_lock(current_version, lock_version_col).commit
             end
           rescue CQL::OptimisticLockError
-            raise CQL::OptimisticLockError.new(model_class: name, id: record.id.as?(DB::Any | UUID), expected_version: current_version)
+            raise CQL::OptimisticLockError.new(model_class: name, id: record._cql_key.as?(DB::Any | UUID), expected_version: current_version)
           end
 
           # If successful (no exception), increment the local version to match DB; a rollback puts it back
@@ -111,8 +111,8 @@ module CQL
         private def delete_row! : Bool
           expected = self.{{version_column.id}}
           raise CQL::Error.new("Version value missing for optimistic locking") if expected.nil?
-          return true if persistence_model.delete_of(id!).where({{version_column.id}}: expected).commit.rows_affected > 0
-          raise CQL::OptimisticLockError.new(model_class: self.class.name, id: id.as?(DB::Any | UUID), expected_version: expected)
+          return true if persistence_model.delete_of(_cql_key!).where({{version_column.id}}: expected).commit.rows_affected > 0
+          raise CQL::OptimisticLockError.new(model_class: self.class.name, id: _cql_key.as?(DB::Any | UUID), expected_version: expected)
         end
       end
     end

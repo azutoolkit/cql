@@ -14,7 +14,7 @@ module CQL
         # user.reload!
         # ```
         def reload!
-          record = cql_on_record_shard { CQL::ActiveRecord::DefaultScope.skip { persistence_model.find!(id!) } }
+          record = cql_on_record_shard { CQL::ActiveRecord::DefaultScope.skip { persistence_model.find!(_cql_key!) } }
           cql_assign_stored(record.attributes)
           clear_association_caches
           self
@@ -43,7 +43,7 @@ module CQL
         # user.persisted?
         # ```
         def persisted?
-          !id.nil?
+          !_cql_key.nil?
         end
 
         # Check if the record is a new record (not yet saved to the database)
@@ -54,7 +54,7 @@ module CQL
         # user.new_record?
         # ```
         def new_record?
-          id.nil?
+          _cql_key.nil?
         end
 
         # `valid?` and `errors` check a record as `save` will: one without an id as `:create`, others as `:update`.
@@ -113,7 +113,7 @@ module CQL
           end
 
           # Update the database directly without callbacks
-          result = persistence_model.update_of(id!).set(attrs).commit
+          result = persistence_model.update_of(_cql_key!).set(attrs).commit
 
           # Update the local instance attributes to match
           if result.rows_affected > 0
@@ -291,7 +291,7 @@ module CQL
         # comes back from it.
         private def insert_record : Nil
           saving_changes do
-            self.id = persistence_model.create!(self).id!
+            self.id = persistence_model.create!(self)._cql_key!
             _cql_store_shard_key!
           end
         end

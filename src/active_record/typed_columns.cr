@@ -24,6 +24,9 @@ module CQL
             {% owner = @type %}
             {% pk = @type.constant(:CQL_PRIMARY_KEY_TYPE).stringify %}
             {% owner_key = @type.constant(:CQL_PRIMARY_KEY_COLUMN) || :id %}
+            # The column the `id` getter reads: the key, or on a composite key the column of that name
+            {% composite = @type.constant(:CQL_PRIMARY_KEY_COLUMNS) %}
+            {% id_column = composite ? :id : owner_key %}
 
             {% associations = [] of Nil %}
             {% for const in CQL::ActiveRecord::AssociationRegistry.constants %}
@@ -41,7 +44,7 @@ module CQL
                   {% resolved = node.is_a?(Path) ? node.resolve? : nil %}
                   {% if (CQL::ActiveRecord::TypedColumns::SCALAR_TYPES.includes?(type) || (resolved && resolved < ::Enum)) && !CQL::ActiveRecord::TypedColumns::INTERNAL_GETTERS.includes?(method.name.stringify) %}
                     {% return_type = method.return_type.stringify %}
-                    {% nilable = return_type.includes?("Nil") && method.name.stringify != "id" && method.name.stringify != owner_key.id.stringify %}
+                    {% nilable = return_type.includes?("Nil") && (method.name.stringify != "id" || composite) && method.name.stringify != owner_key.id.stringify %}
                     {% columns << {method.name.stringify, type, nilable} %}
                   {% end %}
                 {% end %}
@@ -88,7 +91,7 @@ module CQL
                 {% name = column[0] %}
                 {% type = column[1] %}
                 {% stored = (type == "UUID" || type == "JSON::Any") ? "String" : type %}
-                @[DB::Field(key: {{ name == "id" ? owner_key.id.stringify : name }}{% if type == "UUID" %}, converter: CQL::UUIDStorageConverter{% end %})]
+                @[DB::Field(key: {{ name == "id" ? id_column.id.stringify : name }}{% if type == "UUID" %}, converter: CQL::UUIDStorageConverter{% end %})]
                 @{{ name.id }} : {{ stored.id }}? = nil
 
                 {% if type == "UUID" %}
@@ -119,12 +122,12 @@ module CQL
             end
 
             # The schema column, or a clear error when the getter has no column behind it.
-            # The `id` getter maps to the declared primary key column.
+            # The `id` getter maps to the declared primary key column; on a composite key, to the column named `id`.
             def self.cql_column(name : Symbol) : CQL::BaseColumn
               if name == :id && composite_primary_key? && !table_columns.has_key?(:id)
                 raise ArgumentError.new("#{self} has a composite primary key (#{primary_key_columns.join(", ")}): name its columns instead of id")
               end
-              table_columns[name == :id ? {{ owner_key }} : name]? || raise ArgumentError.new("#{self} has no column #{name.inspect} in table #{table}. Columns: #{table_columns.keys.join(", ")}")
+              table_columns[name == :id ? {{ id_column }} : name]? || raise ArgumentError.new("#{self} has no column #{name.inspect} in table #{table}. Columns: #{table_columns.keys.join(", ")}")
             end
 
             # The names of this model's columns, for error messages.

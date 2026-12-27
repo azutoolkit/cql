@@ -306,7 +306,7 @@ module CQL::ActiveRecord
     # The keys of the soft-deleted rows: a composite key's tuples are read from the rows.
     private def deleted_keys : Array
       {% if T.has_method?(:_cql_composite_key) %}
-        only_deleted.all.compact_map(&.id)
+        only_deleted.all.compact_map(&._cql_key)
       {% else %}
         only_deleted.ids(as: T.stored_id_type)
       {% end %}
@@ -486,7 +486,7 @@ module CQL::ActiveRecord
 
       # :nodoc:
       def check_writable!(action : String) : Nil
-        if action != "delete" && destroyed? && id.nil?
+        if action != "delete" && destroyed? && _cql_key.nil?
           raise CQL::DestroyedRecord.new("#{self.class.name} was deleted: cannot #{action} it (a save would insert the row again)")
         end
         return unless @cql_readonly

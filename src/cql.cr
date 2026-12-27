@@ -60,6 +60,8 @@ module CQL
   enum SQLType
     Text
     Timestamptz
+    # `DATE`: `CQL::Date` is `Time`, so the Crystal type alone declares a timestamp.
+    Date
   end
 
   # :nodoc:

@@ -78,7 +78,7 @@ module CQL
 
       private def check_in_place_write!(action : String) : Nil
         check_writable!(action)
-        raise CQL::Error.new("#{self.class}##{action} needs a saved record") if id.nil?
+        raise CQL::Error.new("#{self.class}##{action} needs a saved record") if _cql_key.nil?
       end
 
       # Runs the block, which changes the record and answers the column keys it changed, then writes those columns:
@@ -96,10 +96,10 @@ module CQL
           ensure_exact_decimals!(keys)
           if amount = counter
             # by key alone: the record names its row, which a default scope (soft delete) may hide
-            persistence_model.update_row!(id!, &.increment({keys.first => amount}))
+            persistence_model.update_row!(_cql_key!, &.increment({keys.first => amount}))
           else
             values = attributes.select(keys)
-            persistence_model.update_row!(id!, &.set(values))
+            persistence_model.update_row!(_cql_key!, &.set(values))
           end
         rescue ex
           restore_in_place(snapshot)

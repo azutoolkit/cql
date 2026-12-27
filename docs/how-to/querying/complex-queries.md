@@ -87,9 +87,9 @@ Post.group(:status, :year).grouped_count(keys: Tuple(String, Int32)) # => {{"liv
 Product.group(:category).grouped_average(:price, keys: String, as: BigDecimal) # with require "cql/decimal"
 ```
 
-Without `keys:` the key is a `DB::Any`; without `as:` the value is `Int64 | Int32 | Float64`, which fits SQLite and
-integer sums and extremes. PostgreSQL's averages and sums of `bigint`, and MySQL's sums and averages, are decimals:
-read them with `as: BigDecimal`. `calculate` refuses a grouped query.
+Without `keys:` the key is a `DB::Any`; without `as:` the value is `Int64 | Int32 | Float64`, which fits SQLite, and
+the sums, averages and extremes of integer columns on PostgreSQL. MySQL's sums and averages, and those of a decimal
+column, are decimals: read them with `as: BigDecimal`. `calculate` refuses a grouped query.
 
 For other row shapes, group on `CQL::Query` (`AppDB.query`) and give `all` the row shape:
 
