@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.11] - 2026-12-27
+
 ### Added
 
 - `sql_type: :date` declares a `DATE` column where a Crystal type is asked for: `add_column :due_on, CQL::Date,
