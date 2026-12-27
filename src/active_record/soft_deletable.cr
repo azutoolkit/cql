@@ -101,7 +101,7 @@ module CQL
         # is (false, no callbacks), so it keeps its first `deleted_at`.
         def delete! : Bool
           check_writable!("delete")
-          return false if id.nil? || deleted?
+          return false if _cql_key.nil? || deleted?
 
           check_delete_restrictions
 
@@ -111,7 +111,7 @@ module CQL
           timestamp = Time.utc
 
           # Update the record in the database
-          where_attrs = self.class.primary_key_conditions(id!)
+          where_attrs = self.class.primary_key_conditions(_cql_key!)
 
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = timestamp.as(DB::Any)
@@ -135,7 +135,7 @@ module CQL
         # Permanently delete the record from the database, applying the `dependent:` strategies
         def force_delete! : Bool
           check_writable!("delete")
-          return false if id.nil?
+          return false if _cql_key.nil?
 
           check_delete_restrictions
 
@@ -146,7 +146,7 @@ module CQL
             success = false
             ran = cql_run_around_destroy do
               watch_rollback(:destroy)
-              success = delete_with_dependents { persistence_model.force_delete!(id!).rows_affected > 0 }
+              success = delete_with_dependents { persistence_model.force_delete!(_cql_key!).rows_affected > 0 }
             end
             if success && ran
               run_callbacks(:after_destroy)
@@ -169,7 +169,7 @@ module CQL
           check_writable!("restore")
           return false unless deleted?
 
-          where_attrs = self.class.primary_key_conditions(id!)
+          where_attrs = self.class.primary_key_conditions(_cql_key!)
           update_attrs = Hash(Symbol, DB::Any).new
           update_attrs[:deleted_at] = nil.as(DB::Any)
 

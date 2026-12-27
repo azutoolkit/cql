@@ -88,7 +88,7 @@ module CQL
           \{% if ([@type] + @type.ancestors).any? { |type| !type.module? && type.has_constant?(:AFTER_COMMIT) && !type.constant(:AFTER_COMMIT).empty? } %}
             record = self
             persistence_schema.on_commit do
-              if (deleted_id = destroyed_id) && record.id.nil?
+              if (deleted_id = destroyed_id) && record._cql_key.nil?
                 record.id = deleted_id
                 begin
                   record.run_callbacks(:after_commit, context)

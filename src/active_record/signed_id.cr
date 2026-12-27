@@ -75,12 +75,12 @@ module CQL
         # *expires_at* make it stop working after that time (give one of them). Raises for a record that is not
         # saved, and when no secret of at least `MINIMUM_SECRET_BYTES` bytes is configured.
         def signed_id(expires_in : Time::Span? = nil, expires_at : Time? = nil, purpose : String = "") : String
-          raise CQL::Error.new("#{self.class}#signed_id needs a saved record") if id.nil?
+          raise CQL::Error.new("#{self.class}#signed_id needs a saved record") if _cql_key.nil?
           raise ArgumentError.new("#{self.class}#signed_id takes expires_in or expires_at, not both") if expires_in && expires_at
           secret = CQL::ActiveRecord::SignedId.secret!(self.class.signed_id_secret, self.class.name)
           expiry = expires_at || expires_in.try { |span| Time.utc + span }
           payload = {
-            "id"      => (key = id).is_a?(Int) ? key.to_i64 : key.to_s,
+            "id"      => (key = _cql_key).is_a?(Int) ? key.to_i64 : key.to_s,
             "purpose" => purpose,
             "exp"     => expiry.try(&.to_unix_ms),
           }.to_json

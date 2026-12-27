@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `sql_type: :date` declares a `DATE` column where a Crystal type is asked for: `add_column :due_on, CQL::Date,
+  sql_type: :date`, also in `remove_column`, `change_column` (and `from_sql_type: :date`) and `column` in a table block.
+  `CQL::Date` is `Time`, so `add_column :due_on, CQL::Date` alone adds a timestamp, as before.
+
+### Changed
+
+- PostgreSQL and CockroachDB: a relation's sum or average of an integer column, read as plain numbers, is cast in the
+  statement: `CAST(SUM(...) AS BIGINT)`, `CAST(AVG(...) AS DOUBLE PRECISION)`. A sum past 64 bits is an error of the
+  database. Read with `as: BigDecimal`, and in `CQL::Query#sum` and `#avg`, the SQL is as it was.
+
+### Fixed
+
+- Models whose composite primary key has a column named `id`, such as `(org_id, id)`:
+  - **`where { id == "a" }` compared the first key column**, so it selected other rows or none, or raised. `select(:id)`,
+    `pluck(:id, as:)`, `pluck { id }` and `pick` read the first key column too. All of them now name the column `id`.
+  - `delete!`, `find([keys])` and a relation's `update_all`, `update_counters` and `delete_all` did not compile.
+  - A new record counted as saved, so `save!` did not insert it. Two records with the same `id` under different first
+    keys were equal. `reload!` and `attributes(...)` left `id` as it was.
+  - On a composite key without `id` in it, `id` in those calls likewise means the table's own `id` column.
+  - `CQL_VALIDATE_SCHEMA_MAPPINGS=1` checks the `id` property against its column.
+- PostgreSQL and CockroachDB: `sum` of a `bigint` column and `avg` of any integer column raised
+  `DB::ColumnTypeMismatchError` on a relation, as did `calculate` and `grouped_sum` / `grouped_average` read as
+  `Int64` or `Float64`.
+
 ## [1.2.10] - 2026-12-25
 
 ### Fixed

@@ -458,8 +458,8 @@ module CQL
                 {% unless scope.empty? %}
                   taken = taken.where({{ scope.map { |column| "#{column.id}: #{column.id}" }.join(", ").id }})
                 {% end %}
-                found = taken.limit(2).ids(as: typeof(id.not_nil!))
-                if found.any? { |other| other != id }
+                found = taken.limit(2).ids(as: typeof(_cql_key!))
+                if found.any? { |other| other != _cql_key }
                   errors.add(:{{name.id}}, {{options[:message] || "#{name.id} has already been taken"}}, :taken)
                 end
               end

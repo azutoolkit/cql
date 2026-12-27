@@ -107,7 +107,7 @@ module CQL
 
     # :nodoc:
     def zone=(zone : Bool) : Nil
-      raise ArgumentError.new("zone: applies to timestamp columns, and #{@name} is #{Type}") if zone && !timestamp?
+      raise ArgumentError.new("zone: applies to timestamp columns, and #{@name} is #{date? ? "a date" : Type}") if zone && !timestamp?
       @zone = zone
     end
 
@@ -118,14 +118,20 @@ module CQL
     end
 
     private def timestamp_precision!(digits : Int32) : Int32
-      raise ArgumentError.new("precision: applies to timestamp columns, and #{@name} is #{Type}") unless timestamp?
+      raise ArgumentError.new("precision: applies to timestamp columns, and #{@name} is #{date? ? "a date" : Type}") unless timestamp?
       return digits if TIMESTAMP_PRECISION.includes?(digits)
       raise ArgumentError.new("precision: must be between 0 and 6 for the timestamp #{@name}, got #{digits}")
     end
 
     # `CQL::Date` is `Time`: a date column says no.
     protected def timestamp? : Bool
-      Type == Time
+      Type == Time && !date?
+    end
+
+    # :nodoc:
+    # Whether the column is declared `DATE`: `Table#date`, or a Time column with `sql_type: :date`.
+    def date? : Bool
+      @sql_type.try(&.date?) || false
     end
 
     protected setter null : Bool
@@ -194,6 +200,9 @@ module CQL
           raise ArgumentError.new("sql_type: :timestamptz requires Time") unless Type == Time
           raise CQL::Error.new("TIMESTAMPTZ requires PostgreSQL or CockroachDB") unless adapter.postgres_compatible?
           return adapter.dialect.timestamp_type("TIMESTAMPTZ", @precision)
+        in .date?
+          raise ArgumentError.new("sql_type: :date requires Time") unless Type == Time
+          return "DATE"
         end
       end
       return adapter.dialect.zoned_timestamp_type(adapter.sql_type(Type), @precision) if zone?
@@ -204,7 +213,7 @@ module CQL
 
   # A date-only column (`Table#date`). `CQL::Date` is `Time`, so the type alone cannot tell it from
   # a timestamp; this column declares itself `DATE` on every adapter. `AlterTable#add_column` and
-  # `change_column` take a Crystal type, so `Date` there declares a timestamp.
+  # `change_column` take a Crystal type, so `Date` there declares a timestamp unless `sql_type: :date` is given.
   class DateColumn(Type) < Column(Type)
     def copy_to(table : Table) : BaseColumn
       DateColumn(Type).new(@name, nil, @null, sql_type: @sql_type).tap(&.table=(table))
@@ -214,8 +223,9 @@ module CQL
       "DATE"
     end
 
-    protected def timestamp? : Bool
-      false
+    # :nodoc:
+    def date? : Bool
+      true
     end
   end
 

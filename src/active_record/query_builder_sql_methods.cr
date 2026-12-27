@@ -74,7 +74,7 @@ module CQL
         # - **@param** column [Symbol] The column to sum
         # - **@return** [Float64 | Int64] The sum result
         def sum(column : Symbol)
-          result = aggregate_query.sum(column)
+          result = aggregate_query.sum(column).plain_aggregates
           result = result.get(Int64 | Float64 | Int32 | Nil) if result.responds_to?(:get)
           result || 0_i64
         end

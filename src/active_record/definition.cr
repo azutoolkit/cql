@@ -301,7 +301,8 @@ module CQL
               {% getter_types = {} of String => String %}
               {% for method in @type.methods %}
                 {% if method.args.empty? && !method.name.ends_with?("=") && method.return_type %}
-                  {% if method.name == "id" && @type.constant(:CQL_PRIMARY_KEY_TYPE) %}
+                  {% key_columns = @type.constant(:CQL_PRIMARY_KEY_COLUMNS) %}
+                  {% if method.name == "id" && @type.constant(:CQL_PRIMARY_KEY_TYPE) && !(key_columns && key_columns.includes?(:id)) %}
                     {% return_type = @type.constant(:CQL_PRIMARY_KEY_TYPE).stringify + " | ::Nil" %}
                   {% else %}
                     {% return_type = method.return_type.stringify %}

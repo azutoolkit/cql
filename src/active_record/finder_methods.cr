@@ -47,10 +47,10 @@ module CQL
           if @query.limit || @query.offset
             # A window applies to the matching rows as a whole, so it needs one statement.
             raise ArgumentError.new("find(keys) after limit or offset takes at most #{budget} keys, got #{ids.size}") if ids.size > budget
-            where_primary_key(ids).all.each { |record| record.id.try { |id| found[id] = record } }
+            where_primary_key(ids).all.each { |record| record._cql_key.try { |id| found[id] = record } }
           else
             ids.each_slice(budget) do |chunk|
-              where_primary_key(chunk).all.each { |record| record.id.try { |id| found[id] = record } }
+              where_primary_key(chunk).all.each { |record| record._cql_key.try { |id| found[id] = record } }
             end
           end
           ids.compact_map { |id| found[id]? }
@@ -74,7 +74,7 @@ module CQL
         # `offset`, a key whose record is outside the window has none).
         def find!(keys : Array) : Array(T)
           found = find(keys)
-          ids = found.compact_map(&.id).to_set
+          ids = found.compact_map(&._cql_key).to_set
           missing = keys.reject { |key| key_from(key).try { |id| ids.includes?(id) } }.uniq! { |key| key_from(key) || key }
           raise DB::NoResultsError.new("No records found with #{T.primary_key_columns.join(", ")} in #{missing.join(", ")}") unless missing.empty?
           found

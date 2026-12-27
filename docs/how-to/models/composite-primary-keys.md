@@ -64,6 +64,25 @@ pen.delete!
 
 `reload!`, `==` and `hash` use the key tuple, so two records of the same row compare equal.
 
+### A Key Column Named `id`
+
+A table shared by several organisations is often keyed by `(org_id, id)`. Declare `id` like any other key column:
+
+```crystal
+class Bill
+  include CQL::ActiveRecord::Model({Int64, String})
+  db_context AppDB, :bills, primary_key: [:org_id, :id]
+
+  property org_id : Int64 = 0_i64
+  property id : String = ""
+  property amount : Int64 = 0_i64
+end
+```
+
+On such a model `id` is the column, for a record and in a query: `bill.id` is the text, also before the record is
+saved, and `Bill.where { id == "a" }`, `select(:id)` and `pluck { id }` name `bills.id`. The key of the record's row is
+`bill.id!` (or `bill.id?`, nil until it has a row), and `bill.primary_key_value` is the key its properties hold now.
+
 ## Change Many Rows
 
 ```crystal
@@ -108,7 +127,7 @@ Not supported yet on a composite-key model:
 - associations on it or to it (`has_many`, `has_one`, `belongs_to`, `many_to_many`): a compile error says so; read
   related rows with `where(order_id: ...)`;
 - calls that need one key column raise `ArgumentError`: `ids`, `cache_version`, `id` in a typed column lookup
-  (`order_by(id: :asc)`: name the key's columns), and `after_cursor` / `before_cursor` (page with
+  (`order_by(id: :asc)`: name the key's columns; a key column named `id` is that column), and `after_cursor` / `before_cursor` (page with
   `order_by(order_id: :asc, line: :asc)` and `where` instead).
 {% endhint %}
 

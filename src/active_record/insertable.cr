@@ -290,7 +290,7 @@ module CQL
         # :nodoc:
         # A proc that puts this record's id back as it is now.
         protected def persistence_snapshot : ->
-          previous_id = id
+          previous_id = _cql_key
           -> do
             if previous = previous_id
               self.id = previous
@@ -310,7 +310,7 @@ module CQL
           fill_secure_tokens!
           validate!(:create)
 
-          saving_changes { self.id = self.class.create!(self).id! }
+          saving_changes { self.id = self.class.create!(self)._cql_key! }
           self
         end
       end
