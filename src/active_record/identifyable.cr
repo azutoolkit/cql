@@ -81,6 +81,13 @@ module CQL
             @_cql_key = id
           end
 
+          # :nodoc:
+          # The key of the record's row. CQL reads a record's key here and not by `id`, which is a column's own
+          # value on a model that declares `property id` for a key column of that name.
+          def _cql_key : Pk?
+            @_cql_key
+          end
+
           # The record no longer has a row (deleted, or its insert rolled back); its key's values stay.
           protected def clear_id!
             @_cql_key = nil
@@ -103,7 +110,7 @@ module CQL
           # database may store a key less precisely than the record holds it (a time's fraction), so a key that differs
           # is compared again with the record's own as stored.
           protected def _cql_other_row?(rows) : Bool
-            others = rows.limit(2)._key_tuples(as: Pk).reject { |key| key == @_cql_key }
+            others = rows.limit(2)._key_tuples(as: Pk).reject { |key| key == _cql_key }
             return false if others.empty?
             stored = _cql_stored_key
             others.any? { |key| key != stored }
@@ -111,7 +118,7 @@ module CQL
 
           # The key of the record's row as the database gives it, nil while it has none.
           private def _cql_stored_key : Pk?
-            return unless key = @_cql_key
+            return unless key = _cql_key
             row = CQL::ActiveRecord::DefaultScope.skip { persistence_model.query }.where_primary_key(key)
             cql_on_record_shard { row._key_tuples(as: Pk) }.first?
           end
@@ -201,24 +208,36 @@ module CQL
 
         {% unless Pk < Tuple %}
           # :nodoc:
+          # The key of the record's row, nil while it has none.
+          def _cql_key : Pk?
+            id
+          end
+
+          # :nodoc:
           # Whether *rows* selects a row other than this record's; two rows tell, as one at most is its own.
           protected def _cql_other_row?(rows) : Bool
-            rows.limit(2).ids(as: typeof(id.not_nil!)).any? { |other| other != id }
+            rows.limit(2).ids(as: typeof(_cql_key!)).any? { |other| other != _cql_key }
           end
         {% end %}
+
+        # :nodoc:
+        # As `_cql_key`; raises `NilAssertionError` while the record has no row.
+        def _cql_key! : Pk
+          _cql_key.not_nil!
+        end
 
         # Two saved records are equal when they are of the same class and have the same primary key, whatever their
         # other attributes hold: a record and a copy read later compare equal. A record that is not saved has no
         # key to compare: it keeps the type's own equality (the same object for a class, the same values for a struct).
         def ==(other : self) : Bool
-          mine, theirs = id, other.id
+          mine, theirs = _cql_key, other._cql_key
           return super if mine.nil? || theirs.nil?
           self.class == other.class && mine == theirs
         end
 
         # Hashes a saved record by its class and primary key, as `==` compares it.
         def hash(hasher)
-          key = id
+          key = _cql_key
           return super if key.nil?
           key.hash(self.class.hash(hasher))
         end

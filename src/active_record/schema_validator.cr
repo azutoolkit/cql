@@ -23,8 +23,8 @@ module CQL
 
         table.columns.each do |column_name, column|
           # A plain `id` column on a table keyed elsewhere is not what the model's `id` reads
-          next if column_name == :id && primary_key != :id
-          # A composite key's columns are ordinary properties; `id` is the key tuple
+          next if column_name == :id && primary_key != :id && !composite_key_column?(primary_key, :id)
+          # A composite key's columns are ordinary properties; `id` is the key tuple unless one of them is named so
           getter_name = column_name == primary_key ? "id" : column_name.to_s
           getter_type = getter_types[getter_name]?
 
@@ -43,6 +43,10 @@ module CQL
           # commonly allow nil while a record is transient and before database
           # defaults, primary keys, or foreign keys are assigned.
         end
+      end
+
+      private def composite_key_column?(primary_key : Symbol | Array(Symbol), name : Symbol) : Bool
+        primary_key.is_a?(Array) && primary_key.includes?(name)
       end
 
       private def validate_primary_key!(model_name : String, table_name : Symbol, table : CQL::Table, primary_key : Array(Symbol)) : Nil

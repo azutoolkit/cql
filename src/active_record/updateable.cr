@@ -116,8 +116,8 @@ module CQL
             attrs.delete(primary_key_column)
           {% end %}
 
-          cql_update_writing_parents(record.persistence_model.binding, record.id!, attrs) do
-            record.persistence_model.update_row!(record.id!, &.set(attrs))
+          cql_update_writing_parents(record.persistence_model.binding, record._cql_key!, attrs) do
+            record.persistence_model.update_row!(record._cql_key!, &.set(attrs))
           end
 
           record

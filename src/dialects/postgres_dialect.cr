@@ -203,6 +203,16 @@ module Expression
       "#{column} NOT ILIKE #{placeholder}"
     end
 
+    # The SUM of a bigint is numeric. A sum past 64 bits is an error of the database, not a wrapped number.
+    def integer_sum(sum : String) : String
+      "CAST(#{sum} AS BIGINT)"
+    end
+
+    # The AVG of any integer is numeric.
+    def float_average(average : String) : String
+      "CAST(#{average} AS DOUBLE PRECISION)"
+    end
+
     def format_distinct_on(columns : Array(String)) : String
       "DISTINCT ON (#{columns.join(", ")}) "
     end

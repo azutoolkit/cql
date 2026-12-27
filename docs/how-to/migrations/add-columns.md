@@ -262,9 +262,10 @@ schema.alter :events do
   add_column :payload, String, null: true, sql_type: :text
   change_column :observed_at, Time, sql_type: :timestamptz
   add_column :correlation_id, UUID, null: true
+  add_column :due_on, CQL::Date, null: true, sql_type: :date
 end
 ```
 
-`:text` requires String without a size; `:timestamptz` requires Time and PostgreSQL or CockroachDB. The same option works with `column`, `text`, `timestamp`, `timestamps`, and `primary`. Bound declarations, ALTER rollback metadata, and PostgreSQL schema dumps preserve the option.
+`:text` requires String without a size; `:timestamptz` requires Time and PostgreSQL or CockroachDB. `:date` requires Time and declares `DATE` on every database, as `date` does in a table block: `CQL::Date` is another name for `Time`, so `add_column :due_on, CQL::Date` alone adds a timestamp. To roll back a `remove_column` or a `change_column` of a date, say so there too: `remove_column :due_on, CQL::Date, sql_type: :date`, `change_column :due_on, Time, from: Time, from_sql_type: :date`. A column that defaults to the current time loses that default first (`change_default :seen_at, to: nil`): `change_column` refuses to make a date of it. The same option works with `column`, `text`, `timestamp`, `timestamps`, and `primary`. Bound declarations, ALTER rollback metadata, and PostgreSQL schema dumps preserve the option.
 
 UUID columns map to UUID on PostgreSQL/CockroachDB, TEXT on SQLite, and CHAR(36) on MySQL. `primary :id, UUID` defaults to `auto_increment: false`; explicitly enabling identity generation raises before execution.

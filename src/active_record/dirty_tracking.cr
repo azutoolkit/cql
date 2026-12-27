@@ -65,8 +65,8 @@ module CQL
           # Registered even when nothing is written, so a rollback also puts back the previous save's changes
           record.persistence_schema.on_rollback(&record.persistence_snapshot)
           unless changed.empty?
-            cql_update_writing_parents(record.persistence_model.binding, record.id!, changed) do
-              record.persistence_model.update_row!(record.id!, &.set(changed))
+            cql_update_writing_parents(record.persistence_model.binding, record._cql_key!, changed) do
+              record.persistence_model.update_row!(record._cql_key!, &.set(changed))
             end
           end
           record.clear_changes!

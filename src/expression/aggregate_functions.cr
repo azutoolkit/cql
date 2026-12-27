@@ -26,8 +26,28 @@ module Expression
     end
   end
 
-  {% for name in %w[Max Min Avg Sum] %}
+  {% for name in %w[Max Min] %}
     class {{ name.id }} < AggregateFunction
+      def accept(visitor : Visitor)
+        visitor.visit(self)
+      end
+    end
+  {% end %}
+
+  # SUM and AVG can be asked for as a plain number: some databases answer them over integers as decimals.
+  {% for name in %w[Avg Sum] %}
+    class {{ name.id }} < AggregateFunction
+      # Whether the result is read as an `Int64` (`Sum`) or a `Float64` (`Avg`).
+      getter? plain : Bool = false
+      protected setter plain
+
+      # This aggregate asked for as a plain number, when the column holds integers: only a decimal keeps a decimal's
+      # sum or average. A copy, since the clones of a query share their nodes.
+      def as_plain : self
+        return self unless @column.column.strict_type <= Int
+        dup.tap(&.plain=(true))
+      end
+
       def accept(visitor : Visitor)
         visitor.visit(self)
       end

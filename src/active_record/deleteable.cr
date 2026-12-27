@@ -124,7 +124,7 @@ module CQL
         # ```
         def delete!
           check_writable!("delete")
-          return false if id.nil?
+          return false if _cql_key.nil?
 
           cql_on_record_shard do
             check_delete_restrictions
@@ -154,7 +154,7 @@ module CQL
         # callbacks after it (the block queues the `after_rollback` ones before its write). A `DB::Rollback` from a callback makes it answer false.
         private def destroy_in_transaction(& : -> Bool) : Bool
           deleted = false
-          destroyed_id = id
+          destroyed_id = _cql_key
           persistence_schema.atomically do
             deleted = yield
             watch_commit(:destroy, destroyed_id) if deleted
@@ -171,7 +171,7 @@ module CQL
         # Deletes this record's row and reports whether there was one; `optimistic_locking`
         # overrides it to delete only the version this copy read.
         private def delete_row! : Bool
-          persistence_model.delete!(id!).rows_affected > 0
+          persistence_model.delete!(_cql_key!).rows_affected > 0
         end
       end
     end

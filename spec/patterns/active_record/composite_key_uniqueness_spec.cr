@@ -264,6 +264,23 @@ describe "validate uniqueness: on a composite primary key" do
     taken?(other, :note).should be_true
   end
 
+  it "applies through save when a key column is named id" do
+    bill = UkBill.new(1_i64, "a", "rent")
+    bill.save.should be_true
+    bill.save.should be_true
+
+    [UkBill.new(1_i64, "a", "rent"), UkBill.new(1_i64, "b", "rent"), UkBill.new(2_i64, "a", "rent")].each do |other|
+      other.save.should be_false
+      other.errors[:note].should eq(["note has already been taken"])
+    end
+    UkBill.new(2_i64, "a", "gas").save.should be_true
+
+    bill.id = "z"
+    bill.save.should be_true
+    UkBill.find!({1_i64, "z"}).note.should eq("rent")
+    UkBill.count.should eq(2)
+  end
+
   it "reads a UUID part of the key stored as text" do
     token = UkToken.new(UUID.random, 1, "ci").tap(&.save!)
     token.save.should be_true

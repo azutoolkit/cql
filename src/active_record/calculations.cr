@@ -26,8 +26,8 @@ module CQL
         {% for aggregate in [{:sum, :sum}, {:minimum, :min}, {:maximum, :max}, {:average, :avg}] %}
           # The {{aggregate[0].id}} of *column* for each group, keyed as in `grouped_count`; nil for a group whose
           # values are all NULL. The value is read as *as*: `Int64 | Int32 | Float64` when not given, which fits SQLite and
-          # integer sums and extremes; PostgreSQL's averages and `bigint` sums and MySQL's sums and averages are
-          # decimals, read with `as: BigDecimal` (`require "cql/decimal"`).
+          # sums, averages and extremes of integers on PostgreSQL; MySQL's sums and averages, and those of a decimal
+          # column, are decimals, read with `as: BigDecimal` (`require "cql/decimal"`).
           def grouped_{{aggregate[0].id}}(column : Symbol, *, keys : K.class, as kind : V.class) : Hash(K, V?) forall K, V
             grouped(keys, kind, &.{{aggregate[1].id}}(column))
           end
@@ -79,6 +79,7 @@ module CQL
           query.order_by.select! { |column, _| group.includes?(column) } if query.order_by?
           query.columns.concat(group)
           yield query
+          query.plain_aggregates if plain_number?(kind)
 
           result = {} of K => V?
           query.each_row { |rows| result[read_group_key(rows, keys)] = rows.read(Union(V, Nil)) }

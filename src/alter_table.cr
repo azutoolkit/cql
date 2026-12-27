@@ -46,6 +46,7 @@ module CQL
     # - **@param** unique [Bool] whether the column should have a unique constraint (default: false)
     # - **@param** size [Int32, nil] the size of the column (default: nil)
     # - **@param** index [Bool] whether the column should be indexed (default: false)
+    # - **@param** sql_type [Symbol, nil] `:text`, `:timestamptz` or `:date`, when the Crystal type does not say it
     # - **@param** collation [String, Symbol, nil] the collation a String column compares and sorts by
     # - **@param** comment [String, nil] a comment kept with the column (PostgreSQL, CockroachDB, MySQL)
     # - **@param** precision [Int32, nil] the fractional seconds digits of a timestamp, 0 to 6
@@ -56,6 +57,7 @@ module CQL
     #   add_column :phone, String
     #   add_column :score, Int32, null: false, default: 0, index: true
     #   add_column :seen_at, Time, precision: 6, comment: "last request"
+    #   add_column :due_on, CQL::Date, sql_type: :date # without it a timestamp: CQL::Date is Time
     # end
     # ```
     def add_column(
@@ -498,7 +500,18 @@ module CQL
     private def retype(name : Symbol, type : T.class, sql_type : SQLType?, & : BaseColumn -> Expression::ChangeColumn) : Nil forall T
       new_column = redeclared(name, type)
       new_column.sql_type = sql_type
+      forget_time_options!(new_column) if new_column.date?
       change yield on_declared(new_column)
+    end
+
+    # Takes a timestamp's precision and zone, which a date has not, from a column that becomes one. Its default
+    # stays, and the current time is none for a date, whose default is a literal.
+    private def forget_time_options!(column : BaseColumn) : Nil
+      column.precision, column.zone = nil, false
+      default = column.default.as?(String)
+      return unless default && (default.upcase == "CURRENT_TIMESTAMP" || default == @schema.adapter.dialect.current_timestamp)
+      raise ArgumentError.new("#{column.name} defaults to the current time, which a date column cannot: " \
+                              "take the default away first, with change_default #{column.name.inspect}, to: nil")
     end
 
     # While reverting, the column a rollback finds under *new_name*, as it was called before.

@@ -586,6 +586,16 @@ module Expression
       "SUM(#{column})"
     end
 
+    # *sum*, the SUM of an integer column, as an integer that reads as `Int64`.
+    def integer_sum(sum : String) : String
+      sum
+    end
+
+    # *average*, the AVG of an integer column, as a number that reads as `Float64`.
+    def float_average(average : String) : String
+      average
+    end
+
     # Common condition implementations
     def format_like(column : String, placeholder : String) : String
       "#{column} LIKE #{placeholder}"

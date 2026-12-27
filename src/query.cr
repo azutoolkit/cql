@@ -1193,6 +1193,14 @@ module CQL
       self
     end
 
+    # :nodoc:
+    # Asks for the sums and averages of integer columns as numbers that `Int64` and `Float64` read, where the
+    # database answers decimals; for a caller that reads such a number.
+    def plain_aggregates : self
+      select_expressions.map! { |node| node.is_a?(Expression::Sum | Expression::Avg) ? node.as_plain.as(Expression::SelectExpression) : node }
+      self
+    end
+
     # --- Private Methods --- #
 
     private def build_from

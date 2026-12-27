@@ -167,7 +167,7 @@ module CQL
       private def assign_attribute(key : Symbol, value, *, with_primary_key : Bool, normalize : Bool = true) : Nil
         {% for ivar in @type.instance_vars.reject { |var| %w[cql_readonly cql_strict_loading].includes?(var.name.stringify) } %}
           {% primary_key_storage = ivar.name.stringify == "id" || ivar.name.stringify == "_id_storage" %}
-          if key == attribute_key({{ivar.id}}){% if primary_key_storage %} && with_primary_key{% end %}
+          if key == attribute_key({{ivar.id}}){% if primary_key_storage %} && (with_primary_key || composite_key_column?(key)){% end %}
             {% if ivar.name.stringify == "_id_storage" %}
               # A UUID key is stored as text, so only a well-formed UUID may reach it
               if value.is_a?(String) && (uuid_text = canonical_uuid?(value))
@@ -194,6 +194,12 @@ module CQL
           end
         {% end %}
         cql_normalize_assigned(key) if normalize
+      end
+
+      # A composite key's columns are assigned like any other (see `attributes`), also one named `id`. An `id` that is
+      # not of the key stays protected.
+      private def composite_key_column?(name : Symbol) : Bool
+        self.class.composite_primary_key? && self.class.primary_key_columns.includes?(name)
       end
 
       # Uses `UUID.new` because `UUID.parse?` is newer than the oldest Crystal this shard supports.
