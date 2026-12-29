@@ -230,6 +230,21 @@ describe "Eager Loading / Preload" do
       posts.map(&.user.try(&.id)).should eq([ada.id, ada.id, bob.id, nil])
     end
 
+    it "keeps the preloads through with_query and merge" do
+      user = preload_chunk_user(1)
+      user.posts.create(title: "t", body: "b")
+      relations = {
+        TestUser.preload(:posts).with_query(&.limit(5)),
+        TestUser.preload(:posts).merge(TestUser.where(age: 30)),
+        TestUser.where(age: 30).merge(TestUser.preload(:posts)),
+      }
+
+      relations.each do |relation|
+        loaded = relation.all
+        count_queries { loaded.first.posts.size.should eq(1) }.should be_empty
+      end
+    end
+
     it "splits the user SELECT into chunks of distinct keys" do
       users = (1..3).map { |i| preload_chunk_user(i) }
       users.each { |user| 2.times { Post.create!(title: "P", body: "b", user_id: user.id) } }
@@ -301,21 +316,6 @@ describe "Eager Loading / Preload" do
     ensure
       PreloadMismatchDB.mismatch_badges.drop!
       PreloadMismatchDB.mismatch_owners.drop!
-    end
-
-    it "keeps the preloads through with_query and merge" do
-      user = preload_chunk_user(1)
-      user.posts.create(title: "t", body: "b")
-      relations = {
-        TestUser.preload(:posts).with_query(&.limit(5)),
-        TestUser.preload(:posts).merge(TestUser.where(age: 30)),
-        TestUser.where(age: 30).merge(TestUser.preload(:posts)),
-      }
-
-      relations.each do |relation|
-        loaded = relation.all
-        count_queries { loaded.first.posts.size.should eq(1) }.should be_empty
-      end
     end
 
     it "raises when the target has no foreign key attribute" do
