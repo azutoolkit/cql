@@ -151,7 +151,7 @@ module CQL
           return clone_builder.tap { |builder| builder.query.where("1 = 0") if filter } if values.empty?
           ordered = clone_builder.tap(&.query.in_order_of(column, values))
           return ordered unless filter
-          ordered.where({column => values.reject(Nil).map(&.as(DB::Any))} of String | Symbol => DB::Any | Array(DB::Any))
+          ordered.where({column => values.map(&.as(DB::Any)) - [nil]} of String | Symbol => DB::Any | Array(DB::Any))
         end
 
         # Joins an association declared on the model (`has_one`, `has_many`, `belongs_to`).
