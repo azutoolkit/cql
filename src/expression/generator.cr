@@ -427,17 +427,17 @@ module Expression
     private def write(node : InCondition, io : IO) : Nil
       values = node.values
       return io << "1 = 0" if values.empty?
-      return write_in_list(node.column, values, io) unless values.any?(&.nil?)
+      return write_in_list(node.column, values, io) unless values.any?(Nil)
 
       null = IsNull.new(node.column)
-      values = values.reject(&.nil?)
+      values = values.reject(Nil)
       return io << null.accept(self) if values.empty?
       io << '('
       write_in_list(node.column, values, io)
       io << " OR " << null.accept(self) << ')'
     end
 
-    private def write_in_list(column : BaseColumn, values : Array(DB::Any), io : IO) : Nil
+    private def write_in_list(column : BaseColumn, values : Array, io : IO) : Nil
       write(column, io)
       io << " IN ("
       values.each_with_index do |value, index|
