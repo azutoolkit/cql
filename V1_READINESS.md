@@ -2,6 +2,8 @@
 
 > Historical record of the review before the 1.0.0 release. The sections from "Audit and changes" on are not kept up
 > to date: for what changed since, read `CHANGELOG.md`. The status table below is kept current, and CI checks its links.
+> The hosted evidence is a snapshot of 1.2.12, taken on 2026-12-29; later runs are in the
+> [Crystal CI history](https://github.com/azutoolkit/cql/actions/workflows/crystal.yml?query=branch%3Amaster).
 
 ## Status today
 
@@ -19,6 +21,52 @@ Each row links to the page that owns the claim; when they disagree, the page is 
 | Request query tracking | Per fiber, one tracker per request, stores no rows: [Use Per-Request Caching](docs/how-to/caching/per-request.md) |
 | Telemetry and N+1 detection | Off until enabled; no automatic `EXPLAIN ANALYZE`: [Telemetry](docs/how-to/observability/telemetry.md) |
 | Transactional DDL | PostgreSQL and SQLite only; MySQL and CockroachDB migrations need external serialization: [Dialect properties](docs/reference/database-support.md#dialect-properties) |
+
+## Hosted CI evidence
+
+### Release 1.2.12
+
+[Run 52115883279](https://github.com/azutoolkit/cql/actions/runs/52115883279) tested commit `7edd9bc` on 2026-12-27, and every job passed. The tag
+[v1.2.12](https://github.com/azutoolkit/cql/releases/tag/v1.2.12) (`7dc039c`) adds only the version line of `shard.yml` to it. The counts are written
+here because GitHub deletes job logs after a while.
+
+| Checked | Job | Result |
+| --- | --- | --- |
+| Main suite, Crystal 1.22.3, PostgreSQL 17 | [build](https://github.com/azutoolkit/cql/actions/runs/52115883279/job/161149308535) | 5,020 examples, 0 failures, 17 pending |
+| Main suite, Crystal 1.19.1 (the floor), no database server | [build-crystal-1-19](https://github.com/azutoolkit/cql/actions/runs/52115883279/job/161149308515) | 5,020 examples, 0 failures, 185 pending |
+| PostgreSQL 14, 17 and 18, native driver | [enterprise / native PostgreSQL](https://github.com/azutoolkit/cql/actions/runs/52115883279/job/161149308678) | 151 examples on each version, 0 pending |
+| Macro corpus, advanced SQL, allocations | the same job | 64 valid and 5 negative macro cases; 163 and 14 examples, 0 pending |
+| SQLite, PostgreSQL 17, MySQL 8.0, CockroachDB 24.3 | [enterprise / live dialects](https://github.com/azutoolkit/cql/actions/runs/52115883279/job/161149308652) | dialect contract: 5 on each, 0 pending; migrations: 48 on each, 3 MySQL-only cases pending on the other three |
+| MySQL 8.4 with secure transport required | the same job | 11 examples, and 10 for authentication packets and deadlines, 0 pending |
+| PostgreSQL 16 TLS probes and stalled TLS connections | [enterprise / tls](https://github.com/azutoolkit/cql/actions/runs/52115883279/job/161149308692) | all probes passed; 24 examples, 0 pending |
+| Four PgBouncer modes; PostgreSQL 16 matrix contract | the same job | 10 and 7 examples, 0 pending |
+| crystal-db 0.13.1, 0.14.0, 0.15.0 and latest | [db-compat](https://github.com/azutoolkit/cql/actions/runs/52115883279/job/161149308676), and [nightly](https://github.com/azutoolkit/cql/actions/runs/52545486097) on `7dc039c` | CQL compiles against each |
+| Release contract | [release](https://github.com/azutoolkit/cql/actions/runs/52115883279/job/161154979481), a step before publication | 6 tests passed |
+
+### Release 1.0.0
+
+[Run 40766362899](https://github.com/azutoolkit/cql/actions/runs/40766362899) tested `a80337d`, the merge of
+[PR #65](https://github.com/azutoolkit/cql/pull/65), on 2026-10-28 and published [v1.0.0](https://github.com/azutoolkit/cql/releases/tag/v1.0.0) (`f48e7ee`). It is also the evidence
+for Crystal 1.22.1: CI has since moved to 1.22.3, so current runs no longer build with 1.22.1.
+
+- Main suite: 3,477 examples and 0 failures on [Crystal 1.22.1](https://github.com/azutoolkit/cql/actions/runs/40766362899/job/123091465197) (16 pending) and on
+  [Crystal 1.19.1](https://github.com/azutoolkit/cql/actions/runs/40766362899/job/123091465202) (136 pending, no database server).
+- The PostgreSQL 14, 17 and 18, dialect, MySQL 8.4, TLS, PgBouncer, crystal-db and
+  [release-contract](https://github.com/azutoolkit/cql/actions/runs/40766362899/job/123091465291) jobs passed too.
+
+### Red, skipped or not required
+
+- **Red after publication:** GitHub marks the runs that released 1.0.0 to 1.1.2 as failed. In each, only `api-docs`
+  failed: it builds the API reference after the release is out, and `deploy-api-docs` was then skipped. The first release
+  run without a failed job is [the one for 1.1.3](https://github.com/azutoolkit/cql/actions/runs/49678722458).
+- **Skipped:** a push runs only the jobs its diff needs, so a docs-only push skips the suites and releases nothing. In
+  the 1.2.12 run no job was skipped, only the steps that print database logs after a failure.
+- **Not required by GitHub:** master has no required status checks. Vintage waits for `ci-passed` before it lands a
+  change, and `release` does not run when any job it needs failed or was cancelled.
+- **Pending in `build`, run in `enterprise / tls`:** 14 of the 17: ten PgBouncer cases, three stalled TLS connections and
+  the PostgreSQL matrix, which runs there against version 16 only ([#70](https://github.com/azutoolkit/cql/issues/70) asks for 14, 17 and 18).
+- **Not run by any job:** the CockroachDB binary-parameter case ([#70](https://github.com/azutoolkit/cql/issues/70)), and the `RedisCache` specs that
+  need a Redis server ([#101](https://github.com/azutoolkit/cql/issues/101)). The latter count as two pending cases, but each stands for a group.
 
 ## Review record
 
@@ -84,21 +132,21 @@ The main release job requires it and the crystal-db compatibility workflow.
 - Ameba: **389 files, zero failures**; Crystal formatting and diff checks passed. Documentation checks covered
   **107 Markdown files** and **90 docs pages** without errors; both changed executable documentation programs compiled.
 
-Logs are retained in the prepared environment under `/workspace/setup/logs/cql-*`. The hosted compiler and release
-matrix still need to pass on the reviewed commit.
+These counts come from local runs whose logs were never published. The hosted compiler and release matrix passed later, on the
+merged commit: see [Release 1.0.0](#release-100).
 
 ## Release and deployment gates
 
 ### Follow-up blocking review and corrections
 
 The review of `184714e` reproduced four runtime/release gaps, in addition to the hosted CI fixture failure
-corrected by `cf7bcb8`. The following changes address those findings; the original failure evidence remains under
-`/workspace/setup/logs/cql-review-*`, and corrective validation is under `/workspace/setup/logs/cql-fix-*`.
+corrected by `cf7bcb8`. The following changes address those findings. The failures and the corrective validation were
+recorded in local runs whose logs were never published; the regression specs named below are in the repository.
 
 | Finding | Correction and regression coverage |
 | --- | --- |
 | PostgreSQL fixture opened before its integration guard | The insert fixture is constructed after `require_postgres!` and closed in `ensure`. The corrected compiler-floor run passed 3,478 examples with zero failures/errors and 135 unavailable-fixture cases pending; the live insert selection passed 11/11. Deprecation warnings were unrelated to the CI failure. |
-| Per-commit versioning could publish 1.0.1 or 2.0.0 instead of 1.0.0 | Versioning now applies the highest bump once per release. `script/check-release-version` requires exactly 1.0.0 while the manifest is pre-v1, and a strictly increasing stable version thereafter. Both the workflow and `script/release` enforce it before mutations; existing tags are rejected before editing files. Five release-contract tests run the pinned action through branch, normal merge, major-marked merge and major-marked squash cases, reject an unmarked squash, and verify dry-run publication behavior. This CI job gates release. |
+| Per-commit versioning could publish 1.0.1 or 2.0.0 instead of 1.0.0 | Versioning now applies the highest bump once per release. `script/check-release-version` required exactly 1.0.0 while the manifest was pre-v1, and has required a strictly increasing stable version since. Both the workflow and `script/release` enforce it before mutations; existing tags are rejected before editing files. Five release-contract tests run the pinned action through branch, normal merge, major-marked merge and major-marked squash cases, reject an unmarked squash, and verify dry-run publication behavior. This CI job gates release. |
 | Setup SQL and callbacks bypassed the checkout deadline | New-connection setup shares the remaining checkout budget; warm-up gets a budget per connection. Check-in rollback/reset/setup share a fresh budget. Timed hooks run in a worker fiber; expiry hard-closes the private connection and releases the pool slot, with no late admission or SQL replay. Tests cover stalled SQL, callbacks blocked outside SQL, circuit recovery and reset-hook timeout. Hooks must bound their own external work: arbitrary callback fibers cannot be forcibly terminated and CPU-bound code must yield. |
 | A scope in another fiber accessed a returned connection | Transaction scopes and savepoints record their owner. Queries, streams and savepoints reject foreign fibers with `WrongFiber` before yielding a connection. Owner operations still work, and completed scopes remain closed. The ownership test also verifies that the next borrower works normally. |
 | A partial schema-file write destroyed the old file | Schema dumps write and fsync a sibling temporary file, then atomically rename it. Existing regular-file permissions are retained and new files use 0600. Partial-write and rename-failure tests require the original destination to remain intact and temporary files to be removed. This is atomic replacement, not a claim of crash durability for directory metadata. |
@@ -114,7 +162,7 @@ Corrective validation completed on the patched source:
 - The original 1 KiB file-size-limit fault raises a write error while preserving the previous schema unchanged.
 - All TLS probes passed; lint inspected **394 files with zero failures**; formatting and documentation checks passed.
 
-These results resolve the four reproduced blockers. Hosted CI still must pass on the final pushed commit.
+These results resolved the four reproduced blockers. Hosted CI passed later: see [Release 1.0.0](#release-100).
 The earlier crystal-db compatibility check passed for 0.13.1, 0.14.0, 0.15.0 and latest; it is a compilation check,
 not a live dialect test.
 
@@ -153,17 +201,16 @@ Follow-up evidence (Crystal 1.22.1 unless stated otherwise):
   Documentation checks passed for **107 Markdown files**, **90 docs pages**, and **4 compiled programs**.
 
 The PgBouncer results do not extend to untested RDS Proxy, Supavisor or other pgpool-II configurations. Existing
-pgcat and pgpool-II streaming limitations remain documented. Hosted CI still must pass on this follow-up commit.
+pgcat and pgpool-II streaming limitations remain documented. Hosted CI passed
+with this follow-up included: see [Release 1.0.0](#release-100).
 
 ### Remaining publication and application checks
 
-- Review the final PR commit and pass hosted CI, including every new required job. GitHub API access is currently
-  denied in this environment; native Git access works. The supplied hosted log confirms the fixture failure above;
-  no subsequent hosted pass, approval or release is asserted here.
-- The existing release workflow owns `shard.yml`, changelog, version commit, tag and GitHub release. Normal merges
-  retain the branch's major-bump commit; squash merges must include `(MAJOR)` in the squash message. The pinned
-  version action and publication gate require the initial stable release to be exactly `1.0.0`. A squash without
-  the marker is rejected. This replaces the earlier unsafe per-commit merge guidance. Do not bypass review or CI.
+- Done: PR #65 was merged on 2026-10-28, and every validation job passed on the merge commit before 1.0.0 was
+  published: see [Release 1.0.0](#release-100).
+- Done: the publication gate required the first stable release to be exactly `1.0.0`, and the release workflow published
+  it as [v1.0.0](https://github.com/azutoolkit/cql/releases/tag/v1.0.0). `script/check-release-version` now accepts only a version greater than the one
+  in `shard.yml`. The workflow owns `shard.yml`, the changelog, the version commit, the tag and the GitHub release.
 - Validate the actual application's TLS/proxy topology, database privileges, migration serialization, failover,
   backups/PITR, workload/SLO and telemetry export. Single-node transactional tests cannot establish distributed
   durability, cross-region recovery or a production capacity limit.
