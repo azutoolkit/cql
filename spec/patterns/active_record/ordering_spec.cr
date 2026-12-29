@@ -83,6 +83,7 @@ describe "NULLS FIRST / LAST and in_order_of" do
     it "never matches a nil in the list" do
       OrderingTask.in_order_of(:status, ["live", nil]).to_sql.should_not contain("IS NULL")
       OrderingTask.in_order_of(:status, [nil] of String?).to_sql.should contain("1 = 0")
+      OrderingTask.in_order_of(:status, [nil]).to_sql.should contain("1 = 0")
     end
 
     it "orders by the values' positions, binds them and keeps only those rows" do

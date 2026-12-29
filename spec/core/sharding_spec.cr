@@ -477,9 +477,12 @@ end
 describe "A model with shard_by" do
   it "writes a has_one on the new record's shard" do
     order = ShardOrderWithLine.new(4, "lined").tap(&.save!)
-    order.create_line(tenant_id: 4_i64).order_id.should eq(order.id)
     other = ShardOrderWithLine.new(4, "assigned").tap(&.save!)
-    other.line = ShardLine.new(4)
+    # The key is not in the association's own SELECT, so the shard is named
+    CQL.connected_to(shard: order.record_shard) do
+      order.create_line(tenant_id: 4_i64).order_id.should eq(order.id)
+      other.line = ShardLine.new(4)
+    end
 
     ShardLine.where(tenant_id: 4, order_id: [order.id!, other.id!]).count.should eq(2)
   end
