@@ -188,16 +188,17 @@ User.update_all(active: true)                                 # every row the mo
 It reads the selected keys through the relation (conditions, joins, order, limit), then updates by key and by the
 relation's conditions, so a row another transaction changed in between, so that it no longer matches, is not written
 or counted: of two workers that run `Job.where(state: "ready").limit(10).update_all(state: "taken")`, each row counts
-for one. `update_counters` and `delete_all` do the same. Joins, sub-queries and raw SQL cannot be repeated in the
+for one. `update_counters` does the same, and so does `delete_all` on a model [without destroy callbacks or
+`dependent:`](delete.md#delete-the-rows-a-query-matches). Joins, sub-queries and raw SQL cannot be repeated in the
 `UPDATE`: there the rows are read `FOR UPDATE` in one transaction with it, on databases with row locks. SQLite, a
-sharded schema, and a query with an outer join, `DISTINCT`, `GROUP BY` or a CTE read those without a lock. It sends one
-`UPDATE` per chunk of keys that fits the bind limit; each chunk is its own statement, so wrap the call in
-`User.transaction { ... }` for all or nothing. Values are `DB::Any` (pass a UUID as `.to_s`). A column the table does
-not declare raises `CQL::UnknownColumnError` even when no row is selected, and setting the primary key raises
-`ArgumentError`. A soft-deletable model's query skips deleted rows, so `Post.update_all(...)` leaves them
-alone; an association does not filter them (add `where(deleted_at: nil)`). The update goes by the keys read: a row
-inserted in between is not changed, and a row changed in between is updated even if it no longer matches. Run it in
-a transaction at a stricter isolation level when that matters.
+sharded schema, and a query with an outer join, `DISTINCT`, `GROUP BY`, a CTE or a sub-query in `FROM` read those
+without a lock. It sends one `UPDATE` per chunk of keys that fits the bind limit; each chunk is its own statement, so
+wrap the call in `User.transaction { ... }` for all or nothing. Values are `DB::Any` (pass a UUID as `.to_s`). A
+column the table does not declare raises `CQL::UnknownColumnError` even when no row is selected, and setting the
+primary key raises `ArgumentError`. A soft-deletable model's query skips deleted rows, so `Post.update_all(...)`
+leaves them alone; an association does not filter them (add `where(deleted_at: nil)`). The update goes by the keys
+read: a row inserted in between is not changed, and one read without a lock and changed in between is updated even if
+it no longer matches. Run it in a transaction at a stricter isolation level when that matters.
 
 ## Increment Counters
 

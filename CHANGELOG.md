@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `update_all`, `update_counters` and `delete_all` on a relation repeat its conditions in the `UPDATE` or `DELETE` by
   key, or lock the rows they read when the conditions cannot be repeated (joins, sub-queries, raw SQL) on databases with
   row locks. A row another transaction changed in between, so that it no longer matches, is neither written nor counted.
+  `delete_all` on a model with destroy callbacks, `dependent:` or `many_to_many` deletes record by record and does not
+  repeat the conditions: on databases with row locks it locks the rows it reads, except for a query with an outer join,
+  `DISTINCT`, `GROUP BY`, a CTE or a sub-query in `FROM`.
 
 ### Fixed
 
