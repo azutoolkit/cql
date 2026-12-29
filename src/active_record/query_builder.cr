@@ -1475,8 +1475,11 @@ module CQL
         # Deletes the matching records and returns how many. A model with destroy callbacks or
         # `dependent:` strategies deletes each record so they run, all in one transaction: the ids are
         # read once, then at most *batch_size* records at a time are loaded and deleted, in the query's
-        # order. Other models delete by id in bulk (soft-deletable models set `deleted_at`) and ignore
-        # *batch_size*. A row another transaction changed so that it no longer matches is kept, as `update_all` does.
+        # order. The rows are locked as their ids are read (SQLite's transaction keeps other writers out), so another
+        # transaction cannot change them before they are deleted. A query with an outer join, DISTINCT, GROUP BY or a CTE
+        # reads them without a lock: a row changed in between is deleted though it no longer matches. Other models delete
+        # by id in bulk (soft-deletable models set `deleted_at`) and ignore *batch_size*; a row another transaction
+        # changed so that it no longer matches is kept, as `update_all` does.
         def delete_all(batch_size : Int32 = DESTROY_BATCH_SIZE) : Int64
           check_writable!("delete_all")
           forget_loaded

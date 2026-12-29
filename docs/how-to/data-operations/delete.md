@@ -34,12 +34,20 @@ These run no callbacks and no `dependent:` strategies.
 ```crystal
 User.where(active: false).delete_all              # => 2 (Int64)
 # SELECT users.id FROM users WHERE users.active = ?
-# DELETE FROM users WHERE users.id IN (?, ?)
+# DELETE FROM users WHERE (users.active = ?) AND (users.id IN (?, ?))
 
 Post.where { created_at < 1.year.ago }.delete_all
 ```
 
 Without destroy callbacks or `dependent:` associations (or `many_to_many`), this reads the ids and deletes them with one `DELETE ... IN` per chunk of the bind limit, outside any transaction; wrap it in one if it must be all or nothing. Otherwise it loads each record and calls its `delete!`, all in one transaction, so callbacks and the [association strategies](../relationships/has-many.md#when-the-parent-is-deleted) run.
+
+A row that another transaction changes after its id was read, so that it no longer matches:
+
+- **In bulk**, it is kept and not counted, as for [`update_all`](update.md), which lists the queries that cannot check it.
+- **Record by record**, it cannot change: the rows are read `FOR UPDATE`, and SQLite's transaction keeps other writers
+  out (the call can raise `database is locked`, and deletes nothing). A query with an outer join, `DISTINCT`, `GROUP BY`
+  or a CTE reads without the lock, so such a row is deleted: run the call in a transaction at a stricter isolation level
+  when that matters.
 
 ## Delete Children First
 
