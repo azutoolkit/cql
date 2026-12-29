@@ -44,10 +44,10 @@ Without destroy callbacks or `dependent:` associations (or `many_to_many`), this
 A row that another transaction changes after its id was read, so that it no longer matches:
 
 - **In bulk**, it is kept and not counted, as for [`update_all`](update.md), which lists the queries that cannot check it.
-- **Record by record**, it cannot change: the rows are read `FOR UPDATE`, and SQLite's transaction keeps other writers
-  out (the call can raise `database is locked`, and deletes nothing). A query with an outer join, `DISTINCT`, `GROUP BY`
-  or a CTE reads without the lock, so such a row is deleted: run the call in a transaction at a stricter isolation level
-  when that matters.
+- **Record by record**, it cannot change, as the rows are read `FOR UPDATE`. SQLite has no row locks: there the other
+  write is refused, or in WAL mode this call raises `database is locked` and deletes nothing. A query with an outer
+  join, `DISTINCT`, `GROUP BY`, a CTE or a sub-query in `FROM` reads without the lock, so such a row is deleted: run the
+  call in a transaction at a stricter isolation level when that matters.
 
 ## Delete Children First
 
