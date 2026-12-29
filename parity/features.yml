@@ -1197,7 +1197,7 @@
   source:
   - src/active_record/updateable.cr
   - src/active_record/query_builder.cr
-  gap: Relation update_all reads the keys, then updates by key (two statements, not one UPDATE with a subquery); no SQL expressions as values (update_all("count = count + 1")).
+  gap: Relation update_all reads the keys, then updates by key and by the relation's conditions (two statements, not one UPDATE with a subquery); no SQL expressions as values (update_all("count = count + 1")).
   phase: Phase 6 (persistence and associations)
 - id: core.delete-all-bulk-delete-skips-callbacks
   area: Core persistence & attributes
