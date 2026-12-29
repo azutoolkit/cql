@@ -101,6 +101,9 @@ cache.increment_version("posts")      # => 1, INCR "myapp:version:posts"
 cache.get_version("posts")            # => 1
 ```
 
+Invalidating a tag is one step in Redis, so an entry tagged at the same moment is deleted with the others or stays
+under its tag for the next call.
+
 [Fragment Cache and Tag Invalidation](query-cache.md#fragment-cache-and-tag-invalidation) tags entries for you.
 
 ## Verify the Connection

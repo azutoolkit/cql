@@ -103,6 +103,33 @@ module CQL::ActiveRecord::Relations
         record
       end
 
+      # :nodoc:
+      # Unlinks *record*, saved as `{{name.id}}` of *parent_id*, inside the transaction of the write that replaces it: a
+      # rollback links it again in memory too.
+      private def _release_{{name.id}}(record : {{kind.id}}, parent_id) : Nil
+        {{kind.id}}.on(binding).schema.on_rollback { _attach_{{name.id}}(record, parent_id); nil }
+        released = _detach_{{name.id}}(record)
+        safe_db_operation { released.save! }
+      end
+
+      # :nodoc:
+      # Runs the block, which replaces *replaced* with *record*, in one transaction. On a sharded schema it is opened on
+      # the record's shard; when that is not known, or the replaced record lives on another, no transaction can hold
+      # both writes and each runs on its own.
+      private def _replacing_{{name.id}}(replaced : {{kind.id}}?, record : {{kind.id}}, &) : Nil
+        schema = {{kind.id}}.on(binding).schema
+        if schema.source.is_a?(CQL::ShardedSource)
+          shard = record.record_shard
+          if shard.nil? || (replaced && replaced.record_shard != shard)
+            yield
+          else
+            {{kind.id}}.cql_on_shard(shard) { schema.atomically { yield } }
+          end
+        else
+          schema.atomically { yield }
+        end
+      end
+
       # Cache variables (if caching enabled)
       {% if cache %}
         @[DB::Field(ignore: true)]
@@ -156,15 +183,12 @@ module CQL::ActiveRecord::Relations
           record = record.with_binding(binding)
           parent_id = safe_id(self, Pk)
 
-          # Clear any existing association first
           existing = {{name.id}}
-          if existing && !existing.new_record? && existing.id != record.id
-            existing = _detach_{{name.id}}(existing)
-            safe_db_operation { existing.save! }
-          end
+          replaced = existing if existing && !existing.new_record? && existing.id != record.id
 
           # Set the new association
           record = _inverse_{{name.id}}(_attach_{{name.id}}(record, parent_id))
+          saved = false
           {% if autosave %}
             # Held before it is saved, and this record marked as saving its own, so the save does not come back to
             # save this record or the record held before
@@ -173,18 +197,28 @@ module CQL::ActiveRecord::Relations
             @_{{name.id}}_loaded = true
             autosaving = @_cql_autosaving
             @_cql_autosaving = true
-            saved = false
             begin
-              safe_db_operation { record.save! }
-              saved = true
+              # One transaction: a record that cannot be saved leaves the one it replaces linked
+              _replacing_{{name.id}}(replaced, record) do
+                _release_{{name.id}}(replaced, parent_id) if replaced
+                safe_db_operation { record.save! }
+                saved = true
+              end
             ensure
               @_cql_autosaving = autosaving
               # A record that was not saved is not held: the next save would try it again
               @_cached_{{name.id}}, @_{{name.id}}_loaded = held, loaded unless saved
             end
           {% else %}
-            safe_db_operation { record.save! }
+            # One transaction: a record that cannot be saved leaves the one it replaces linked
+            _replacing_{{name.id}}(replaced, record) do
+              _release_{{name.id}}(replaced, parent_id) if replaced
+              safe_db_operation { record.save! }
+              saved = true
+            end
           {% end %}
+          # A callback's `DB::Rollback`, which the transaction swallowed, is the caller's to see
+          raise DB::Rollback.new unless saved
         end
 
         {% if cache %}
@@ -271,26 +305,42 @@ module CQL::ActiveRecord::Relations
         {% end %}
       end
 
-      # Create and associate a new record
+      # Creates and associates a new record; the one it replaces is destroyed, deleted or unlinked, per `dependent:`, in
+      # the same transaction, so a record that cannot be created leaves it as it was.
       def create_{{name.id}}(**attributes) : {{kind.id}}
         # Inserts at once, so this record must be saved (UnsavedRecord otherwise), with or without autosave
-        safe_id(self, Pk)
-        # Clear existing association first; a record held but never saved is only let go
+        parent_id = safe_id(self, Pk)
         existing = {{name.id}}
-        if existing && !existing.new_record?
-          case {{strategy}}
-          when :destroy
-            safe_db_operation { existing.delete! }
-          when :delete
-            safe_db_operation { {{kind.id}}.on(binding).delete!(existing.id!) }
-          when :nullify
-            existing = _detach_{{name.id}}(existing)
-            safe_db_operation { existing.save! }
-          end
-        end
+        {% if cache %}
+          held, loaded = @_cached_{{name.id}}, @_{{name.id}}_loaded
+        {% end %}
+        created = nil.as({{kind.id}}?)
+        begin
+          # A record held but never saved is only let go
+          replaced = existing if existing && !existing.new_record?
+          built = build_{{name.id}}(**attributes)
+          _replacing_{{name.id}}(replaced, built) do
+            if replaced
+              case {{strategy}}
+              when :destroy
+                safe_db_operation { replaced.delete! }
+              when :delete
+                safe_db_operation { {{kind.id}}.on(binding).delete!(replaced.id!) }
+              when :nullify
+                _release_{{name.id}}(replaced, parent_id)
+              end
+            end
 
-        record = build_{{name.id}}(**attributes)
-        safe_db_operation { record.create! }
+            safe_db_operation { built.create! }
+            created = built
+          end
+        {% if cache %}
+        ensure
+          # Building holds the new record when it autosaves: one that was not created is not held
+          @_cached_{{name.id}}, @_{{name.id}}_loaded = held, loaded unless created
+        {% end %}
+        end
+        record = created || raise DB::Rollback.new
 
         {% if cache %}
           @_cached_{{name.id}} = record

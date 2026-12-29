@@ -221,6 +221,21 @@ describe "counter caches" do
     counts(second).should eq({0, 1})
   end
 
+  it "counts a soft delete or a restore once when two copies of the child do it" do
+    post = CcPost.new("p").tap(&.save!)
+    2.times { CcNote.new(post.id).save! }
+    note, copy = CcNote.query.first!, CcNote.query.first!
+
+    note.delete!.should be_true
+    copy.delete!.should be_false
+    counts(post).should eq({0, 1})
+
+    copy = CcNote.with_deleted.find!(note.id!)
+    note.restore!.should be_true
+    copy.restore!.should be_false
+    counts(post).should eq({0, 2})
+  end
+
   it "reads the column for <name>_count and counts again with reset_counters" do
     post = CcPost.new("p").tap(&.save!)
     2.times { |index| CcComment.new(index.to_s, post.id).save! }

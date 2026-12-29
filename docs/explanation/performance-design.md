@@ -62,7 +62,7 @@ The ActiveRecord layer picks the query that does the least work:
 | `find_each`, `find_in_batches` | Keyset pages, `WHERE ... AND users.id > ? ORDER BY users.id LIMIT ?`, so each batch costs the same however deep it is. A query with its own order, select, distinct, group or having falls back to `LIMIT ? OFFSET ?` pages. |
 | `preload` | One query per association for `has_many`, `belongs_to` and `has_one`, split into `IN (...)` chunks that fit `Dialect#max_bind_params`. |
 | `insert_all`, `upsert_all`, `insert_<name>_all` | Multi-row `INSERT` statements, sized to fit `max_bind_params`. |
-| `delete_all` on a query | One `SELECT` of the matching ids, then `DELETE ... WHERE id IN (...)` per chunk. A model with destroy callbacks, a `dependent:` association or a `many_to_many` deletes record by record. |
+| `delete_all` on a query | One `SELECT` of the matching ids, then `DELETE ... WHERE <conditions> AND id IN (...)` per chunk (with joins, sub-queries or raw SQL the rows are locked as they are read instead). A model with destroy callbacks, a `dependent:` association or a `many_to_many` deletes record by record. |
 | `create!` on PostgreSQL and CockroachDB | The new row is read back with `INSERT ... RETURNING` (`Dialect#supports_returning?`), one round trip instead of two, unless the model defines its own `self.query`. |
 | `save` with `CQL::ActiveRecord::DirtyTracking` | Only the changed columns, and no `UPDATE` at all when nothing changed. |
 

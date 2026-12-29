@@ -98,7 +98,8 @@ module CQL
 
         # Override delete! to perform soft delete; the `dependent:` strategies of the associations
         # still apply, and `restore!` does not undo them. An already soft deleted record is left as it
-        # is (false, no callbacks), so it keeps its first `deleted_at`.
+        # is (false, no callbacks), so it keeps its first `deleted_at`. So is one whose row another process deleted
+        # since it was loaded: false, and the counts and `after_destroy` callbacks run for the first delete only.
         def delete! : Bool
           check_writable!("delete")
           return false if _cql_key.nil? || deleted?
@@ -110,17 +111,11 @@ module CQL
 
           timestamp = Time.utc
 
-          # Update the record in the database
-          where_attrs = self.class.primary_key_conditions(_cql_key!)
-
-          update_attrs = Hash(Symbol, DB::Any).new
-          update_attrs[:deleted_at] = timestamp.as(DB::Any)
-
           destroy_in_transaction do
             success = false
             ran = cql_run_around_destroy do
               watch_rollback(:destroy)
-              success = delete_with_dependents { persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0 }
+              success = delete_with_dependents { write_deleted_at(timestamp) }
             end
             if success && ran
               undo_soft_delete_on_rollback
@@ -158,31 +153,37 @@ module CQL
           end
         end
 
+        # Stamps this record's row deleted at *value*, or restores it for nil; whether the row changed. One that already
+        # is as asked does not: another copy of the record got there first.
+        private def write_deleted_at(value : Time?) : Bool
+          column = ::Expression::Column.new(self.class.cql_column(:deleted_at))
+          pending = value ? column.null : column.not_null
+          persistence_model.update_of(_cql_key!).set({:deleted_at => value.as(DB::Any)})
+            .where { pending }
+            .commit.rows_affected > 0
+        end
+
         # A rollback undoes a soft delete or a restore, so the record's `deleted_at` is what its row holds again.
         private def undo_soft_delete_on_rollback : Nil
           deleted_at, destroyed = @deleted_at, self.destroyed
           persistence_schema.on_rollback { @deleted_at = deleted_at; self.destroyed = destroyed }
         end
 
-        # Restore a soft-deleted record
+        # Restore a soft-deleted record; false when its row is gone or already restored
         def restore! : Bool
           check_writable!("restore")
           return false unless deleted?
-
-          where_attrs = self.class.primary_key_conditions(_cql_key!)
-          update_attrs = Hash(Symbol, DB::Any).new
-          update_attrs[:deleted_at] = nil.as(DB::Any)
 
           # The record changes only once the row did: a failed or empty UPDATE leaves it deleted. Its counter caches
           # count it again and its touched parents are touched, in the same transaction.
           restored = false
           if self.class.cql_writes_parents?
             persistence_schema.atomically do
-              restored = persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
+              restored = write_deleted_at(nil)
               _cql_write_parents(1_i64) if restored
             end
           else
-            restored = persistence_model.update_by(where_attrs, update_attrs).rows_affected > 0
+            restored = write_deleted_at(nil)
           end
           return false unless restored
 

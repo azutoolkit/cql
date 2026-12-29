@@ -685,6 +685,27 @@ describe CQL::Query do
     end
   end
 
+  describe "nil in a list" do
+    column = Expression::Column.new(Northwind.tables[:customers].columns[:city])
+
+    it "matches NULL" do
+      Northwind.query.from(:customers).select(:id).where { column.in(["Oslo", nil] of DB::Any) }.where(name: "Ada").to_sql.should eq({
+        "SELECT customers.id FROM customers WHERE ((customers.city IN (?) OR customers.city IS NULL)) AND (customers.name = ?)",
+        ["Oslo", "Ada"] of DB::Any,
+      })
+      Northwind.query.from(:customers).select(:id).where(city: [nil] of String?).to_sql.should eq({
+        "SELECT customers.id FROM customers WHERE customers.city IS NULL", [] of DB::Any,
+      })
+    end
+
+    it "is excluded by not_in with the values" do
+      Northwind.query.from(:customers).select(:id).where { column.not_in(["Oslo", nil] of DB::Any) }.to_sql.should eq({
+        "SELECT customers.id FROM customers WHERE NOT ((customers.city IN (?) OR customers.city IS NULL))",
+        ["Oslo"] of DB::Any,
+      })
+    end
+  end
+
   describe "Inferred Joins" do
     # Assuming FK relationships: Address.user_id -> Users.id
     it "infers INNER JOIN based on foreign key" do
@@ -714,6 +735,17 @@ describe CQL::Query do
       SQL
 
       select_query.should eq({output, [] of DB::Any})
+    end
+
+    it "joins a parent to its child on the child's key" do
+      Northwind.query.from(:orders).join(:customers).select(orders: [:id], customers: [:name]).to_sql.should eq({
+        "SELECT orders.id, customers.name FROM orders INNER JOIN customers ON orders.customer_id = customers.id",
+        [] of DB::Any,
+      })
+      Northwind.query.from(orders: :o).left(customers: :c).select(o: [:id], c: [:name]).to_sql.should eq({
+        "SELECT o.id, c.name FROM orders AS o LEFT JOIN customers AS c ON o.customer_id = c.id",
+        [] of DB::Any,
+      })
     end
 
     # Assuming FK relationships: Orders.customer_id -> Customers.id

@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `nil` in a list matches `NULL`: `where(role: ["admin", nil])` is `(role IN (?) OR role IS NULL)`, `[nil]` is `role IS
+  NULL`, and `not_in` with a `nil` leaves the `NULL` rows out. `IN (?, NULL)` matched no `NULL` row, and `NOT IN (?,
+  NULL)` matched no row at all.
+- `update_all`, `update_counters` and `delete_all` on a relation repeat its conditions in the `UPDATE` or `DELETE` by
+  key, or lock the rows they read when the conditions cannot be repeated (joins, sub-queries, raw SQL) on databases with
+  row locks. A row another transaction changed in between, so that it no longer matches, is neither written nor counted.
+
+### Fixed
+
+- **A `has_one`'s `create_<name>` and writer lost the existing record** when the new one could not be saved: the old one
+  was already deleted or unlinked. Both now happen in one transaction.
+- **A soft-deletable record deleted or restored through two copies** was counted twice: both calls returned true, moved
+  the counter caches and the first `deleted_at`. The second now returns false and changes nothing.
+- **A join inferred from the child to its parent** (`from(:orders).join(:customers)`) compared the parent with itself
+  (`ON customers.customer_id = ...`) or raised. It joins on the child's foreign key.
+- `update_columns`, `increment!`, `toggle!` and `touch` in a transaction that rolled back left their columns counted as
+  saved on a model with `DirtyTracking`, so the next `save` did not write them.
+- `RedisCache#invalidate_tags` could drop the tag of an entry tagged at the same moment, which was then never
+  invalidated. It is one step in Redis.
+- `with_query` and `merge` dropped a relation's `preload`s.
+
 ## [1.2.11] - 2026-12-27
 
 ### Added

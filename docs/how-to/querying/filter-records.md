@@ -30,6 +30,7 @@ User.where(age: 18...65).all                       # ... WHERE (users.age >= ?) 
 User.where(age: 18..).all                          # ... WHERE users.age >= ?
 User.where(role: ["admin", "moderator"]).all       # ... WHERE users.role IN (?, ?)
 User.where(role: [] of String).all                 # ... WHERE 1 = 0: an empty list matches no row
+User.where(role: ["admin", nil]).all               # ... WHERE (users.role IN (?) OR users.role IS NULL)
 User.where(deleted_at: nil).all                    # ... WHERE users.deleted_at IS NULL
 ```
 

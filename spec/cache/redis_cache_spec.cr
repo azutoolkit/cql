@@ -153,6 +153,22 @@ describe CQL::Cache::RedisCache do
         redis_cache.exists?("tagged2").should be_false
         redis_cache.exists?("tagged3").should be_true
       end
+
+      it "leaves every entry tagged meanwhile either deleted or still invalidated by its tag" do
+        done = Channel(Nil).new
+        spawn do
+          200.times { |index| redis_cache.set("race#{index}", "v"); redis_cache.tag_cache("race#{index}", ["race"]) }
+          done.send(nil)
+        end
+        spawn do
+          200.times { redis_cache.invalidate_tags(["race"]); Fiber.yield }
+          done.send(nil)
+        end
+        2.times { done.receive }
+
+        redis_cache.invalidate_tags(["race"])
+        (0...200).count { |index| redis_cache.exists?("race#{index}") }.should eq(0)
+      end
     end
 
     describe "#get_version and #increment_version" do

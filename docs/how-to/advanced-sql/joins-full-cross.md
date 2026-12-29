@@ -63,6 +63,7 @@ AppDB.query.from(:customers).right(:orders) { |j| j.orders.customer_id.eq(j.cust
 #   foreign_key :customer_id, references: :customers
 AppDB.query.from(:customers).left(:orders).select(customers: [:name], orders: [:id])
 # SELECT customers.name, orders.id FROM customers LEFT JOIN orders ON orders.customer_id = customers.id
+AppDB.query.from(:orders).join(:customers) # the same key from the other side: ... INNER JOIN customers ON orders.customer_id = customers.id
 AppDB.query.from(customers: :c).right(orders: :o) # aliases: ... FROM customers AS c RIGHT JOIN orders AS o ON o.customer_id = c.id
 # No such foreign key: ArgumentError "Could not find a foreign key relationship between ..."
 ```
