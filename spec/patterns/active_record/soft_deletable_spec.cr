@@ -287,6 +287,24 @@ describe CQL::ActiveRecord::SoftDeletable do
     end
   end
 
+  describe "two copies of one record" do
+    it "deletes and restores the row once" do
+      user = SoftDeletableUser.new("Twice", "twice@example.com", 20)
+      user.save!
+      copy = SoftDeletableUser.find!(user.id!)
+
+      user.delete!.should be_true
+      first_deleted_at = SoftDeletableUser.with_deleted.find!(user.id!).deleted_at
+      copy.delete!.should be_false
+      copy.deleted?.should be_false
+      SoftDeletableUser.with_deleted.find!(user.id!).deleted_at.should eq(first_deleted_at)
+
+      copy = SoftDeletableUser.with_deleted.find!(user.id!)
+      user.restore!.should be_true
+      copy.restore!.should be_false
+    end
+  end
+
   describe "class methods" do
     it "provides acts_as_paranoid? to check if model uses soft deletes" do
       SoftDeletableUser.acts_as_paranoid?.should be_true

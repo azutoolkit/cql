@@ -4,6 +4,30 @@ private def scoped_user(name : String, age : Int32) : TestUser
   TestUser.create!(name: name, email: "#{name.downcase}@example.com", age: age, password: "password123", password_confirmation: "password123")
 end
 
+# The users table without callbacks or associations, so `delete_all` deletes in bulk.
+class ScopedPlainUser
+  include CQL::ActiveRecord::Model(Int32)
+  db_context schema: UserDB, table: :users
+
+  property age : Int32 = 0
+end
+
+# Runs *change* once, right after the first SELECT the block sends: what another process does between a relation's read
+# of its keys and its write.
+private def after_first_select(change : Proc(Nil), &)
+  pending = true
+  name = "spec_after_first_select"
+  CQL::Telemetry.subscribe(name) do |event|
+    if pending && event.operation == :select
+      pending = false
+      change.call
+    end
+  end
+  yield
+ensure
+  CQL::Telemetry.unsubscribe("spec_after_first_select")
+end
+
 describe "update_all on a relation" do
   before_each do
     UserDB.users.create!
@@ -87,5 +111,45 @@ describe "update_all on a relation" do
     scoped_user("Ada", 30)
 
     expect_raises(ArgumentError, "cannot change the primary key id") { TestUser.query.update_all(id: 5) }
+  end
+
+  it "leaves out a row that stopped matching after its key was read" do
+    ada = scoped_user("Ada", 30)
+    scoped_user("Bob", 30)
+    leave = -> { UserDB.exec("UPDATE users SET age = 99 WHERE id = #{ada.id!}"); nil }
+
+    after_first_select(leave) { TestUser.where(age: 30).order_by(name: :asc).limit(5).update_all(name: "Old").should eq(1) }
+    TestUser.find!(ada.id!).name.should eq("Ada")
+  end
+
+  it "claims a row for one of two callers that read it" do
+    ada = scoped_user("Ada", 30)
+    claimed = 0_i64
+    rival = -> { claimed = TestUser.where(age: 30).update_all(age: 31); nil }
+
+    after_first_select(rival) { TestUser.where(age: 30).update_all(age: 31).should eq(0) }
+    claimed.should eq(1)
+    TestUser.find!(ada.id!).age.should eq(31)
+  end
+
+  it "does the same in delete_all and update_counters" do
+    ada = scoped_user("Ada", 30)
+    bob = scoped_user("Bob", 40)
+
+    after_first_select(-> { UserDB.exec("UPDATE users SET age = 31 WHERE id = #{ada.id!}"); nil }) do
+      ScopedPlainUser.where(age: 30).delete_all.should eq(0)
+    end
+    after_first_select(-> { UserDB.exec("UPDATE users SET age = 41 WHERE id = #{bob.id!}"); nil }) do
+      TestUser.where(age: 40).update_counters(age: 10).should eq(0)
+    end
+    TestUser.order_by(age: :asc).pluck(:age, as: Int32).should eq([31, 41])
+  end
+
+  it "still writes rows selected by raw SQL or a long list" do
+    ids = Array.new(3) { |index| scoped_user("User#{index}", 20 + index).id! }
+
+    TestUser.where("age > ?", 20).update_all(name: "raw").should eq(2)
+    many = ids + (1_000_000..1_000_000 + CQL::Adapter::SQLite.dialect.max_bind_params // 2).map { |value| ids.first.class.new(value) }
+    TestUser.where(id: many).update_all(name: "list").should eq(3)
   end
 end

@@ -280,6 +280,22 @@ describe "in-place updates" do
     end
   end
 
+  describe "in a transaction that rolls back" do
+    it "counts the columns as changed again, so the next save writes them" do
+      tracked = InPlaceTrackedPost.new.tap(&.save!)
+      InPlaceDB.transaction do
+        tracked.update_columns(title: "new")
+        tracked.increment!(:views, by: 2)
+        raise DB::Rollback.new
+      end
+
+      tracked.changes.should eq({:title => {"post", "new"}, :views => {0, 2}})
+      tracked.save!
+      stored = InPlaceTrackedPost.find!(tracked.id!)
+      {stored.title, stored.views}.should eq({"new", 2})
+    end
+  end
+
   describe "a deleted record" do
     it "refuses save, update!, touch and the in-place writes instead of inserting the row again" do
       post = InPlacePost.new.tap(&.save!)

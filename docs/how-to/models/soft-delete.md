@@ -30,12 +30,12 @@ end
 
 ```crystal
 user = User.find!(1)
-user.delete!       # => true: UPDATE users SET deleted_at = ? WHERE users.id = ?
+user.delete!       # => true: UPDATE users SET deleted_at = ? WHERE users.id = ? AND users.deleted_at IS NULL
 user.deleted?      # => true
 user.deleted_at    # => 2026-10-26 10:30:00Z
 user.delete!       # => false: already deleted, no callbacks, deleted_at kept
 
-user.restore!      # => true: the same UPDATE, binding NULL; false, and still deleted?, when the row is gone
+user.restore!      # => true: the same UPDATE, binding NULL, of a deleted row; false, and still deleted?, when it is gone or already restored
 user.deleted?      # => false
 
 User.delete!(1)                            # => Bool, through the instance delete!
@@ -51,6 +51,8 @@ The instance, `delete!(id)` and `delete_by!` run `before_destroy`/`around_destro
 Rows already soft deleted keep their first `deleted_at` and are not counted, also through `with_deleted.delete_all` and `delete_ids`.
 
 {% hint style="info" %}
+When two copies of a record are deleted (two requests, two processes), one `delete!` returns true; the other returns false, changes no counter cache and runs no `after_destroy` (its `before_destroy` and `dependent:` strategies have run by then). `restore!` works the same way.
+
 A soft-deleted record reports `persisted? == false`. `save` on it still updates its row, which stays deleted; call `restore!` to bring it back.
 {% endhint %}
 

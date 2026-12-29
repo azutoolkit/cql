@@ -215,30 +215,25 @@ module CQL
         return 1
         LUA
 
+      # Deletes the entries of the tag set KEYS[1], takes the tag ARGV[1] off their tag lists and deletes the set, in one
+      # step: an entry tagged between those would lose its tag and never be invalidated. Returns the entries deleted.
+      private INVALIDATE_TAG_SCRIPT = <<-LUA
+        local deleted = 0
+        for _, key in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+          deleted = deleted + redis.call('DEL', key)
+          redis.call('SREM', key .. ':tags', ARGV[1])
+        end
+        redis.call('DEL', KEYS[1])
+        return deleted
+        LUA
+
       def invalidate_tags(tags : Array(String)) : Int32
         return 0 if tags.empty?
 
         total_invalidated = 0
         begin
           tags.each do |tag|
-            tag_key = "#{@key_prefix}:tag:#{tag}"
-
-            # Get all keys associated with this tag
-            keys = @redis.smembers(tag_key)
-
-            if keys.any?
-              # Delete the actual cache entries
-              total_invalidated += @redis.del(keys)
-
-              # Clean up tag associations
-              keys.each do |key|
-                key_tags_key = "#{key}:tags"
-                @redis.srem(key_tags_key, tag)
-              end
-            end
-
-            # Remove the tag key itself
-            @redis.del(tag_key)
+            total_invalidated += @redis.eval(INVALIDATE_TAG_SCRIPT, ["#{@key_prefix}:tag:#{tag}"], [tag]).as(Int64).to_i
           end
         rescue Redis::Error
           # Return whatever we managed to invalidate

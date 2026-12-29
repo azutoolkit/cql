@@ -54,6 +54,33 @@ class GuardedProfileOwner
   has_one :profile, GuardedProfile, foreign_key: :profile_owner_id, dependent: :destroy
 end
 
+# A profile that cannot be saved without a bio, and its owners.
+class StrictProfile
+  include CQL::ActiveRecord::Model(Int32)
+  include CQL::ActiveRecord::DirtyTracking
+  db_context schema: UserDB, table: :profiles
+
+  property bio : String
+  property avatar_url : String
+  property profile_owner_id : Int32?
+
+  validate :bio, presence: true
+
+  def initialize(@bio, @avatar_url = "a", @profile_owner_id = nil)
+  end
+end
+
+{% for name, strategy in {Destroy: :destroy, Delete: :delete, Nullify: :nullify} %}
+  class StrictProfile{{ name }}Owner
+    include CQL::ActiveRecord::Model(Int32)
+    db_context schema: UserDB, table: :profile_owners
+
+    property email : String
+
+    has_one :profile, StrictProfile, foreign_key: :profile_owner_id, dependent: {{ strategy }}
+  end
+{% end %}
+
 def has_one_owner_with_profile : {ProfileOwner, UserProfile}
   owner = ProfileOwner.new(name: "John Doe", email: "john@example.com", age: 30, password: "password123", password_confirmation: "password123")
   owner.create!
@@ -441,6 +468,33 @@ describe "CQL::ActiveRecord::Relations::HasOne Enhanced Tests" do
       # Verify the second profile is associated
       user.profile.should_not be_nil
       user.profile.not_nil!.id.should eq(profile2.id)
+    end
+
+    {% for name in %w[Destroy Delete Nullify] %}
+      it "keeps the existing record when its replacement cannot be created ({{ name.id }})" do
+        id = has_one_owner_with_profile[0].id!
+        owner = StrictProfile{{ name.id }}Owner.find!(id)
+        kept = owner.profile.not_nil!
+
+        expect_raises(CQL::RecordInvalid) { owner.create_profile(bio: "") }
+
+        StrictProfile.where(profile_owner_id: id).ids.should eq([kept.id!])
+        owner.profile.not_nil!.id.should eq(kept.id)
+        kept.profile_owner_id.should eq(id)
+        kept.changed?.should be_false
+      end
+    {% end %}
+
+    it "keeps the existing record when the one assigned cannot be saved" do
+      id = has_one_owner_with_profile[0].id!
+      owner = StrictProfileNullifyOwner.find!(id)
+      kept = owner.profile.not_nil!
+
+      expect_raises(CQL::RecordInvalid) { owner.profile = StrictProfile.new("") }
+
+      StrictProfile.where(profile_owner_id: id).ids.should eq([kept.id!])
+      owner.profile.not_nil!.id.should eq(kept.id)
+      kept.profile_owner_id.should eq(id)
     end
 
     it "can set association to nil" do

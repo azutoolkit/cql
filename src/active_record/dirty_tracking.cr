@@ -101,7 +101,10 @@ module CQL
           previous_def.tap do |touched|
             persisted = @persisted_attributes
             next unless touched && persisted
+            persistence_schema.on_rollback(&persistence_snapshot)
+            persisted = persisted.dup
             (fields.empty? ? {:updated_at} : fields).each { |name| persisted[name] = time.as(DB::Any) }
+            @persisted_attributes = persisted
           end
         end
 
@@ -246,12 +249,14 @@ module CQL
 
       # :nodoc: Takes the current values of *keys* as saved (`update_columns`, `increment!`, `toggle!`).
       def mark_columns_saved(keys : Array(Symbol)) : Nil
-        saved = @persisted_attributes || return
+        # A copy: a snapshot taken for a rollback holds the hash as it was
+        saved = (@persisted_attributes || return).dup
         current = attributes
         keys.each do |key|
           value = current[key]?
           saved[key] = value.is_a?(Bytes) ? value.dup : value
         end
+        @persisted_attributes = saved
       end
 
       private def changes_since(original : Hash(Symbol, DB::Any)?) : Hash(Symbol, {DB::Any, DB::Any})

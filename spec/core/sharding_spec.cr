@@ -130,6 +130,31 @@ class ShardMisdeclaredOrder
   end
 end
 
+class ShardLine
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: ShardModelsDB, table: :lines
+  shard_by :tenant_id
+
+  property tenant_id : Int64 = 0
+  property order_id : Int64?
+
+  def initialize(@tenant_id : Int64 = 0, @order_id : Int64? = nil)
+  end
+end
+
+class ShardOrderWithLine
+  include CQL::ActiveRecord::Model(Int64)
+  db_context schema: ShardModelsDB, table: :orders
+  shard_by :tenant_id
+
+  property tenant_id : Int64 = 0
+  property body : String = ""
+  has_one :line, ShardLine, foreign_key: :order_id
+
+  def initialize(@tenant_id : Int64 = 0, @body : String = "")
+  end
+end
+
 describe CQL::Sharding::Hash do
   it "spreads keys the same way in every process, whatever integer type carries them" do
     strategy = CQL::Sharding::Hash.new(%i[s0 s1 s2])
@@ -450,6 +475,15 @@ describe CQL::ShardedSource do
 end
 
 describe "A model with shard_by" do
+  it "writes a has_one on the new record's shard" do
+    order = ShardOrderWithLine.new(4, "lined").tap(&.save!)
+    order.create_line(tenant_id: 4).order_id.should eq(order.id)
+    other = ShardOrderWithLine.new(4, "assigned").tap(&.save!)
+    other.line = ShardLine.new(4)
+
+    ShardLine.where(tenant_id: 4, order_id: [order.id!, other.id!]).count.should eq(2)
+  end
+
   it "saves, reads, updates, reloads and deletes each record on its own shard" do
     order = ShardOrder.new(tenant_id: 10, body: "ten")
     order.save!.should be_true

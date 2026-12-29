@@ -1228,7 +1228,7 @@ module CQL
 
       # Find foreign key relationship
       found_fk = find_foreign_key_link(target_table)
-      left_alias_str, left_columns_sym, right_alias_str, right_columns_sym = determine_join_sides(found_fk, final_alias_str)
+      left_alias_str, left_columns_sym, right_alias_str, right_columns_sym = determine_join_sides(found_fk, target_table, final_alias_str)
       on_condition = build_join_condition(left_alias_str, left_columns_sym, right_alias_str, right_columns_sym)
 
       add_join_expression(target_table, final_alias_str, type, on_condition)
@@ -1471,7 +1471,7 @@ module CQL
 
         found_fk = find_foreign_key_link(target_table)
         # determine_join_sides returns String aliases
-        left_alias_str, left_columns_sym, right_alias_str, right_columns_sym = determine_join_sides(found_fk, final_alias_str)
+        left_alias_str, left_columns_sym, right_alias_str, right_columns_sym = determine_join_sides(found_fk, target_table, final_alias_str)
         # build_join_condition expects String aliases
         on_condition = build_join_condition(left_alias_str, left_columns_sym, right_alias_str, right_columns_sym)
         # add_join_expression creates the join expression
@@ -1482,37 +1482,22 @@ module CQL
       self
     end
 
-    # Returns String aliases
-    private def determine_join_sides(fk : ForeignKey, target_alias_str : String)
-      fk_owning_table = fk.table
-      fk_referenced_table_name_sym = fk.references_table
-
-      begin
-        owning_alias_str = find_alias_for_table(fk_owning_table) # Returns String
-        # Referenced table name is Symbol, need to find its String alias
-        referenced_alias_str = find_alias_for_table_name(fk_referenced_table_name_sym) # Returns String?
-        if referenced_alias_str.nil?                                                   # Check if referenced is NOT already there
-          other_alias_str = target_alias_str
-        else # If referenced IS already there, owning must be the target
-          owning_alias_str = target_alias_str
-          other_alias_str = referenced_alias_str
-        end
-      rescue KeyError # Owning table not found, so it must be the target
+    # `{owning alias, foreign key columns, referenced alias, referenced columns}` for joining *target_table*, whose key
+    # or whose reference *fk* is. The target is in `@query_tables` already, so its side is told by its table, not by
+    # which one the query holds.
+    private def determine_join_sides(fk : ForeignKey, target_table : CQL::Table, target_alias_str : String)
+      if fk.table.table_name == target_table.table_name
         owning_alias_str = target_alias_str
-        other_alias_str = find_alias_for_table_name(fk_referenced_table_name_sym) # Returns String?
+        other_alias_str = @query_tables.find { |alias_str, info| alias_str != target_alias_str && info[:table].table_name == fk.references_table }.try(&.[0])
+        unless other_alias_str
+          raise "Internal Error: Could not resolve join side aliases for FK between '#{fk.table.table_name}' and '#{fk.references_table}' with target alias '#{target_alias_str}'. Query tables: #{@query_tables.keys}"
+        end
+      else
+        owning_alias_str = find_alias_for_table(fk.table)
+        other_alias_str = target_alias_str
       end
 
-      unless owning_alias_str && other_alias_str
-        raise "Internal Error: Could not resolve join side aliases for FK between '#{fk_owning_table.table_name}' and '#{fk_referenced_table_name_sym}' with target alias '#{target_alias_str}'. Query tables: #{@query_tables.keys}"
-      end
-
-      left_table_alias_str = owning_alias_str
-      left_columns_sym = fk.columns # Array(Symbol)
-      right_table_alias_str = other_alias_str
-      right_columns_sym = fk.references_columns # Array(Symbol)
-
-      # Return String aliases and Symbol column names
-      {left_table_alias_str, left_columns_sym, right_table_alias_str, right_columns_sym}
+      {owning_alias_str, fk.columns, other_alias_str, fk.references_columns}
     end
 
     # Finds the String alias for a given Table object

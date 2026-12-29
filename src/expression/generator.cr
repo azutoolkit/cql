@@ -422,12 +422,25 @@ module Expression
       @dialect.format_like(node.column.accept(self), bind(node.pattern)) + @dialect.format_like_escape(EscapedLike::ESCAPE)
     end
 
-    # An empty list matches no row; `IN ()` is a syntax error on PostgreSQL and MySQL.
+    # An empty list matches no row; `IN ()` is a syntax error on PostgreSQL and MySQL. A nil in the list matches NULL,
+    # which `IN (NULL)` never does (and `NOT IN (1, NULL)` matches no row at all).
     private def write(node : InCondition, io : IO) : Nil
-      return io << "1 = 0" if node.values.empty?
-      write(node.column, io)
+      values = node.values
+      return io << "1 = 0" if values.empty?
+      return write_in_list(node.column, values, io) unless values.any?(&.nil?)
+
+      null = IsNull.new(node.column)
+      values = values.reject(&.nil?)
+      return io << null.accept(self) if values.empty?
+      io << '('
+      write_in_list(node.column, values, io)
+      io << " OR " << null.accept(self) << ')'
+    end
+
+    private def write_in_list(column : BaseColumn, values : Array(DB::Any), io : IO) : Nil
+      write(column, io)
       io << " IN ("
-      node.values.each_with_index do |value, index|
+      values.each_with_index do |value, index|
         io << ", " if index > 0
         io << bind(value)
       end

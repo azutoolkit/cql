@@ -87,6 +87,10 @@ user.delete_profile                      # => Bool, per dependent:
 user.clear_profile                       # => Bool, sets user_id to nil and saves the profile
 ```
 
+`create_profile` and the writer replace the old profile in one transaction: when the new one cannot be saved (it is
+invalid, or the database refuses it), the error is raised and the user keeps the old profile, in the database and in
+memory. On a sharded schema that holds while both profiles are on one shard.
+
 ## Save the Profile With a New User
 
 `create_profile`, `build_profile` and the writer need a saved user. With `autosave: true` the writer and

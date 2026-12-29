@@ -303,6 +303,21 @@ describe "Eager Loading / Preload" do
       PreloadMismatchDB.mismatch_owners.drop!
     end
 
+    it "keeps the preloads through with_query and merge" do
+      user = preload_chunk_user(1)
+      user.posts.create(title: "t", body: "b")
+      relations = {
+        TestUser.preload(:posts).with_query(&.limit(5)),
+        TestUser.preload(:posts).merge(TestUser.where(age: 30)),
+        TestUser.where(age: 30).merge(TestUser.preload(:posts)),
+      }
+
+      relations.each do |relation|
+        loaded = relation.all
+        count_queries { loaded.first.posts.size.should eq(1) }.should be_empty
+      end
+    end
+
     it "raises when the target has no foreign key attribute" do
       preload_chunk_user(1)
 

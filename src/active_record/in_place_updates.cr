@@ -105,6 +105,8 @@ module CQL
           restore_in_place(snapshot)
           raise ex
         end
+        # A rollback undoes the write, so the columns count as changed again
+        persistence_schema.on_rollback(&persistence_snapshot)
         mark_columns_saved(keys)
         self
       end

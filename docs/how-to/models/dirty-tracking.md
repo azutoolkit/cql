@@ -66,7 +66,7 @@ user.saved_change(:name)               # => {"Ada", "Ada Lovelace"}
 user.attribute_before_last_save(:name) # => "Ada"
 ```
 
-`save`, `save!`, `update!` and the instance `create!` keep what they wrote (`User.create!(**fields)` reads the row back, so its record has none); an insert lists the new id and every value that is not nil, with `nil` as the old value. A save that changed nothing leaves `saved_changes` empty; a failed save and a write in place (`increment!`, `update_columns`) leave it as it was, and a rolled-back save of a class model puts back the previous one (a struct model keeps the rolled-back changes: call `reload!`). `reload!` and `clear_changes_information` empty it.
+`save`, `save!`, `update!` and the instance `create!` keep what they wrote (`User.create!(**fields)` reads the row back, so its record has none); an insert lists the new id and every value that is not nil, with `nil` as the old value. A save that changed nothing leaves `saved_changes` empty; a failed save and a write in place (`increment!`, `update_columns`) leave it as it was. A write in place that rolls back leaves its columns changed on a class model, so the next save sends them. A rolled-back save of a class model puts back the previous `saved_changes` (a struct model keeps the rolled-back changes: call `reload!`). `reload!` and `clear_changes_information` empty it.
 
 ## Save Only What Changed
 

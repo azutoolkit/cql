@@ -78,7 +78,7 @@ module CQL
         def with_query(&block : CQL::Query -> CQL::Query)
           # Create a new query by applying the block to a copy of the current query
           new_query = block.call(@query.clone)
-          self.class.new(new_query, @model_class)
+          self.class.new(new_query, @model_class, @preload_specs.dup)
         end
 
         # Clone the current QueryBuilder and apply modifications
@@ -151,7 +151,7 @@ module CQL
           return clone_builder.tap { |builder| builder.query.where("1 = 0") if filter } if values.empty?
           ordered = clone_builder.tap(&.query.in_order_of(column, values))
           return ordered unless filter
-          ordered.where({column => values.map(&.as(DB::Any))} of String | Symbol => DB::Any | Array(DB::Any))
+          ordered.where({column => values.reject(&.nil?).map(&.as(DB::Any))} of String | Symbol => DB::Any | Array(DB::Any))
         end
 
         # Joins an association declared on the model (`has_one`, `has_many`, `belongs_to`).
@@ -511,7 +511,7 @@ module CQL
           {{ U.union_types.all? { |type| type == Nil || type < Int || type < Float } }}
         end
 
-        # Merge with another QueryBuilder
+        # Merge with another QueryBuilder; the result preloads what either does
         # - **@param** other [QueryBuilder(T)] The other query builder to merge
         # - **@return** [QueryBuilder(T)] A new merged query builder
         def merge(other : QueryBuilder(T))
@@ -519,7 +519,7 @@ module CQL
             raise CQL::Error.new("Cannot merge queries with different bindings")
           end
           merged_query = @query.clone.merge(other.query)
-          self.class.new(merged_query, @model_class)
+          self.class.new(merged_query, @model_class, (@preload_specs + other.@preload_specs).uniq)
         end
 
         # Add associations to preload (eager load) to avoid N+1 queries.
@@ -1327,7 +1327,7 @@ module CQL
         # The ids `delete_all` and `update_all` act on, once each, in the query's order when *ordered*. The order decides
         # the rows only under a limit or offset. There, a DISTINCT query's ids are read from the rows it
         # selects: PostgreSQL refuses DISTINCT beside an ORDER BY column an id-only select list lacks.
-        private def selected_ids(ordered : Bool) : Array
+        protected def selected_ids(ordered : Bool) : Array
           {% if T.has_method?(:_cql_composite_key) %}
             # A composite key cannot be plucked as one column: its tuples are read from the selected rows
             rows = (ordered || @query.limit || @query.offset) ? self : unscope(:order)
@@ -1476,17 +1476,17 @@ module CQL
         # `dependent:` strategies deletes each record so they run, all in one transaction: the ids are
         # read once, then at most *batch_size* records at a time are loaded and deleted, in the query's
         # order. Other models delete by id in bulk (soft-deletable models set `deleted_at`) and ignore
-        # *batch_size*.
+        # *batch_size*. A row another transaction changed so that it no longer matches is kept, as `update_all` does.
         def delete_all(batch_size : Int32 = DESTROY_BATCH_SIZE) : Int64
           check_writable!("delete_all")
           forget_loaded
-          return persistence_model.delete_ids(selected_ids(ordered: false)) unless T.destroy_callbacks? || T.delete_applies_dependents?
+          return write_selected { |keys, only| persistence_model.delete_ids(keys, only) } unless T.destroy_callbacks? || T.delete_applies_dependents?
           raise ArgumentError.new("batch_size must be positive, got #{batch_size}") unless batch_size > 0
 
           slice_size = {batch_size, @query.schema.adapter.dialect.max_bind_params // T.primary_key_columns.size}.min
           deleted = 0_i64
           @query.schema.transaction do
-            selected_ids(ordered: true).each_slice(slice_size) do |keys|
+            with_row_locks.selected_ids(ordered: true).each_slice(slice_size) do |keys|
               deleted += records_with_keys(keys).count(&.delete!)
             end
           end
@@ -1495,7 +1495,11 @@ module CQL
 
         # Sets *attrs* on the rows this relation selects, with no validations, callbacks or timestamps, and
         # returns how many rows changed. The keys are read through the relation (its conditions, joins,
-        # order and limit), then updated by key: `User.where { age > 65 }.update_all(retired: true)`.
+        # order and limit), then updated by key: `User.where { age > 65 }.update_all(retired: true)`. The UPDATE tests
+        # the relation's conditions again, so a row another transaction changed in between, so that it no longer
+        # matches, is neither written nor counted. Conditions it cannot repeat (joins, sub-queries, raw SQL) are kept
+        # true by locking the rows as they are read, on databases with row locks; a query with an outer join, DISTINCT,
+        # GROUP BY or a CTE, a sharded schema and SQLite read those without a lock.
         # Values are `DB::Any` (pass a UUID as `.to_s`); the primary key cannot be set.
         def update_all(**attrs) : Int64
           ColumnCheck.keys!(T, attrs, ColumnCheck::Unjoined)
@@ -1506,7 +1510,7 @@ module CQL
         def update_all(attrs : Hash(Symbol, DB::Any)) : Int64
           check_writable!("update_all")
           forget_loaded
-          persistence_model.update_ids(selected_ids(ordered: false), attrs)
+          write_selected { |keys, only| persistence_model.update_ids(keys, attrs, only) }
         end
 
         # Adds each amount to its column on the rows this relation selects, in the database
@@ -1522,7 +1526,39 @@ module CQL
         def update_counters(counters : Hash(Symbol, Int64)) : Int64
           check_writable!("update_counters")
           forget_loaded
-          persistence_model.update_counter_ids(selected_ids(ordered: false), counters)
+          write_selected { |keys, only| persistence_model.update_counter_ids(keys, counters, only) }
+        end
+
+        # Yields the keys of the rows this relation selects and the condition their write repeats, so rows that stopped
+        # matching since are not written. Where it cannot be repeated the rows are locked as they are read, in one
+        # transaction with the write.
+        private def write_selected(&) : Int64
+          only = RowCondition.of(@query)
+          return yield(selected_ids(ordered: false), only) if only || !needs_row_locks?
+
+          written = 0_i64
+          @query.schema.atomically { written = yield(with_row_locks.selected_ids(ordered: false), nil) }
+          written
+        end
+
+        # A relation without conditions selects a row whatever changes in it. A sharded schema's transaction needs a shard
+        # chosen up front, which these statements do without.
+        private def needs_row_locks? : Bool
+          return false unless @query.where || @query.joins?
+          row_lockable? && !@query.schema.source.is_a?(CQL::ShardedSource)
+        end
+
+        # This relation reading its rows `FOR UPDATE`, where the database and the query allow it.
+        private def with_row_locks : self
+          row_lockable? && !@query.row_lock ? with_query(&.lock) : self
+        end
+
+        # PostgreSQL refuses `FOR UPDATE` beside DISTINCT and GROUP BY, and on the optional side of an outer join.
+        private def row_lockable? : Bool
+          return false unless @query.schema.adapter.dialect.supports_row_locks?
+          return false if @query.distinct? || @query.distinct_on? || @query.group_by? || @query.having || @query.ctes?
+          return false if @query.query_tables.each_value.any? { |info| info[:table].is_a?(CQL::DerivedTable) }
+          !@query.joins? || @query.joins.all? { |join| join.join_type.inner? || join.join_type.cross? }
         end
 
         # How many records `delete_all` loads at a time when it has to run their destroy callbacks.

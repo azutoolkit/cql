@@ -1,4 +1,5 @@
 require "yaml"
+require "./row_condition"
 
 module CQL::ActiveRecord
   # An explicit model receiver. Query methods execute on its binding; arbitrary
@@ -320,13 +321,15 @@ module CQL::ActiveRecord
       only_deleted.count(column)
     end
 
-    def delete_ids(ids : Array) : Int64
+    # Deletes the rows with *ids* (soft-deletable models set `deleted_at`), only those that still meet *only* when it is
+    # given; returns how many.
+    def delete_ids(ids : Array, only : RowCondition? = nil) : Int64
       total = 0_i64
-      each_keys_condition(ids, 1) do |keys|
+      each_keys_condition(ids, 1 + binds_of(only)) do |keys|
         {% if T.has_method?(:deleted?) %}
-          total += update.set(deleted_at: Time.utc).where(deleted_at: nil).where { keys }.commit.rows_affected
+          total += narrowed(update.set(deleted_at: Time.utc).where(deleted_at: nil), only).where { keys }.commit.rows_affected
         {% else %}
-          total += delete.where { keys }.commit.rows_affected
+          total += narrowed(delete, only).where { keys }.commit.rows_affected
         {% end %}
       end
       total
@@ -338,13 +341,14 @@ module CQL::ActiveRecord
 
     # Sets *attrs* on the rows with *ids*, one UPDATE per chunk of keys that fits the bind limit (each its own
     # statement: wrap the call in `transaction` for all or nothing); returns the rows changed. The columns are
-    # checked first, so a wrong name raises even when no row is selected.
-    def update_ids(ids : Array, attrs : Hash(Symbol, DB::Any)) : Int64
+    # checked first, so a wrong name raises even when no row is selected. Given *only*, a row that no longer meets it
+    # is left alone.
+    def update_ids(ids : Array, attrs : Hash(Symbol, DB::Any), only : RowCondition? = nil) : Int64
       check_update_columns(attrs, "update_all")
       return 0_i64 if ids.empty?
       total = 0_i64
-      each_keys_condition(ids, attrs.size) do |keys|
-        total += update.set(attrs).where { keys }.commit.rows_affected
+      each_keys_condition(ids, attrs.size + binds_of(only)) do |keys|
+        total += narrowed(update.set(attrs), only).where { keys }.commit.rows_affected
       end
       total
     end
@@ -352,16 +356,27 @@ module CQL::ActiveRecord
     # Adds each amount to its counter column on the rows with *ids* (see `update_ids` for the chunks); returns the
     # rows changed. A table's version columns go up by one too, so a stale loaded record cannot be saved over the
     # new counts.
-    def update_counter_ids(ids : Array, counters : Hash(Symbol, Int64)) : Int64
+    def update_counter_ids(ids : Array, counters : Hash(Symbol, Int64), only : RowCondition? = nil) : Int64
       check_update_columns(counters.transform_values(&.as(DB::Any)), "update_counters")
       check_numeric_columns(counters.keys)
       counters = with_version_bump(counters)
       return 0_i64 if ids.empty?
       total = 0_i64
-      each_keys_condition(ids, counters.size) do |keys|
-        total += update.increment(counters).where { keys }.commit.rows_affected
+      each_keys_condition(ids, counters.size + binds_of(only)) do |keys|
+        total += narrowed(update.increment(counters), only).where { keys }.commit.rows_affected
       end
       total
+    end
+
+    private def binds_of(only : RowCondition?) : Int32
+      only ? only.binds : 0
+    end
+
+    # *statement* (an UPDATE or DELETE) with *only* ANDed to its WHERE.
+    private def narrowed(statement, only : RowCondition?)
+      return statement unless only
+      condition = only.condition
+      statement.where { condition }
     end
 
     # Yields, for each chunk of *ids* whose values fit the bind limit beside *reserved* others, the condition
