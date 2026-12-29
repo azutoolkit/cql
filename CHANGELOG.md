@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.13] - 2026-12-29
+
 ### Changed
 
 - `nil` in a list matches `NULL`: `where(role: ["admin", nil])` is `(role IN (?) OR role IS NULL)`, `[nil]` is `role IS
