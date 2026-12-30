@@ -177,6 +177,8 @@ post.tags.exists?(name: "Crystal")  # => Bool
 crystal.posts.map(&.title)          # => ["Hello"]
 ```
 
+`tags_count`, `tags_any?`, `tags_include?` and `tags_ids` answer for the tags `post.tags` loads, without loading them: a tag linked by two join rows counts once, and a join row whose tag no longer exists does not count.
+
 ## Unlink Records
 
 ```crystal

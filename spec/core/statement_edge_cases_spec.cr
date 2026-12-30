@@ -163,6 +163,12 @@ describe CQL::Paging do
     CQL::Paging.offset(3, 25).should eq(50)
   end
 
+  it "gives a page past the largest OFFSET that offset, not an OverflowError" do
+    CQL::Paging.offset(Int32::MAX, 1).should eq(Int32::MAX - 1)
+    CQL::Paging.offset(Int32::MAX, 10).should eq(Int32::MAX)
+    CQL::Paging.offset(Int32::MAX, Int32::MAX).should eq(Int32::MAX)
+  end
+
   it "refuses a page or a page size below 1" do
     expect_raises(ArgumentError, "page must be 1 or greater") { CQL::Paging.offset(0, 10) }
     expect_raises(ArgumentError, "per_page must be 1 or greater") { CQL::Paging.offset(1, 0) }

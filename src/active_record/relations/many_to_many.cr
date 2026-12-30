@@ -220,84 +220,24 @@ module CQL::ActiveRecord::Relations
         {% end %}
       end
 
-      # Count associated records without loading them
+      # Count associated records without loading them: the ones `{{name.id}}` would load, each once
       def {{name.id}}_count : Int64
-        {% if autosave %}return 0_i64 if id.nil?{% end %}
-        return @_{{name.id}}.not_nil!.size.to_i64 if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
-
-        parent_id = safe_id(self, Pk)
-
-        safe_db_operation do
-           CQL::Query
-             .new({{join_class}}.on(binding).schema)
-             .from({{join_class}}.table)
-             .where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id) })
-             .count
-             .get(Int64?) || 0_i64
-         end
+        {{name.id}}.count
       end
 
       # Check if any associated records exist without loading them
       def {{name.id}}_any? : Bool
-        {% if autosave %}return false if id.nil?{% end %}
-        return !@_{{name.id}}.not_nil!.empty? if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
-
-        parent_id = safe_id(self, Pk)
-
-        safe_db_operation do
-          begin
-            result = CQL::Query
-              .new({{join_class}}.on(binding).schema)
-              .from({{join_class}}.table)
-              .where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id) })
-              .limit(1)
-              .first({{join_class}})
-            !result.nil?
-          rescue DB::NoResultsError
-            false
-          end
-        end
+        !{{name.id}}.empty?
       end
 
       # Check if a specific record is associated
       def {{name.id}}_include?(record : {{klass.id}}) : Bool
-        {% if autosave %}return false if id.nil?{% end %}
-        return {{name.id}}.includes?(record) if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
-
-        parent_id = safe_id(self, Pk)
-        target_id = target_record_id(record)
-
-        safe_db_operation do
-          begin
-            result = CQL::Query
-              .new({{join_class}}.on(binding).schema)
-              .from({{join_class}}.table)
-              .where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id), :{{target_fk}} => CQL::ActiveRecord::IdChunks.bound(target_id) })
-              .limit(1)
-              .first({{join_class}})
-            !result.nil?
-          rescue DB::NoResultsError
-            false
-          end
-        end
+        {{name.id}}.includes?(record)
       end
 
       # Get IDs of associated records without loading full records
       def {{name.id}}_ids
-        {% if autosave %}return {{name.id}}.ids if id.nil?{% end %}
-        return {{name.id}}.ids if @_{{name.id}} && @_{{name.id}}.not_nil!.loaded?
-
-        parent_id = safe_id(self, Pk)
-
-                 safe_db_operation do
-           records = CQL::Query
-             .new({{join_class}}.on(binding).schema)
-             .from({{join_class}}.table)
-             .where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id) })
-             .all({{join_class}})
-
-           records.compact_map { |record| {{klass.id}}.id_from(record.attributes[:{{target_fk}}]?) }
-         end
+        {{name.id}}.ids
       end
 
       # Set associated record IDs (replaces current associations)

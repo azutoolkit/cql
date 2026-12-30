@@ -206,8 +206,9 @@ module CQL
       collection.dup unless collection.nil? || collection.empty?
     end
 
-    # The first row mapped to *kind*, rendered with `LIMIT 1` instead of on a clone.
+    # The first row mapped to *kind*, rendered with `LIMIT 1` instead of on a clone; nil for a `limit(0)`.
     def first(as kind)
+      return if @limit == 0
       sql, params = render(build(limit: 1))
       contextualize(PreparedSelect.new(@schema, sql, params).pinned_like(self).routed_to(shard_target).get(kind))
     end
@@ -789,13 +790,14 @@ module CQL
 
     # Specifies the columns to order by with direction.
     # Handles qualified columns or aliases in keys.
-    # - **@param** fields [Hash(Symbol | String, Symbol)] Column => :asc/:desc, or either with `_nulls_first` /
-    #   `_nulls_last` (`score: :desc_nulls_last`)
+    # - **@param** fields [Hash(Symbol | String, Symbol | String)] Column => :asc/:desc (or "asc"/"desc"), or either
+    #   with `_nulls_first` / `_nulls_last` (`score: :desc_nulls_last`)
+    # - **@raise** [ArgumentError] for any other direction
     # - **@return** [Query] The query object
     def order(**fields)
       fields.each do |k, v|
         column = find_column(k) # Handles String like "alias.column" or Symbol
-        order_by[column] = v.is_a?(Symbol) ? Expression::Ordering.parse(v) : Expression::Ordering.asc
+        order_by[column] = Expression::Ordering.parse(v.to_s)
       end
       self
     end

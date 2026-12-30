@@ -931,6 +931,17 @@ describe CQL::ActiveRecord::Queryable::QueryBuilder do
       TestUser.query.limit(5).offset(2).many?.should be_false
     end
 
+    it "has no first row under limit(0)" do
+      create_last_users
+
+      UserDB.query.from(:users).limit(0).first(TestUser).should be_nil
+      expect_raises(DB::NoResultsError) { UserDB.query.from(:users).limit(0).first!(TestUser) }
+      TestUser.query.limit(0).first.should be_nil
+      TestUser.query.limit(0).first?.should be_nil
+      TestUser.query.limit(0).last.should be_nil
+      TestUser.query.limit(1).first.should_not be_nil
+    end
+
     it "counts groups, not rows, for a grouped query" do
       create_last_user("Bravo", 30)
       create_last_user("Charlie", 30)
