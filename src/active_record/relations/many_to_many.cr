@@ -111,16 +111,10 @@ module CQL::ActiveRecord::Relations
         # With autosave a new owner gets a collection too, which only queues records until the owner is saved
         parent_id = {% if autosave %}id{% else %}safe_id(self, Pk){% end %}
 
-        # Build base query; the collection scopes it through the join table
-        base_query = safe_db_operation do
-          build_query({{klass.id}})
-        end
-
         @_{{name.id}} = CQL::ActiveRecord::Relations::ManyCollection({{klass.id}}, {{join_class}}, Pk).new(
           key: :{{fk}},
           id: parent_id,
           target_key: :{{target_fk}},
-          query: base_query,
           dependent: {{dependent}},
           validate: {{validate}},
           autosave: {{autosave}},

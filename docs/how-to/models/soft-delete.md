@@ -73,6 +73,8 @@ User.count_only_deleted      # same as User.only_deleted.count
 User.only_deleted.where(name: "Ada").order_by(deleted_at: :desc).all
 ```
 
+Associations hide soft-deleted records too, read lazily or preloaded. To read them, start from the model: `Comment.with_deleted.where(post_id: post.id)`.
+
 ## Delete Permanently
 
 ```crystal

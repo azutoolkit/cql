@@ -2964,7 +2964,7 @@
   - spec/patterns/active_record/default_scope_spec.cr
   source:
   - src/active_record/queryable.cr
-  gap: Not applied by a lazily read has_many collection; does not set attributes on new records; not on model subclasses.
+  gap: Does not set attributes on new records; not on model subclasses.
   phase: Phase 4 (query parity)
 - id: query.unscoped
   area: Query interface

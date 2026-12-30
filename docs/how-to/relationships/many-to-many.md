@@ -177,7 +177,7 @@ post.tags.exists?(name: "Crystal")  # => Bool
 crystal.posts.map(&.title)          # => ["Hello"]
 ```
 
-`tags_count`, `tags_any?`, `tags_include?` and `tags_ids` answer for the tags `post.tags` loads, without loading them: a tag linked by two join rows counts once, and a join row whose tag no longer exists does not count.
+`tags_count`, `tags_any?`, `tags_include?` and `tags_ids` answer for the tags `post.tags` loads, without loading them: a tag linked by two join rows counts once, and a join row whose tag no longer exists, is soft deleted or is outside the tag's `default_scope` does not count. `remove_tag`, `clear` and `dependent:` cover the hidden tags too.
 
 ## Unlink Records
 

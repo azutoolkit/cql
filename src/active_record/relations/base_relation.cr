@@ -71,26 +71,12 @@ module CQL::ActiveRecord::Relations
 
     # Deletes a dependent record with its `delete!` and raises RelationError when that returns
     # false (a callback halted it), so the owner's delete rolls back instead of orphaning it. An
-    # already soft-deleted record counts as deleted: association loads include it, and its
+    # already soft-deleted record counts as deleted: `_every_record` includes it, and its
     # `delete!` leaves it alone.
     macro destroy_dependent(record, association)
       %dependent = {{record}}
       unless (%dependent.responds_to?(:deleted?) && %dependent.deleted?) || safe_db_operation { %dependent.delete! }
         raise RelationError.new("Cannot delete record because dependent {{association.id}} could not be deleted")
-      end
-    end
-
-    # Creates a query builder with proper error handling
-    # - **param** : model_class (Class) - The model class to query
-    # - **return** : CQL::Query - A configured query builder
-    macro build_query(model_class)
-      safe_db_operation do
-        %query = CQL::Query.new({{model_class}}.on(binding).schema).from({{model_class}}.table)
-        # A subclass of a single-table inheritance hierarchy reads only its own rows
-        if %condition = {{model_class}}.cql_sti_condition
-          %query.where(%condition)
-        end
-        %query
       end
     end
   end

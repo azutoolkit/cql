@@ -116,21 +116,6 @@ describe CQL::ActiveRecord::Relations::BaseRelation do
     end
   end
 
-  describe "build_query macro" do
-    it "creates a query builder with proper error handling" do
-      # This would be used in a macro context
-      # The macro would create a CQL::Query with the model's schema and table
-      query = CQL::Query.new(TestUser.schema).from(TestUser.table)
-      query.should be_a(CQL::Query)
-    end
-
-    it "uses the correct schema and table" do
-      query = CQL::Query.new(TestUser.schema).from(TestUser.table)
-      query.schema.should eq(UserDB)
-      query.query_tables[TestUser.table.to_s].should be_a(CQL::Query::QueryTableInfo)
-    end
-  end
-
   describe "error handling patterns" do
     it "provides consistent error handling across relations" do
       # Test that the base relation provides consistent error handling

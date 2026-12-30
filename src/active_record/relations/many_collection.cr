@@ -89,11 +89,10 @@ module CQL
       end
 
       # Scopes to the targets the parent's join rows list, with a subquery rather than a join so the
-      # join table's columns (its `id` above all) never reach the targets; the caller's query is
-      # never mutated.
+      # join table's columns (its `id` above all) never reach the targets.
       protected def scope_to_parent(query : CQL::Query) : CQL::Query
         condition = associated_targets
-        query.clone.where { condition }
+        query.where { condition }
       end
 
       # Adds an existing record to the association.
@@ -209,19 +208,19 @@ module CQL
           case @dependent
           when :destroy
             # Destroy the target record (with callbacks)
-            deleted_target_record = record_to_remove || safe_db_operation { Target.on(binding).find?(id) }
+            deleted_target_record = record_to_remove || find_every(id)
             if deleted_target_record
               safe_db_operation { deleted_target_record.delete! }
             end
           when :delete_all
             # Delete the target record (without callbacks)
-            deleted_target_record = record_to_remove || safe_db_operation { Target.on(binding).find?(id) }
+            deleted_target_record = record_to_remove || find_every(id)
             if deleted_target_record
               safe_db_operation { Target.on(binding).delete!(id) }
             end
           else
             # For :nullify or default, just preserve the target record
-            deleted_target_record = record_to_remove || safe_db_operation { Target.on(binding).find?(id) }
+            deleted_target_record = record_to_remove || find_every(id)
           end
 
           # Remove from internal array if it was loaded
@@ -231,6 +230,11 @@ module CQL
 
           deleted_target_record
         end
+      end
+
+      # The target with *id*, hidden by its `default_scope` or soft-delete filter or not.
+      private def find_every(id : Int | String | UUID) : Target?
+        safe_db_operation { target_model.unscoped.where_primary_key(id).first }
       end
 
       # Clears all associated records from the parent record.
@@ -256,7 +260,7 @@ module CQL
       def clear_with_destroy
         if @dependent == :destroy
           # Get target records before clearing associations
-          target_records = all.dup
+          target_records = _every_record
 
           # Clear join table associations and destroy the targets, all or none
           all_or_none do
@@ -276,7 +280,7 @@ module CQL
       def clear_with_delete
         if @dependent == :delete_all
           # Get target IDs before clearing associations
-          target_ids = @loaded ? @records.compact_map(&.id) : ids
+          target_ids = safe_db_operation { every_row.ids(as: Target.stored_id_type) }
 
           # Clear join table associations and delete the targets, all or none
           all_or_none do
@@ -356,10 +360,9 @@ module CQL
       # collection is put back as it was.
       def _autosave(schema : CQL::Schema, saved_id : Pk, & : Target -> {Bool, Target}) : Bool
         return true if @id == saved_id && @built.empty? && @records.empty?
-        before = {@id, @scoped_query, @built.dup, @records.dup}
-        schema.on_rollback { @id, @scoped_query, @built, @records = before }
+        before = {@id, @built.dup, @records.dup}
+        schema.on_rollback { @id, @built, @records = before }
         @id = saved_id
-        @scoped_query = nil
         @built.each_with_index do |record, index|
           saved, @built[index] = yield record
           return false unless saved
@@ -393,12 +396,6 @@ module CQL
         end
       end
 
-      def exists?(**attributes) : Bool
-        return false if @id.nil?
-        return !empty? if attributes.empty?
-        safe_db_operation { target_matches(attributes).exists? }
-      end
-
       # Check if the collection includes a specific record
       def includes?(record : Target) : Bool
         return false if @id.nil?
@@ -407,7 +404,7 @@ module CQL
           @records.any? { |local_record| local_record.id == record.id }
         else
           record_id = target_record_id(record)
-          safe_db_operation { query_builder(query_copy).where_primary_key(record_id).exists? }
+          safe_db_operation { query.where_primary_key(record_id).exists? }
         end
       end
 
@@ -444,7 +441,7 @@ module CQL
           @records.compact_map(&.id)
         else
           safe_db_operation do
-            query_builder(query_copy).ids(as: Target.stored_id_type).compact_map { |id| Target.id_from(id) }
+            query.ids(as: Target.stored_id_type).compact_map { |id| Target.id_from(id) }
           end
         end
       end
@@ -459,33 +456,6 @@ module CQL
       def remove(records : Array(Target)) : Array(Target)
         records.each { |record| delete(record) }
         @loaded ? @records : all
-      end
-
-      # Override find to properly handle many-to-many relationships via join table
-      # - **param** : attributes (NamedTuple | Hash(Symbol, DB::Any))
-      # - **return** : Array(Target)
-      def find(**attributes)
-        return [] of Target if @id.nil?
-        safe_db_operation { target_matches(attributes).all }
-      end
-
-      # Override find_by to properly handle many-to-many relationships via join table
-      # - **param** : attributes (NamedTuple | Hash(Symbol, DB::Any))
-      # - **return** : Target?
-      def find_by(**attributes)
-        return if @id.nil?
-        safe_db_operation { target_matches(attributes).first }
-      end
-
-      # The associated targets with *attributes* in one statement:
-      # `WHERE <attributes> AND id IN (SELECT <target_key> FROM <through> WHERE <key> = ?)`.
-      # Going through `Target.on(binding).where` keeps the target's default scope (soft deletes) and returns
-      # each target once.
-      private def target_matches(attributes : A) : CQL::ActiveRecord::Queryable::QueryBuilder(Target) forall A
-        # Decided at compile time: `where` with no arguments is `where.not`'s chain, not a relation.
-        targets = {% if A.keys.empty? %} Target.on(binding).query {% else %} Target.on(binding).where(**attributes) {% end %}
-        condition = associated_targets
-        targets.where { condition }
       end
 
       # `<target pk> IN (SELECT <target_key> FROM <through> WHERE <key> = ?)`: the parent's targets.

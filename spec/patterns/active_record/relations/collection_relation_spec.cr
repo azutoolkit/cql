@@ -129,22 +129,65 @@ describe "an association relation on soft-deletable targets" do
     RelationSoftDB.relation_shelves.drop!
   end
 
-  it "keeps soft-deleted targets, as the collection did, unless deleted_at is filtered" do
+  it "hides soft-deleted targets from every read, as a preload does" do
     shelf = RelationShelf.create!(name: "A")
-    shelf.books.create(title: "Kept")
-    shelf.books.create(title: "Gone").delete!
+    kept = shelf.books.create(title: "Kept")
+    gone = shelf.books.create(title: "Gone")
+    gone.delete!
+    preloaded = RelationShelf.preload(:books).to_a.first
+    preloaded.books.map(&.title).should eq(["Kept"])
 
-    shelf.books.where(relation_shelf_id: shelf.id).count.should eq(2)
-    shelf.books.where(deleted_at: nil).pluck(:title, as: String).should eq(["Kept"])
+    unloaded = RelationShelf.find!(shelf.id!)
+    unloaded.books.count.should eq(1)
+    unloaded.books_count.should eq(1)
+    unloaded.books.where(relation_shelf_id: shelf.id).pluck(:title, as: String).should eq(["Kept"])
+    unloaded.books.find(title: "Gone").should be_empty
+    unloaded.books.find_by(title: "Gone").should be_nil
+    unloaded.books.exists?(title: "Gone").should be_false
+    unloaded.books_loaded?.should be_false
+    unloaded.books.map(&.title).should eq(["Kept"])
+    unloaded.books.ids.should eq([kept.id!])
+    unloaded.books.includes?(gone).should be_false
+
+    kept.delete!
+    RelationShelf.find!(shelf.id!).books_any?.should be_false
   end
 
-  it "updates soft-deleted rows through the association, but not through the model class" do
+  it "reaches the soft-deleted targets through with_deleted" do
+    shelf = RelationShelf.create!(name: "A")
+    shelf.books.create(title: "Gone").delete!
+
+    RelationBook.with_deleted.where(relation_shelf_id: shelf.id).pluck(:title, as: String).should eq(["Gone"])
+  end
+
+  it "finds every visible target without attributes" do
+    shelf = RelationShelf.create!(name: "A")
+    kept = shelf.books.create(title: "Kept")
+    shelf.books.create(title: "Gone").delete!
+
+    shelf.books.find.map(&.id).should eq([kept.id])
+    shelf.books.find_by.try(&.id).should eq(kept.id)
+  end
+
+  it "removes a soft-deleted target, and no other shelf's" do
+    shelf = RelationShelf.create!(name: "A")
+    gone = shelf.books.create(title: "Gone")
+    gone.delete!
+    other = RelationShelf.create!(name: "B").books.create(title: "Other")
+
+    RelationShelf.find!(shelf.id!).books.remove([gone, other])
+
+    RelationBook.with_deleted.find!(gone.id!).relation_shelf_id.should be_nil
+    RelationBook.find!(other.id!).relation_shelf_id.should_not be_nil
+  end
+
+  it "updates only the rows it reads, as the model class does" do
     shelf = RelationShelf.create!(name: "A")
     shelf.books.create(title: "Kept")
     shelf.books.create(title: "Gone").delete!
 
-    RelationBook.update_all(title: "Class").should eq(1)
-    shelf.books.update_all(title: "Association").should eq(2)
+    shelf.books.update_all(title: "Association").should eq(1)
+    RelationBook.only_deleted.pluck(:title, as: String).should eq(["Gone"])
   end
 
   it "chains a scope after the association's where, keeping the parent filter" do
