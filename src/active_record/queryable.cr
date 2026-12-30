@@ -733,9 +733,10 @@ module CQL
           query.where_primary_key(key).first
         end
 
+        # :nodoc:
         # Whether the model reads through CQL's own `self.query` (see `StaticQuery`). `@type` is the
         # receiver, so a subclass, or a model that defines its own `self.query`, answers false.
-        private def self.static_query? : Bool
+        def self.static_query? : Bool
           \{% begin %}
             \{% scope = @type.class.methods.find { |method| method.name == "query" && method.args.empty? } %}
             \{% default_scoped = @type.class.methods.any? { |method| method.name == "cql_default_scope?" } %}

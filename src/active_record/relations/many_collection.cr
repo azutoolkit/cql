@@ -116,10 +116,7 @@ module CQL
           Through.on(binding).find_or_create_by({@key => bound_id(owner_id), @target_key => bound_id(target_id)})
         end
 
-        # Add to the loaded records unless a reload would hide it (a soft-deleted record)
-        if @loaded && record.persisted? && !includes?(record)
-          @records << record
-        end
+        list_written(record)
 
         self
       end
@@ -152,10 +149,7 @@ module CQL
           Through.on(binding).find_or_create_by({@key => bound_id(owner_id), @target_key => bound_id(target_id)})
         end
 
-        # Add to the loaded records unless a reload would hide it (a soft-deleted record)
-        if @loaded && record.persisted? && !includes?(record)
-          @records << record
-        end
+        list_written(record)
 
         record
       end
@@ -372,20 +366,8 @@ module CQL
           saved, @records[index] = yield record
           return false unless saved
         end
-        schema.on_commit do
-          @built.each { |record| @records << record unless @records.any? { |loaded| loaded.id == record.id } } if @loaded
-          @built = [] of Target
-        end
+        list_built_on_commit(schema)
         true
-      end
-
-      # Whether *held*, waiting in the queue, is *record* itself: a class record only, since a struct is a copy.
-      private def queued_same?(held : Target, record : Target) : Bool
-        {% if Target < Reference %}
-          held.same?(record)
-        {% else %}
-          false
-        {% end %}
       end
 
       # A join row from the owner to the saved *record*, unless there is one.

@@ -437,25 +437,39 @@ module CQL::ActiveRecord::Relations
         end
       {% end %}
 
-      # Applies the `dependent:` strategy to the associated record in the database, ignoring the
-      # cache; `delete!` calls it when `dependent:` is declared
+      # Applies the `dependent:` strategy to the associated record in the database, ignoring the cache, and to those the
+      # target's `default_scope` or soft-delete filter hides; `delete!` calls it when `dependent:` is declared
       def handle_{{name.id}}_dependency : Nil
         {% if cache %}
-          @_{{name.id}}_loaded = false
+          _forget_{{name.id}}_association
         {% end %}
-        current_record = {{name.id}}
-        return unless current_record
+        _dependents_{{name.id}}.each do |record|
+          {% if strategy == :destroy %}
+            destroy_dependent(record, {{name}})
+          {% elsif strategy == :delete %}
+            safe_db_operation { {{kind.id}}.on(binding).delete!(record.id!) }
+          {% else %}
+            safe_db_operation { _detach_{{name.id}}(record).save! }
+          {% end %}
+        end
+      end
 
-        {% if strategy == :destroy %}
-          destroy_dependent(current_record, {{name}})
-        {% elsif strategy == :delete %}
-          safe_db_operation { {{kind.id}}.on(binding).delete!(current_record.id!) }
-        {% else %}
-          safe_db_operation do
-            current_record = _detach_{{name.id}}(current_record)
-            current_record.save!
+      # :nodoc:
+      # The record `{{name.id}}` reads and every one hidden from it. Of several it could read, the others stay, as they
+      # are not this association's.
+      private def _dependents_{{name.id}} : Array({{kind.id}})
+        return [] of {{kind.id}} if id.nil?
+        keys = { {{fk}}: CQL::ActiveRecord::IdChunks.bound(safe_id(self, Pk)){% if ft %}, {{ft}}: {{@type}}.polymorphic_name{% end %} }
+        target = {{kind.id}}.on(binding)
+        safe_db_operation do
+          records = target.unscoped.where(**keys).all
+          if records.size > 1
+            read = target.find_by(**keys).try(&.id)
+            shown = target.where(**keys).all.map(&.id)
+            records.reject! { |record| record.id != read && shown.includes?(record.id) }
           end
-        {% end %}
+          records.map { |record| _inverse_{{name.id}}(record) }
+        end
       end
       {% end %}
     end

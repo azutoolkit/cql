@@ -108,6 +108,39 @@ class SoftScopedArticle
   end
 end
 
+{% for name, strategy in {DestroyingFrame: :destroy, DeletingFrame: :delete, ReleasingFrame: :nullify} %}
+  class {{ name.id }}
+    include CQL::ActiveRecord::Model(Int64)
+    db_context DefaultScopeDB, :scoped_shelves
+
+    property name : String = ""
+
+    has_one :article, ScopedArticle, foreign_key: :scoped_shelf_id, dependent: {{ strategy }}
+  end
+{% end %}
+
+class AutosavingShelf
+  include CQL::ActiveRecord::Model(Int64)
+  db_context DefaultScopeDB, :scoped_shelves
+
+  property name : String = ""
+
+  has_many :articles, ScopedArticle, foreign_key: :scoped_shelf_id, autosave: true
+end
+
+class LinkAutosavingShelf
+  include CQL::ActiveRecord::Model(Int64)
+  db_context DefaultScopeDB, :scoped_shelves
+
+  property name : String = ""
+
+  many_to_many :articles, SoftScopedArticle, join_through: ScopedShelfArticle, foreign_key: :shelf_id,
+    association_foreign_key: :article_id, autosave: true
+
+  def initialize(@name : String = "")
+  end
+end
+
 class SoftScopedShelf
   include CQL::ActiveRecord::Model(Int64)
   db_context DefaultScopeDB, :scoped_shelves
@@ -273,6 +306,95 @@ describe "default_scope" do
     ScopedShelf.find!(1_i64).articles.remove([draft])
 
     ScopedArticle.unscoped.find_by!(title: "Draft").scoped_shelf_id.should be_nil
+  end
+
+  {% for owner in [DestroyingFrame, DeletingFrame, ReleasingFrame] %}
+    it "does not keep a has_one child it hides from {{ owner.id }}'s dependent:" do
+      ScopedArticle.unscoped.find_by!(title: "Second").delete!
+      frame = {{ owner.id }}.find!(1_i64)
+      frame.article.should be_nil
+
+      frame.delete!.should be_true
+      ScopedArticle.unscoped.where(scoped_shelf_id: 1_i64).count.should eq(0)
+      ScopedArticle.unscoped.where(title: "Draft").count.should eq({{ owner.id == "ReleasingFrame" ? 1 : 0 }})
+    end
+  {% end %}
+
+  it "has a has_one's dependent: cover the child it reads and the hidden ones, not others it could read" do
+    DefaultScopeDB.exec("INSERT INTO scoped_articles (title, published, rank, scoped_shelf_id) VALUES ('Third', 1, 3, 1)")
+    frame = DestroyingFrame.find!(1_i64)
+    frame.article.try(&.title).should eq("Second")
+
+    frame.delete!
+    ScopedArticle.unscoped.where(scoped_shelf_id: 1_i64).map(&.title).should eq(["Third"])
+  end
+
+  it "keeps a record it hides out of a loaded has_many collection, as a reload does" do
+    articles = ScopedShelf.find!(1_i64).articles
+    articles.size.should eq(1)
+
+    articles << ScopedArticle.new("Hidden", false, 5)
+    articles.create(title: "Hidden too")
+    articles.concat([ScopedArticle.new("Hidden as well", false, 5)])
+    articles.map(&.title).should eq(["Second"])
+
+    articles << ScopedArticle.new("Shown", true, 5)
+    articles.create(title: "Shown too", published: true, rank: 6)
+    articles.map(&.title).should eq(["Second", "Shown", "Shown too"])
+    articles.reload.map(&.title).should eq(["Second", "Shown", "Shown too"])
+    ScopedArticle.unscoped.where(scoped_shelf_id: 1_i64).count.should eq(7)
+  end
+
+  it "keeps a record it hides out of a loaded many_to_many collection" do
+    articles = LinkKeepingShelf.find!(1_i64).articles
+    articles.all.should be_empty
+
+    articles << ScopedArticle.unscoped.find_by!(title: "Draft")
+    articles.create(title: "Hidden")
+    articles << ScopedArticle.find_by!(title: "First")
+    articles.create(title: "Shown", published: true, rank: 5)
+    articles.map(&.title).should eq(["First", "Shown"])
+    ScopedShelfArticle.where(shelf_id: 1_i64).count.should eq(4)
+  end
+
+  it "keeps a record it hides out of a loaded collection that saved it with its owner" do
+    shelf = AutosavingShelf.find!(1_i64)
+    shelf.articles.size.should eq(1)
+    shelf.articles.build(title: "Hidden")
+    shelf.articles.build(title: "Shown", published: true, rank: 5)
+    shelf.save!
+
+    shelf.articles.built.should be_empty
+    shelf.articles.map(&.title).should eq(["Second", "Shown"])
+    ScopedArticle.unscoped.where(scoped_shelf_id: 1_i64).count.should eq(4)
+  end
+
+  it "keeps a record built between an autosave and its commit for the next save" do
+    shelf = AutosavingShelf.find!(1_i64)
+    shelf.articles.size.should eq(1)
+    DefaultScopeDB.transaction do
+      shelf.articles.build(title: "Saved", published: true, rank: 5)
+      2.times { shelf.save! }
+      shelf.articles.build(title: "Later", published: true, rank: 6)
+    end
+    shelf.articles.built.map(&.title).should eq(["Later"])
+
+    shelf.save!
+    shelf.articles.map(&.title).should eq(["Second", "Saved", "Later"])
+    shelf.articles.reload.map(&.title).should eq(["Second", "Saved", "Later"])
+  end
+
+  it "does not link a soft-deleted record again once its autosave committed" do
+    article = SoftScopedArticle.find_by!(title: "First")
+    article.delete!
+    shelf = LinkAutosavingShelf.new
+    shelf.articles << article
+    shelf.save!
+    shelf.articles.built.should be_empty
+
+    shelf.articles.delete(article)
+    shelf.save!
+    ScopedShelfArticle.count.should eq(0)
   end
 
   it "soft deletes a soft-deletable child the default scope hides, through dependent: :delete_all" do

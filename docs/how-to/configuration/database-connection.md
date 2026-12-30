@@ -147,6 +147,8 @@ CQL.configure { |config| config.db = "sqlite3://#{db_path}" }
 Write an in-memory database as `sqlite3::memory:`; `sqlite3://:memory:` does not parse. Each connection gets its own in-memory database, so keep the pool at one connection or use a file URL.
 {% endhint %}
 
+While another connection holds the write lock, a statement waits up to `busy_timeout`, then raises "database is locked". Only the waiting fiber stops: the others run, so the one holding the lock can commit. Two waits still stop the thread: a `PRAGMA`'s, and, outside WAL, a write's that meets readers, for up to 100 ms at a time so that new ones cannot hold it off. `PRAGMA busy_timeout` reads 0, as CQL does the waiting; do not set it by hand, which has SQLite stop the whole thread instead. A transaction that read before it writes fails at once when another connection wrote in between; run it again.
+
 ## Test the connection
 
 ```crystal

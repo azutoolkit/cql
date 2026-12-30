@@ -198,9 +198,7 @@ module CQL::ActiveRecord::Relations
     def <<(record : Target)
       record = record.with_binding(binding)
       load_records unless @loaded
-      created_record = create(record)
-      # a reload hides a soft-deleted record
-      @records << created_record if created_record.persisted? && !includes?(created_record)
+      list_written(create(record))
       @records
     end
 
@@ -439,11 +437,7 @@ module CQL::ActiveRecord::Relations
           return false unless saved
         end
       end
-      schema.on_commit do
-        # A record saved and loaded meanwhile is listed once
-        @built.each { |record| @records << record unless @records.any? { |loaded| loaded.id == record.id } } if @loaded
-        @built = [] of Target
-      end
+      list_built_on_commit(schema)
       true
     end
 
@@ -461,8 +455,7 @@ module CQL::ActiveRecord::Relations
       record = new_target(attributes, saved_owner: true)
       safe_db_operation do
         record.create!
-        # Add to internal array if loaded
-        @records << record if @loaded
+        list_written(record)
         record
       end
     end
@@ -802,7 +795,7 @@ module CQL::ActiveRecord::Relations
         next if includes?(record)
         record = with_inverse(with_owner(record, saved_owner: true))
         safe_db_operation { record.save! }
-        @records << record if record.persisted? # a reload hides a soft-deleted record
+        list_written(record)
       end
 
       @records
@@ -824,6 +817,41 @@ module CQL::ActiveRecord::Relations
       end
 
       @records
+    end
+
+    # Adds *record*, just written, to the loaded records, unless it is there or a reload would hide it.
+    private def list_written(record : Target) : Nil
+      @records << record if @loaded && !includes?(record) && shown?(record)
+    end
+
+    # Once *schema*'s transaction commits, the records built, saved in it, join the loaded ones as `list_written` adds
+    # them, and wait no longer; one built since waits on.
+    private def list_built_on_commit(schema : CQL::Schema) : Nil
+      saved = @built.map { |record| {record, record.id} }
+      shown = @loaded ? @built.select { |record| shown?(record) } : [] of Target
+      schema.on_commit do
+        shown.each { |record| @records << record unless @records.any? { |loaded| loaded.id == record.id } } if @loaded
+        @built = @built.reject do |record|
+          saved.any? { |held, id| queued_same?(held, record) || (id && id == record.id) }
+        end
+      end
+    end
+
+    # Whether *held*, waiting in the queue, is *record* itself: a class record only, since a struct is a copy.
+    private def queued_same?(held : Target, record : Target) : Bool
+      {% if Target < Reference %}
+        held.same?(record)
+      {% else %}
+        false
+      {% end %}
+    end
+
+    # Whether a load returns *record*, a row of the parent: not a soft-deleted one, nor one the target's `default_scope`
+    # hides. Only a target that has one, or a query of its own, is asked.
+    private def shown?(record : Target) : Bool
+      return false unless (id = record.id) && record.persisted?
+      return true if @base_query.nil? && Target.static_query?
+      safe_db_operation { query.where_primary_key(id).exists? }
     end
 
     # Whether *record*'s row is the parent's, also when the collection did not load it (a hidden one, say).
