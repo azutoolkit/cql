@@ -407,17 +407,7 @@ module CQL
           @records.any? { |local_record| local_record.id == record.id }
         else
           record_id = target_record_id(record)
-          safe_db_operation do
-            result = CQL::Query
-              .new(Through.on(binding).schema)
-              .from(@through_table)
-              .where({@key => bound_id(owner_id), @target_key => bound_id(record_id)})
-              .limit(1)
-              .first(Through)
-            !result.nil?
-          rescue DB::NoResultsError
-            false
-          end
+          safe_db_operation { query_builder(query_copy).where_primary_key(record_id).exists? }
         end
       end
 
@@ -446,20 +436,15 @@ module CQL
         end
       end
 
-      # Get associated record IDs
+      # Get associated record IDs: those of the targets a load returns, so a join row given twice counts once and one
+      # whose target is gone not at all
       def ids
         return @records.compact_map(&.id) if @id.nil? # a new owner: none, typed as the loaded ids
         if @loaded
           @records.compact_map(&.id)
         else
           safe_db_operation do
-            through_records = CQL::Query
-              .new(Through.on(binding).schema)
-              .from(@through_table)
-              .where({@key => bound_id(owner_id)})
-              .all(Through)
-
-            through_records.compact_map { |record| Target.id_from(record.attributes[@target_key]?) }
+            query_builder(query_copy).ids(as: Target.stored_id_type).compact_map { |id| Target.id_from(id) }
           end
         end
       end

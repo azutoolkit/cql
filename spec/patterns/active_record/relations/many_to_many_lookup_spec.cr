@@ -186,4 +186,62 @@ describe "many_to_many lookups" do
     AuditedLookupPlayer.destroyed_names.should eq(["Active"])
     LookupPlayer.with_deleted.find!(active.id!).deleted?.should be_true
   end
+
+  describe "join rows that a load leaves out" do
+    # A team with Kept linked twice, Other, and Gone, whose row was deleted behind the join row's back
+    seed_roster = -> do
+      team = LookupTeam.create!(name: "Whites")
+      kept, other, gone = %w[Kept Other Gone].map { |name| LookupPlayer.create!(name: name) }
+      team.players.ids = [kept.id!, other.id!, gone.id!]
+      LookupRoster.create!(lookup_team_id: team.id, lookup_player_id: kept.id)
+      LookupPlayer.force_delete!(gone.id!)
+      {LookupTeam.find!(team.id!), kept, other, gone}
+    end
+
+    it "counts and lists the ids of the records a load returns, before it and after" do
+      team, kept, other = seed_roster.call
+      expected = [kept.id!, other.id!]
+
+      team.players_count.should eq(2)
+      team.players_ids.sort.should eq(expected)
+      team.players.ids.sort.should eq(expected)
+      team.players_loaded?.should be_false
+
+      team.players.map(&.id!).sort!.should eq(expected)
+      team.players_count.should eq(2)
+      team.players_ids.sort.should eq(expected)
+    end
+
+    it "does not include a record whose row is gone, before a load and after" do
+      team, kept, _, gone = seed_roster.call
+
+      team.players_include?(gone).should be_false
+      team.players_include?(kept).should be_true
+      team.players_loaded?.should be_false
+
+      team.players.reload
+      team.players_include?(gone).should be_false
+      team.players_include?(kept).should be_true
+    end
+
+    it "has none when every linked record is gone" do
+      team = LookupTeam.create!(name: "Blacks")
+      gone = LookupPlayer.create!(name: "Gone")
+      team.players << gone
+      LookupPlayer.force_delete!(gone.id!)
+
+      team.players_any?.should be_false
+      team.players_count.should eq(0)
+      team.players_ids.should be_empty
+    end
+
+    it "answers each with one query" do
+      team, kept = seed_roster.call
+
+      count_queries { team.players_count }.size.should eq(1)
+      count_queries { team.players_any? }.size.should eq(1)
+      count_queries { team.players_ids }.size.should eq(1)
+      count_queries { team.players_include?(kept) }.size.should eq(1)
+    end
+  end
 end

@@ -39,6 +39,22 @@ describe "NULLS FIRST / LAST and in_order_of" do
 
   after_each { OrderingDB.ordering_tasks.drop! }
 
+  describe "order with the direction as text" do
+    it "sorts as the symbol does" do
+      titles(OrderingTask.query.order(title: "desc")).should eq(["e", "d", "c", "b", "a"])
+      titles(OrderingTask.query.order(title: "asc").reorder(title: "DESC")).should eq(["e", "d", "c", "b", "a"])
+      OrderingDB.query.from(:ordering_tasks).select(:title).order(score: "desc_nulls_last", title: "asc").to_sql.should eq({
+        "SELECT ordering_tasks.title FROM ordering_tasks ORDER BY ordering_tasks.score DESC NULLS LAST, ordering_tasks.title ASC",
+        [] of DB::Any,
+      })
+    end
+
+    it "refuses any other text" do
+      expect_raises(ArgumentError, "Unknown order") { OrderingDB.query.from(:ordering_tasks).order(title: "descending") }
+      expect_raises(ArgumentError, "Unknown order") { OrderingTask.query.order(title: "desc; --") }
+    end
+  end
+
   describe "nulls placement" do
     it "renders NULLS FIRST / LAST, and an IS NULL term on MySQL" do
       relation = OrderingTask.order_by(score: :desc_nulls_last)

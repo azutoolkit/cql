@@ -263,7 +263,7 @@ User.order_by(created_at: :desc, name: :asc)
 # ... ORDER BY users.created_at DESC, users.name ASC
 ```
 
-The untyped `order(name: :asc)` works too, without the compile-time check.
+The untyped `order(name: :asc)` works too, without the compile-time check. Both take the direction as text too (`order(name: "desc")`); anything but a direction raises `ArgumentError`.
 
 Add `_nulls_first` or `_nulls_last` to place NULLs (SQLite 3.30 or later) (MySQL has no `NULLS` clause, so CQL sorts on `IS NULL` first there):
 

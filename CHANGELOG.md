@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`order(column: "desc")` sorted ascending**: a direction given as text was ignored, whatever it said. It is read as
+  `order_by` reads it, and anything else (`nil` too) raises `ArgumentError`. `reorder` too.
+- **A `many_to_many`'s `<name>_count`, `<name>_any?`, `<name>_include?` and `<name>_ids`** (and the collection's `ids`
+  and `includes?`) read the join rows until the collection was loaded: a record linked twice counted twice, and one
+  whose row is gone still counted. They answer for the records a load returns, before it and after. The ids no longer
+  come in the order of the join rows, and the join table is read in the target's database, as a load reads it.
+- **`page` with a very large number** raised `OverflowError`. It returns no rows.
+- `limit(0).first` returned a row. It returns nil, and `first!` raises `DB::NoResultsError`.
+
 ## [1.2.13] - 2026-12-29
 
 ### Changed

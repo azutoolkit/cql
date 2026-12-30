@@ -129,6 +129,17 @@ class TagDestroyingSession
     association_foreign_key: :uuid_tag_id, dependent: :destroy
 end
 
+# The other side: a tag whose many_to_many targets are UUID-keyed.
+class SessionListingTag
+  include CQL::ActiveRecord::Model(Int64)
+
+  db_context schema: UuidTestDB, table: :uuid_tags
+
+  property name : String = ""
+
+  many_to_many :sessions, UuidSession, join_through: UuidSessionTag, foreign_key: :uuid_tag_id, association_foreign_key: :session_id
+end
+
 def uuid_session_with_tag : {UuidSession, UuidTag}
   session = UuidSession.create!(token: "tagged", user_id: 1_i64, created_at: Time.utc, updated_at: Time.utc)
   tag = UuidTag.create!(name: "crystal")
@@ -449,6 +460,19 @@ describe "UUID Primary Key Support" do
 
       UuidSessionTag.count.should eq(0)
       UuidTag.find?(tag.id!).should_not be_nil
+    end
+
+    it "answers a many_to_many's lookups for UUID-keyed targets" do
+      session, tag = uuid_session_with_tag
+      other = UuidSession.create!(token: "other", user_id: 1_i64, created_at: Time.utc, updated_at: Time.utc)
+      listing = SessionListingTag.find!(tag.id!)
+
+      listing.sessions_ids.should eq([session.id!])
+      listing.sessions_count.should eq(1)
+      listing.sessions_any?.should be_true
+      listing.sessions_include?(session).should be_true
+      listing.sessions_include?(other).should be_false
+      listing.sessions_loaded?.should be_false
     end
 
     it "destroys the many_to_many tags with dependent: :destroy" do

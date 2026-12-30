@@ -32,7 +32,7 @@ Post.page(3, per_page: 25)  # rows 51-75; SELECT ... FROM posts LIMIT ? OFFSET ?
 Post.per_page(5)            # the first 5 rows; SELECT ... FROM posts LIMIT ?
 ```
 
-They read the whole table with no `WHERE` and no `ORDER BY`. To page a filtered or ordered query, use `limit` and `offset` as above. A page, a page size or a cursor `limit` below 1 raises `ArgumentError`.
+They read the whole table with no `WHERE` and no `ORDER BY`. To page a filtered or ordered query, use `limit` and `offset` as above. A page, a page size or a cursor `limit` below 1 raises `ArgumentError`; a page past the last row is empty, however large its number.
 
 ## Return Page Metadata
 
@@ -40,7 +40,7 @@ They read the whole table with no `WHERE` and no `ORDER BY`. To page a filtered 
 def paginate(query, page : Int32 = 1, per_page : Int32 = 10)
   total = query.count # SELECT COUNT(*) ..., without the ORDER BY
   {
-    items:       query.limit(per_page).offset((page - 1) * per_page).all,
+    items:       query.limit(per_page).offset(CQL::Paging.offset(page, per_page)).all,
     page:        page,
     total:       total,
     total_pages: (total / per_page).ceil.to_i,
@@ -54,6 +54,8 @@ result[:total]            # => 20
 result[:total_pages]      # => 3
 result[:page] < result[:total_pages] # => true: there is a next page
 ```
+
+`CQL::Paging.offset(page, per_page)` is `(page - 1) * per_page`, except that a page number too large for an `Int32` offset gives the largest offset (and so no rows) instead of raising `OverflowError`.
 
 ## Read Page Parameters Safely
 
