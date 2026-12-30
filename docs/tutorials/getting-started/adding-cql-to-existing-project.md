@@ -17,7 +17,7 @@ Add CQL to `shard.yml` and keep your existing driver; PostgreSQL needs no extra 
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 1.2
+    version: ~> 1.3
 ```
 {% endcode %}
 

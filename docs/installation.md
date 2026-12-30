@@ -18,7 +18,7 @@ Each tab shows one database's `shard.yml` dependencies, `require` lines, and the
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 1.2
+    version: ~> 1.3
   sqlite3:
     github: crystal-lang/crystal-sqlite3
 ```
@@ -38,7 +38,7 @@ CQL::Adapter::SQLite # "sqlite3://./db/app.db"
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 1.2
+    version: ~> 1.3
   # No driver shard: CQL ships its own PostgreSQL driver
 ```
 {% endcode %}
@@ -68,7 +68,7 @@ If your app requires the `pg` shard anywhere, that shard serves `postgres://` UR
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 1.2
+    version: ~> 1.3
   mysql:
     github: crystal-lang/crystal-mysql
 ```
@@ -88,7 +88,7 @@ CQL::Adapter::MySql # "mysql://app:secret@localhost:3306/app"
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 1.2
+    version: ~> 1.3
   # No driver shard: CQL's PostgreSQL driver also serves CockroachDB
 ```
 {% endcode %}

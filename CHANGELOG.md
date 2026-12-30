@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-30
+
 ### Changed
 
 - **`has_many` and `many_to_many` collections hide soft-deleted records and apply the target's `default_scope`** when

@@ -74,7 +74,7 @@ Add CQL and your database's driver to `shard.yml`, then run `shards install`:
 dependencies:
   cql:
     github: azutoolkit/cql
-    version: ~> 1.2
+    version: ~> 1.3
   sqlite3: # for SQLite
     github: crystal-lang/crystal-sqlite3
   mysql: # for MySQL; used by the optional cql/mysql integration
