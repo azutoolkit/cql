@@ -160,7 +160,7 @@ CQL.configure do |c|
   c.sqlite.synchronous = "full"    # synchronous=full
   c.sqlite.cache_size = -8000      # cache_size=-8000
   c.sqlite.foreign_keys = false    # foreign_keys=0
-  c.sqlite.busy_timeout = 10_000   # busy_timeout=10000
+  c.sqlite.busy_timeout = 10_000   # busy_timeout=10000 (how long a fiber waits for a lock)
 end
 ```
 {% endtab %}

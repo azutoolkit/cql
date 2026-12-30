@@ -246,7 +246,7 @@ describe "CQL.configure" do
         end
 
         schema.tables.has_key?(:things).should be_true
-        schema.exec_query(&.scalar("PRAGMA busy_timeout")).should eq(4321)
+        schema.exec_query(&.as(SQLite3::Connection).cql_lock_wait).not_nil!.timeout.should eq(4321.milliseconds)
       end
     end
 

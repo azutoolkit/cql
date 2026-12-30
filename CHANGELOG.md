@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Waiting for SQLite's lock (`busy_timeout`) stops the waiting fiber only.** SQLite slept in C, which stopped every
+  fiber of the thread: a lock held by another fiber of the program was never given up, and the wait ended in "database
+  is locked". Statements now try again from Crystal, with the same pauses and timeout; opening a connection
+  and a `PRAGMA` still wait in C, and so does, for up to 100 ms at a time, a write outside WAL that meets readers. `PRAGMA busy_timeout` reads 0, and setting it by hand brings SQLite's own wait back. Applies to
+  every connection of the `sqlite3` driver whose URL has a `busy_timeout`.
+- **A `has_one`'s `dependent:` covers the children its target's `default_scope` or soft-delete filter hides** when the
+  parent is deleted, as a `has_many`'s does; it used to leave them, naming a parent that was gone. **Check a target
+  whose `default_scope` or own `self.query` tells kinds of rows apart** (`default_scope { where(kind: "avatar") }` on a
+  shared table): the parent's rows of the other kinds are now destroyed, deleted or unlinked too. Of several children
+  the association could read, it still disposes of the one it reads.
+
+### Fixed
+
+- **A loaded collection listed a record its `default_scope` hides** after `<<`, `create`, `concat` or an autosave
+  added it, until the next reload. It is saved and linked, and stays out of the list. A target with a `default_scope`
+  or its own `self.query` costs one query per record added to a loaded collection.
+- **A record built between an autosave and its transaction's commit was dropped** without being saved. It waits for the
+  next save.
+
 ## [1.3.0] - 2026-12-30
 
 ### Changed

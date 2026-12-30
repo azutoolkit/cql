@@ -240,7 +240,7 @@ describe "Eager Loading / Preload" do
       }
 
       relations.each do |relation|
-        loaded = relation.all
+        loaded = relation.all.select(TestUser) # another spec may give a relation `TestUser::Row` as well
         count_queries { loaded.first.posts.size.should eq(1) }.should be_empty
       end
     end

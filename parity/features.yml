@@ -490,9 +490,11 @@
   evidence:
   - spec/configure/configure_spec.cr
   - spec/configure/environment_strategy_spec.cr
+  - spec/sqlite/lock_wait_spec.cr
   source:
   - src/configure/database_config.cr
   - src/configure/database_url_builder.cr
+  - src/sqlite/lock_wait.cr
 - id: adapters.adapter-session-variables-postgresql-statement-timeout-lock-
   area: Adapters & connections
   feature: Adapter session variables (PostgreSQL statement_timeout/lock_timeout/search_path/application_name, MySQL variables/sql_mode)

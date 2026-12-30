@@ -46,6 +46,7 @@ require "./active_record/dirty_tracking"
 require "./performance"
 require "./configure"
 require "./sqlite/column_names"
+require "./sqlite/lock_wait"
 
 module CQL
   # :nodoc:

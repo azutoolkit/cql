@@ -149,7 +149,7 @@ database: the old row keeps its `user_id` until you clear it.
 
 ## When the Parent Is Deleted
 
-With `dependent:` declared, `user.delete!` reads the profile from the database (not the cache) and disposes of it first:
+With `dependent:` declared, `user.delete!` reads the profile from the database (not the cache) and disposes of it first, also when `Profile`'s `default_scope` or soft-delete filter hides it:
 
 | `dependent:` | Effect on the profile |
 |---|---|
@@ -157,6 +157,8 @@ With `dependent:` declared, `user.delete!` reads the profile from the database (
 | `:delete` | Deletes its row without callbacks |
 | `:nullify` | Sets `user_id` to NULL and saves it |
 | not declared | Nothing; the database's foreign key decides |
+
+A `default_scope` that tells kinds of rows apart (`where(kind: "avatar")` on a table of attachments) does not limit this: the user's rows of every kind are disposed of. Leave `dependent:` out there, and delete the profile yourself, in one transaction with the user.
 
 The strategy and the user's `DELETE` run in one transaction, soft deletes apply it too, and `User.where(...).delete_all` goes record by record, as for [has_many](has-many.md#when-the-parent-is-deleted).
 
