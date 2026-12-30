@@ -187,6 +187,40 @@ describe "many_to_many lookups" do
     LookupPlayer.with_deleted.find!(active.id!).deleted?.should be_true
   end
 
+  it "hides a soft-deleted target from every read, as a preload does" do
+    team = LookupTeam.create!(name: "Pinks")
+    kept = LookupPlayer.create!(name: "Kept")
+    gone = LookupPlayer.create!(name: "Gone")
+    team.players.ids = [kept.id!, gone.id!]
+    gone.delete!
+    LookupTeam.preload(:players).to_a.first.players.map(&.name).should eq(["Kept"])
+
+    unloaded = LookupTeam.find!(team.id!)
+    unloaded.players_count.should eq(1)
+    unloaded.players.count.should eq(1)
+    unloaded.players_ids.should eq([kept.id!])
+    unloaded.players_include?(gone).should be_false
+    unloaded.players.where(name: "Gone").exists?.should be_false
+    unloaded.players_loaded?.should be_false
+    unloaded.players.map(&.name).should eq(["Kept"])
+
+    kept.delete!
+    LookupTeam.find!(team.id!).players_any?.should be_false
+  end
+
+  it "unlinks a soft-deleted target, whether or not the collection is loaded" do
+    team = LookupTeam.create!(name: "Browns")
+    first = LookupPlayer.create!(name: "First")
+    second = LookupPlayer.create!(name: "Second")
+    team.players.ids = [first.id!, second.id!]
+    [first, second].each(&.delete!)
+
+    team.remove_player(first).should be_true
+    team.players.reload
+    team.remove_player(second).should be_true
+    LookupRoster.count.should eq(0)
+  end
+
   describe "join rows that a load leaves out" do
     # A team with Kept linked twice, Other, and Gone, whose row was deleted behind the join row's back
     seed_roster = -> do

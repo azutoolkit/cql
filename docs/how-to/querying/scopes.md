@@ -103,8 +103,8 @@ Where it applies:
 | Applies | Does not apply |
 | :--- | :--- |
 | Every query from the model class: `where`, `find`, `find_by`, `count`, `exists?`, `pluck`, `update_all(**)`, `delete_all` on a relation | `Post.unscoped`, which also drops the soft-delete filter |
-| `has_one` and `belongs_to` readers, `preload`, many-to-many lookups | A `has_many` collection read lazily (`user.posts`), as with soft deletes: add the condition after it |
-| `with_deleted` and `only_deleted` on a soft-deletable model | Reading back a created row, `reload!`, `uniqueness:` checks and `dependent:` deletes, which see every row |
+| Associations, read lazily or with `preload` or `eager_load`, and a collection's `update_all` | Reading back a created row, `reload!`, `uniqueness:` checks, a collection's `clear` and its `dependent:` deletes, which see every row (a `has_one`'s `dependent:` does apply it) |
+| `with_deleted` and `only_deleted` on a soft-deletable model | |
 | | On a model that is not soft-deletable, the class methods `Post.delete!(id)`, `Post.update_all(hash)` and `Post.delete_all`, which write whatever rows the key or table names |
 
 `default_scope` does not set attributes on new records: `Post.create!` writes what you pass, and returns the record

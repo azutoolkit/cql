@@ -350,7 +350,7 @@ Done means implemented and covered by the spec listed. Partial names what is mis
 | not (block form — grouped NOT clause) | Done | `spec/expression/predicates_spec.cr` | — | — |
 | merge (combining query relations) | Done | `spec/patterns/active_record/query_builder_spec.cr` | — | — |
 | named scopes | Done | `spec/patterns/active_record/scopes_spec.cr` | — | — |
-| default_scope | Partial | `spec/patterns/active_record/default_scope_spec.cr` | Not applied by a lazily read has_many collection; does not set attributes on new records; not on model subclasses. | Phase 4 (query parity) |
+| default_scope | Partial | `spec/patterns/active_record/default_scope_spec.cr` | Does not set attributes on new records; not on model subclasses. | Phase 4 (query parity) |
 | unscoped | Partial | `spec/patterns/active_record/default_scope_spec.cr` | Model.unscoped only; no block form that lifts the scope for the queries run inside it. | Phase 4 (query parity) |
 | unscope (remove specific query clauses) | Done | `spec/patterns/active_record/queryable_spec.cr`, `spec/patterns/active_record/query_builder_spec.cr` | — | — |
 | extending (adding methods to a relation at runtime) | N/A | — | Ruby runtime module extension; Crystal types are closed at compile time (scopes add relation methods instead). | — |

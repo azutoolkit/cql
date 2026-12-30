@@ -25,7 +25,6 @@ module CQL::ActiveRecord::Relations
 
     getter binding : CQL::Binding?
     @base_query : CQL::Query?
-    @scoped_query : CQL::Query?
     @records : Array(Target) = [] of Target
     @target_table : Symbol
     @loaded : Bool = false
@@ -66,7 +65,7 @@ module CQL::ActiveRecord::Relations
       @key : Symbol,                         # foreign key (e.g., user_id)
       @id : Pk?,                             # parent id value; nil for an owner not saved yet (autosave)
       @cascade : Bool = false,               # delete associated records (deprecated)
-      query @base_query : CQL::Query? = nil, # base query; scoped to the parent on first use
+      query @base_query : CQL::Query? = nil, # base query, scoped to the parent; the target model's own by default
       auto_load : Bool = false,              # automatically load records
       @dependent : Symbol = :nullify,        # dependency strategy
       @binding : CQL::Binding? = nil,
@@ -136,7 +135,7 @@ module CQL::ActiveRecord::Relations
     def reload
       # An owner not saved yet has none
       @records = @id.nil? ? [] of Target : safe_db_operation do
-        query_builder(query_copy).all.map { |record| with_inverse(record) }
+        query.all.map { |record| with_inverse(record) }
       end
       @loaded = true
       @records
@@ -216,7 +215,7 @@ module CQL::ActiveRecord::Relations
       return @records.empty? if @loaded
       return true if @id.nil?
 
-      safe_db_operation { !query_builder(query_copy).exists? }
+      safe_db_operation { !query.exists? }
     end
 
     # Checks if any records exist with the given attributes
@@ -226,7 +225,7 @@ module CQL::ActiveRecord::Relations
       return !empty? if attributes.empty?
       return false if @id.nil?
 
-      safe_db_operation { query_builder(query_copy).exists?(**attributes) }
+      safe_db_operation { query.exists?(**attributes) }
     end
 
     # Returns the first record in the collection
@@ -281,7 +280,7 @@ module CQL::ActiveRecord::Relations
       return 0_i64 if @id.nil?
 
       safe_db_operation do
-        query_copy.count.get(Int64?) || 0_i64
+        query.count.to_i64
       end
     end
 
@@ -298,7 +297,7 @@ module CQL::ActiveRecord::Relations
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       return [] of Target if @id.nil?
       safe_db_operation do
-        query_builder(query_copy.where(**Target.cql_normalized(attributes))).all.map { |record| with_inverse(record) }
+        matching(attributes).all.map { |record| with_inverse(record) }
       end
     end
 
@@ -309,7 +308,7 @@ module CQL::ActiveRecord::Relations
       CQL::ActiveRecord::ColumnCheck.keys!(Target, attributes)
       return if @id.nil?
       safe_db_operation do
-        query_builder(query_copy.where(**Target.cql_normalized(attributes))).first.try { |record| with_inverse(record) }
+        matching(attributes).first.try { |record| with_inverse(record) }
       rescue DB::NoResultsError
         nil
       end
@@ -408,7 +407,6 @@ module CQL::ActiveRecord::Relations
     def _adopt(owner_id : Pk?) : self
       if @id.nil? && owner_id
         @id = owner_id
-        @scoped_query = nil
         @loaded = false
       end
       self
@@ -422,10 +420,9 @@ module CQL::ActiveRecord::Relations
     # put back as it was.
     def _autosave(schema : CQL::Schema, saved_id : Pk, & : Target -> {Bool, Target}) : Bool
       return true if @id == saved_id && @built.empty? && @records.empty? && @destroying.empty?
-      before = {@id, @scoped_query, @built.dup, @records.dup, @destroying.dup}
-      schema.on_rollback { @id, @scoped_query, @built, @records, @destroying = before }
+      before = {@id, @built.dup, @records.dup, @destroying.dup}
+      schema.on_rollback { @id, @built, @records, @destroying = before }
       @id = saved_id
-      @scoped_query = nil
       # Deletes first, so a replaced row frees its unique values; a deleted record leaves the queue at once
       while marked = @destroying.first?
         deleted = begin
@@ -576,13 +573,14 @@ module CQL::ActiveRecord::Relations
     end
 
     # The association as a relation: a `QueryBuilder(Target)` scoped to the parent record, so every query method
-    # (typed blocks, `order_by`, `joins`, `pluck`, scopes ...) works on it.
+    # (typed blocks, `order_by`, `joins`, `pluck`, scopes ...) works on it. It starts from the target model's query, so
+    # its `default_scope` and soft-delete filter apply, as they do to `preload`.
     #
     # ```
     # user.posts.query.where { published == true }.order_by(id: :desc).limit(5).all
     # ```
     def query : CQL::ActiveRecord::Queryable::QueryBuilder(Target)
-      query_builder(query_copy)
+      scoped_to_parent(target_model.query)
     end
 
     # The association's rows matching *conditions*, as a relation:
@@ -641,9 +639,9 @@ module CQL::ActiveRecord::Relations
       case @dependent
       when :destroy
         # Call destroy on each record (triggers callbacks)
-        load_records unless @loaded
+        records = _every_record
         all_or_none do
-          @records.each do |record|
+          records.each do |record|
             record = record.with_binding(binding)
             safe_db_operation { record.delete! }
             records_affected += 1
@@ -662,6 +660,21 @@ module CQL::ActiveRecord::Relations
 
       reload if @loaded
       records_affected
+    end
+
+    # :nodoc:
+    # The parent's records whatever the target's `default_scope` or soft-delete filter: those a delete covers. A
+    # record already loaded is given as the collection holds it.
+    def _every_record : Array(Target)
+      return [] of Target if @id.nil?
+      held = (@loaded ? @records : [] of Target).index_by(&.id)
+      safe_db_operation { every_row.all.map { |record| held[record.id]? || with_inverse(record) } }
+    end
+
+    # :nodoc:
+    # Whether the parent has any record, hidden ones included.
+    def _any_row? : Bool
+      !@id.nil? && safe_db_operation { every_row.exists? }
     end
 
     # Runs a destroy in one transaction on the target's schema (a savepoint inside an open one), so a target whose
@@ -803,7 +816,7 @@ module CQL::ActiveRecord::Relations
 
       records.each do |record|
         record = record.with_binding(binding)
-        if includes?(record)
+        if includes?(record) || linked?(record)
           record.attributes(cleared_values)
           safe_db_operation { record.save! }
           @records.reject! { |local_record| local_record.id == record.id }
@@ -811,6 +824,13 @@ module CQL::ActiveRecord::Relations
       end
 
       @records
+    end
+
+    # Whether *record*'s row is the parent's, also when the collection did not load it (a hidden one, say).
+    private def linked?(record : Target) : Bool
+      id = record.id
+      return false if id.nil? || @id.nil?
+      safe_db_operation { every_row.where_primary_key(id).exists? }
     end
 
     # Deletes the target rows matching *conditions* with one statement. Soft-deletable targets and targets that keep
@@ -824,9 +844,9 @@ module CQL::ActiveRecord::Relations
       end
     end
 
-    # Scopes the base query to the parent record; the caller's query is never mutated.
+    # Adds the condition that a row is the parent's to *query*.
     protected def scope_to_parent(query : CQL::Query) : CQL::Query
-      query.clone.where(owner_values)
+      query.where(owner_values)
     end
 
     # The owner's id; `UnsavedRecord` while the owner is not saved.
@@ -870,17 +890,31 @@ module CQL::ActiveRecord::Relations
       owner_values.transform_values { nil.as(DB::Any) }
     end
 
-    private def query_builder(query : CQL::Query) : CQL::ActiveRecord::Queryable::QueryBuilder(Target)
-      CQL::ActiveRecord::Queryable::QueryBuilder(Target).new(query, Target)
+    # The association's rows with *attributes*; all of them for none (`where` without arguments starts a chain).
+    private def matching(attributes : A) : CQL::ActiveRecord::Queryable::QueryBuilder(Target) forall A
+      {% if A.keys.empty? %} query {% else %} query.where(**attributes) {% end %}
+    end
+
+    # The parent's rows of *relation*, or of the base query the collection was made with.
+    private def scoped_to_parent(relation : CQL::ActiveRecord::Queryable::QueryBuilder(Target)) : CQL::ActiveRecord::Queryable::QueryBuilder(Target)
+      if base = @base_query
+        relation = CQL::ActiveRecord::Queryable::QueryBuilder(Target).new(base, Target)
+      end
+      relation.with_query { |query| scope_to_parent(query) }
+    end
+
+    # The parent's rows without the target's `default_scope` and soft-delete filter (a base query is read as given).
+    private def every_row : CQL::ActiveRecord::Queryable::QueryBuilder(Target)
+      scoped_to_parent(target_model.unscoped)
+    end
+
+    private def target_model : CQL::ActiveRecord::BoundModel(Target)
+      Target.on(binding)
     end
 
     # *id* as a bound value (UUIDs as strings)
     private def bound_id(id) : DB::Any
       CQL::ActiveRecord::IdChunks.bound(id)
-    end
-
-    private def query_copy : CQL::Query
-      (@scoped_query ||= scope_to_parent(@base_query || build_query(Target))).clone
     end
   end
 end

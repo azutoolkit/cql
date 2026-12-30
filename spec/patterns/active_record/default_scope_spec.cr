@@ -10,6 +10,12 @@ DefaultScopeDB = CQL::Schema.define(:default_scope_db, adapter: CQL::Adapter::SQ
     timestamp :deleted_at, null: true
   end
 
+  table :scoped_shelf_articles do
+    primary :id, Int64, auto_increment: true
+    bigint :shelf_id
+    bigint :article_id
+  end
+
   table :scoped_shelves do
     primary :id, Int64, auto_increment: true
     text :name
@@ -47,6 +53,44 @@ class ScopedShelf
   def initialize(@name : String = "")
   end
 end
+
+class DestroyingScopedShelf
+  include CQL::ActiveRecord::Model(Int64)
+  db_context DefaultScopeDB, :scoped_shelves
+
+  property name : String = ""
+
+  has_many :articles, ScopedArticle, foreign_key: :scoped_shelf_id, dependent: :destroy
+end
+
+class RestrictingScopedShelf
+  include CQL::ActiveRecord::Model(Int64)
+  db_context DefaultScopeDB, :scoped_shelves
+
+  property name : String = ""
+
+  has_many :articles, ScopedArticle, foreign_key: :scoped_shelf_id, dependent: :restrict_with_error
+end
+
+class ScopedShelfArticle
+  include CQL::ActiveRecord::Model(Int64)
+  db_context DefaultScopeDB, :scoped_shelf_articles
+
+  property shelf_id : Int64?
+  property article_id : Int64?
+end
+
+{% for name, strategy in {LinkDestroyingShelf: :destroy, LinkDeletingShelf: :delete_all, LinkKeepingShelf: :nullify} %}
+  class {{ name.id }}
+    include CQL::ActiveRecord::Model(Int64)
+    db_context DefaultScopeDB, :scoped_shelves
+
+    property name : String = ""
+
+    many_to_many :articles, ScopedArticle, join_through: ScopedShelfArticle, foreign_key: :shelf_id,
+      association_foreign_key: :article_id, dependent: {{ strategy }}
+  end
+{% end %}
 
 class SoftScopedArticle
   include CQL::ActiveRecord::Model(Int64)
@@ -90,12 +134,14 @@ describe "default_scope" do
   before_each do
     DefaultScopeDB.scoped_articles.create!
     DefaultScopeDB.scoped_shelves.create!
+    DefaultScopeDB.scoped_shelf_articles.create!
     ScopedArticle.minimum_rank = 0
     DefaultScopeDB.exec("INSERT INTO scoped_shelves (name) VALUES ('Shelf')")
     DefaultScopeDB.exec("INSERT INTO scoped_articles (title, published, rank, scoped_shelf_id) VALUES ('Draft', 0, 1, 1), ('Second', 1, 2, 1), ('First', 1, 1, NULL)")
   end
 
   after_each do
+    DefaultScopeDB.scoped_shelf_articles.drop!
     DefaultScopeDB.scoped_shelves.drop!
     DefaultScopeDB.scoped_articles.drop!
   end
@@ -153,13 +199,80 @@ describe "default_scope" do
     copy.errors[:title].should_not be_empty
   end
 
-  it "applies to preloads but not to a has_many collection or its dependent delete" do
+  it "applies to a has_many collection as to its preload, but not to its dependent delete" do
     shelf = ScopedShelf.find!(1_i64)
-    shelf.articles.all(ScopedArticle).map(&.title).sort!.should eq(["Draft", "Second"])
+    shelf.articles.count.should eq(1)
+    shelf.articles_count.should eq(1)
+    shelf.articles.where(title: "Draft").exists?.should be_false
+    shelf.articles.all(ScopedArticle).map(&.title).should eq(["Second"])
     ScopedShelf.preload(:articles).to_a.first.articles.all(ScopedArticle).map(&.title).should eq(["Second"])
 
     shelf.delete!
     ScopedArticle.unscoped.where(scoped_shelf_id: 1_i64).count.should eq(0)
+  end
+
+  it "is read again each time a has_many collection is" do
+    shelf = ScopedShelf.find!(1_i64)
+    shelf.articles.count.should eq(1)
+
+    ScopedArticle.minimum_rank = 3
+    shelf.articles.count.should eq(0)
+    shelf.articles.reload.should be_empty
+  end
+
+  it "does not keep a child it hides from dependent: :destroy, clear or :restrict_with_error" do
+    shelf = DestroyingScopedShelf.find!(1_i64)
+    shelf.articles.size.should eq(1)
+    shelf.articles.clear.should eq(2)
+    ScopedArticle.unscoped.where(scoped_shelf_id: 1_i64).count.should eq(0)
+
+    DefaultScopeDB.exec("INSERT INTO scoped_articles (title, published, rank, scoped_shelf_id) VALUES ('Hidden', 0, 1, 1)")
+    shelf = RestrictingScopedShelf.find!(1_i64)
+    shelf.articles_any?.should be_false
+    expect_raises(CQL::ActiveRecord::Relations::BaseRelation::RelationError) { shelf.delete! }
+
+    DestroyingScopedShelf.find!(1_i64).delete!
+    ScopedArticle.unscoped.where(scoped_shelf_id: 1_i64).count.should eq(0)
+  end
+
+  it "applies to a many_to_many collection as to its preload" do
+    LinkKeepingShelf.find!(1_i64).articles.ids = ScopedArticle.unscoped.where(scoped_shelf_id: 1_i64).ids
+    shelf = LinkKeepingShelf.find!(1_i64)
+
+    shelf.articles_count.should eq(1)
+    shelf.articles.map(&.title).should eq(["Second"])
+    LinkKeepingShelf.preload(:articles).to_a.first.articles.map(&.title).should eq(["Second"])
+  end
+
+  {% for owner in [LinkDestroyingShelf, LinkDeletingShelf] %}
+    it "does not keep a many_to_many target it hides from {{ owner.id }}'s clear, remove or delete" do
+      link = ->(titles : Array(String)) do
+        ids = ScopedArticle.unscoped.where(title: titles).ids
+        {{ owner.id }}.find!(1_i64).articles.ids = ids
+        {{ owner.id }}.find!(1_i64)
+      end
+
+      draft = ScopedArticle.unscoped.find_by!(title: "Draft")
+      link.call(["Draft"]).remove_article(draft).should be_true
+      ScopedArticle.unscoped.find_by(title: "Draft").should be_nil
+
+      DefaultScopeDB.exec("INSERT INTO scoped_articles (title, published, rank) VALUES ('Hidden', 0, 1), ('Shown', 1, 1)")
+      shelf = link.call(["Hidden", "Shown"])
+      shelf.articles.size.should eq(1)
+      shelf.articles.clear
+      ScopedArticle.unscoped.where(title: ["Hidden", "Shown"]).count.should eq(0)
+
+      DefaultScopeDB.exec("INSERT INTO scoped_articles (title, published, rank) VALUES ('Hidden', 0, 1)")
+      link.call(["Hidden"]).delete!
+      ScopedArticle.unscoped.find_by(title: "Hidden").should be_nil
+    end
+  {% end %}
+
+  it "does not keep a has_many child it hides from remove" do
+    draft = ScopedArticle.unscoped.find_by!(title: "Draft")
+    ScopedShelf.find!(1_i64).articles.remove([draft])
+
+    ScopedArticle.unscoped.find_by!(title: "Draft").scoped_shelf_id.should be_nil
   end
 
   it "soft deletes a soft-deletable child the default scope hides, through dependent: :delete_all" do

@@ -72,7 +72,10 @@ user.posts.exists?(published: true)   # => Bool
 user.posts.where(published: true).order_by(id: :desc).limit(5).all
 user.posts.where { title.starts_with("H") }.pluck(:title, as: String)
 user.posts.query.ids         # query: the scoped relation, for any other query method
-# The association does not hide soft-deleted posts (Post.query does): add where(deleted_at: nil)
+
+# Soft-deleted posts and those outside Post's default_scope are hidden, here and in preload.
+# To read them, start from the model:
+Post.unscoped.where(user_id: user.id) # a soft-deletable Post also has with_deleted and only_deleted
 
 User.preload(:posts).all    # one extra query per chunk of the bind limit
 ```
@@ -206,7 +209,7 @@ With `dependent: :destroy`, `clear` calls each post's `delete!` in one transacti
 
 ## When the Parent Is Deleted
 
-`dependent:` chooses what `user.delete!` does with the user's posts. It reads them from the database, so it covers posts never loaded or added since `user.posts` was loaded:
+`dependent:` chooses what `user.delete!` does with the user's posts. It reads them from the database, so it covers posts never loaded or added since `user.posts` was loaded, and posts the association hides (outside `Post`'s `default_scope`, or soft deleted). `clear` covers those too:
 
 | `dependent:` | Effect on the posts |
 |---|---|

@@ -136,11 +136,6 @@ module CQL::ActiveRecord::Relations
         # With autosave a new owner gets a collection too, which only builds until the owner is saved
         parent_id = {% if autosave %}id{% else %}safe_id(self, Pk){% end %}
 
-        # Build base query; the collection scopes it to the parent
-        base_query = safe_db_operation do
-          build_query({{type.id}})
-        end
-
         {% if scope %}
           {% raise "has_many #{name}: the scope option is not supported (it never compiled). Filter the collection instead: record.#{name.id}.where(...)" %}
         {% end %}
@@ -148,7 +143,6 @@ module CQL::ActiveRecord::Relations
         @{{name.id}} = CQL::ActiveRecord::Relations::Collection({{type.id}}, Pk).new(
           key: :{{fk}},
           id: parent_id,
-          query: base_query,
           dependent: {{strategy}},
           auto_load: false,
           binding: binding,
@@ -259,13 +253,13 @@ module CQL::ActiveRecord::Relations
         collection = {{name.id}}
 
         {% if strategy == :destroy %}
-          collection.each { |record| destroy_dependent(record, {{name}}) }
+          collection._every_record.each { |record| destroy_dependent(record, {{name}}) }
         {% elsif strategy == :delete_all %}
           collection.delete_all
         {% elsif strategy == :nullify %}
           collection.nullify_all
         {% else %}
-          raise RelationError.new("Cannot delete record because dependent {{name.id}} exist") unless collection.empty?
+          raise RelationError.new("Cannot delete record because dependent {{name.id}} exist") if collection._any_row?
         {% end %}
       end
 
@@ -273,14 +267,7 @@ module CQL::ActiveRecord::Relations
       {% unless @type.methods.any? { |method| method.name == "#{name.id}_count" && method.args.empty? } %}
       # Count associated records without loading them
       def {{name.id}}_count : Int64
-        return @{{name.id}}.not_nil!.size.to_i64 if @{{name.id}} && @{{name.id}}.not_nil!.loaded?
-        {% if autosave %}return 0_i64 if id.nil?{% end %}
-
-        parent_id = safe_id(self, Pk)
-
-        safe_db_operation do
-          build_query({{type.id}}).where({ :{{fk}} => CQL::ActiveRecord::IdChunks.bound(parent_id){% if ft %}, :{{ft}} => {{@type}}.polymorphic_name{% end %} }).count.get(Int64?) || 0_i64
-        end
+        {{name.id}}.count
       end
       {% end %}
 

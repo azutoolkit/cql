@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`has_many` and `many_to_many` collections hide soft-deleted records and apply the target's `default_scope`** when
+  they are read lazily, as `preload`, `eager_load`, `has_one`, `belongs_to` and `has_many through:` already did:
+  loading, `count`, `<name>_count`, `<name>_any?`, `ids`, `find`, `where`, `update_all` and the other queries on them.
+  `user.posts` used to return the hidden rows, so the same association gave other records once preloaded. To read them,
+  start from the model: `Post.with_deleted.where(user_id: user.id)`, or `Post.unscoped`. The association's
+  order starts with the `default_scope`'s, and nested attributes that name a hidden record raise `CQL::RecordNotFound`.
+- **Deletes cover the hidden records**: a collection's `clear` and `dependent:` deletes, now also when the collection is
+  loaded, and `remove_<name>` or `delete` on a `many_to_many`. With `dependent: :destroy` or `:delete_all` the latter
+  now deletes a target its `default_scope` hides, which it used to unlink and keep. A soft-deleted
+  one is unlinked and returned, not nil. `clear` with `:destroy` on a strict-loading owner no longer raises.
+
 ### Fixed
 
 - **`order(column: "desc")` sorted ascending**: a direction given as text was ignored, whatever it said. It is read as
