@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-31
+
 ### Fixed
 
 - **A connection opened through crystal-db no longer keeps every statement it ever prepared.** crystal-db holds one
