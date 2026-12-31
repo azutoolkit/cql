@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A connection opened through crystal-db no longer keeps every statement it ever prepared.** crystal-db holds one
+  prepared statement per SQL text until the connection closes, and new texts keep coming: every length of an `IN` list
+  is one, and on SQLite so is every savepoint (its name is random). A connection now closes its oldest statements above 256 each time it is
+  taken from the pool; the limit is fixed. SQLite gains the most, since it keeps compiled statements in the program's own memory:
+  1,500 lengths of one `IN` list held about 200 MB. CQL's own PostgreSQL driver already had a limit.
+- **Closing a statement of the `mysql` shard closes it on the server.** The shard only forgot it, so the server kept it until
+  the connection ended and counted it against `max_prepared_stmt_count`.
+
 ## [1.4.1] - 2026-12-31
 
 ### Fixed

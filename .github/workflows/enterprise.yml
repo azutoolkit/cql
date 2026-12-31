@@ -122,6 +122,8 @@ jobs:
           dialect sqlite "sqlite3:///tmp/cql-v1.db"
           dialect postgres "postgres://postgres:cql-validation-only@127.0.0.1:15432/cql_v1"
           dialect mysql "mysql://cql:cql-validation-only@127.0.0.1:13306/cql_v1?ssl-mode=disabled"
+          CQL_ENTERPRISE_URL="mysql://cql:cql-validation-only@127.0.0.1:13306/cql_v1?ssl-mode=disabled" crystal spec validation/mysql_statement_limit_spec.cr \
+            || { echo "::error::the mysql statement limit spec failed"; status=1; }
           dialect cockroach "postgres://root@127.0.0.1:26257/defaultdb?sslmode=disable"
           exit $status
       - name: Database logs
