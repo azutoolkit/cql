@@ -1045,4 +1045,44 @@ describe "CQL compile-time safety" do
       end
     end
   end
+
+  describe "a program that writes rows by key before it declares its first Int64 column" do
+    # The empty schema is part of the case: a declared table would give the compiler the other column types first.
+    {
+      "a single key" => {
+        "Int64", "db_context schema: LateKeyDB, table: :late_mails", "primary :id, Int64",
+      },
+      "a composite key" => {
+        "{Int64, Int32}", "db_context schema: LateKeyDB, table: :late_mails, primary_key: [:box_id, :number]",
+        "column :box_id, Int64; column :number, Int32; primary_key [:box_id, :number]",
+      },
+    }.each do |kind, (key_type, context, columns)|
+      it "compiles with #{kind}" do
+        success, _, error = Snippets.compile <<-CRYSTAL
+          require "./src/cql"
+          require "sqlite3"
+
+          LateKeyDB = CQL::Schema.define(:late_key_db, adapter: CQL::Adapter::SQLite, uri: "sqlite3::memory:") { }
+
+          class LateMail
+            include CQL::ActiveRecord::Model(#{key_type})
+            #{context}
+            property box_id : Int64 = 0_i64
+            property number : Int32 = 0
+          end
+
+          LateMail.where(number: 1).delete_all
+
+          class CreateLateMails < CQL::Migration(1)
+            def change
+              create_table(:late_mails) { #{columns} }
+            end
+          end
+          CreateLateMails.new(LateKeyDB).change
+          CRYSTAL
+        error.should eq("")
+        success.should be_true
+      end
+    end
+  end
 end
