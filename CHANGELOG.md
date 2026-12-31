@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A program that deletes or updates rows by key before it declares its first `Int64` column compiles.** The first
+  statement fixed the type of the key columns to `Int32`, the only one the compiler had seen, and a later
+  `primary :id, Int64` (a migration's first table, for example) failed with "type must be
+  Expression::TypedColumn(Int32), not Expression::BaseColumn+". Every bulk write by key was affected
+  (`delete_all`, `update_all`, `update_counters`, `touch_all`, `restore_all`), for single and composite keys.
+
 ## [1.4.0] - 2026-12-30
 
 ### Changed

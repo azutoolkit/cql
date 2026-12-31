@@ -382,7 +382,7 @@ module CQL::ActiveRecord
     # Yields, for each chunk of *ids* whose values fit the bind limit beside *reserved* others, the condition
     # selecting those rows: `key IN (...)`, or for a composite key one `a = ? AND b = ?` per row, ORed.
     private def each_keys_condition(ids : Array, reserved : Int32, &) : Nil
-      columns = T.primary_key_columns.map { |name| declared_table.fetch_column(name).expression }
+      columns = T.primary_key_columns.map { |name| declared_table.fetch_column(name).expression.as(Expression::BaseColumn) }
       {% if T.has_method?(:_cql_composite_key) %}
         size = {(adapter.dialect.max_bind_params - reserved) // columns.size, 1}.max
         ids.uniq.each_slice(size) do |chunk|
