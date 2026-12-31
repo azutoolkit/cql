@@ -45,6 +45,7 @@ require "./active_record/soft_deletable"
 require "./active_record/dirty_tracking"
 require "./performance"
 require "./configure"
+require "./statement_limit"
 require "./sqlite/column_names"
 require "./sqlite/lock_wait"
 
